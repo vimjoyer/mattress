@@ -17,6 +17,9 @@ importers:
       '@matrix-org/matrix-sdk-crypto-wasm':
         specifier: ^19.1.0
         version: 19.1.0
+      '@twemoji/svg':
+        specifier: ^15.0.0
+        version: 15.0.0
       emojibase-data:
         specifier: ^17.0.0
         version: 17.0.0(emojibase@18.0.0)
@@ -258,6 +261,9 @@ packages:
 
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
+  '@twemoji/svg@15.0.0':
+    resolution: {integrity: sha512-ZSPef2B6nBaYnfgdTbAy4jgW95o7pi2xPGwGCU+WMTxo7J6B1lMPTWwSq/wTuiMq+N0khQ90CcvYp1wFoQpo/w==}
 
   '@types/babel__core@7.20.5':
     resolution: {integrity: sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==}
@@ -923,6 +929,8 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
+
+  '@twemoji/svg@15.0.0': {}
 
   '@types/babel__core@7.20.5':
     dependencies:

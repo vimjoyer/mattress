@@ -1,15 +1,39 @@
+import { decryptAttachment, type EncryptedFile } from "./attachments";
 import { session } from "./session";
+
+export type MediaSource = string | EncryptedFile;
 
 const cache = new Map<string, Promise<string | undefined>>();
 
 const parse = (mxc: string) => /^mxc:\/\/([^/]+)\/([^/?#]+)$/.exec(mxc);
 
+const isFile = (value: unknown): value is EncryptedFile =>
+  typeof value === "object" && value !== null && typeof (value as EncryptedFile).url === "string";
+
+export const sourceOf = (content: Record<string, any>): MediaSource | undefined =>
+  isFile(content.file)
+    ? { ...content.file, mimetype: content.info?.mimetype }
+    : typeof content.url === "string"
+      ? content.url
+      : undefined;
+
+export const thumbnailSourceOf = (info: Record<string, any> = {}): MediaSource | undefined =>
+  isFile(info.thumbnail_file)
+    ? { ...info.thumbnail_file, mimetype: info.thumbnail_info?.mimetype }
+    : typeof info.thumbnail_url === "string"
+      ? info.thumbnail_url
+      : undefined;
+
+export const isEncrypted = (source: MediaSource | undefined) => typeof source === "object";
+
 export function mediaUrl(
-  mxc: string,
+  source: MediaSource,
   size?: number,
   method: "crop" | "scale" = "crop",
 ): Promise<string | undefined> {
-  const key = `${mxc}@${size ?? "full"}${method}`;
+  const encrypted = isFile(source);
+  const mxc = encrypted ? source.url : source;
+  const key = encrypted ? `${mxc}@decrypted` : `${mxc}@${size ?? "full"}${method}`;
   const cached = cache.get(key);
   if (cached) return cached;
   const current = session();
@@ -17,11 +41,17 @@ export function mediaUrl(
   if (!current || !parts) return Promise.resolve(undefined);
   const [, server, id] = parts;
   const base = `${current.homeserver}/_matrix/client/v1/media`;
-  const url = size
-    ? `${base}/thumbnail/${server}/${id}?width=${size}&height=${size}&method=${method}`
-    : `${base}/download/${server}/${id}`;
+  const url =
+    size && !encrypted
+      ? `${base}/thumbnail/${server}/${id}?width=${size}&height=${size}&method=${method}`
+      : `${base}/download/${server}/${id}`;
   const result = fetch(url, { headers: { Authorization: `Bearer ${current.accessToken}` } })
     .then((response) => (response.ok ? response.blob() : undefined))
+    .then(async (blob) =>
+      blob && encrypted
+        ? new Blob([await decryptAttachment(await blob.arrayBuffer(), source)], { type: source.mimetype ?? "" })
+        : blob,
+    )
     .then((blob) => (blob ? URL.createObjectURL(blob) : undefined))
     .catch(() => undefined);
   cache.set(key, result);

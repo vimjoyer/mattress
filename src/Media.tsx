@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, Show, type JSX } from "solid-js";
 import {
   Download,
+  Eye,
   EyeOff,
   File,
   FileArchive,
@@ -15,9 +16,9 @@ import {
 } from "lucide-solid";
 import { blurhashUrl } from "./blurhash";
 import { cancelUpload, previewFor, releasePreview } from "./matrix/client";
-import { mediaUrl } from "./matrix/media";
+import { isEncrypted, mediaUrl, sourceOf, thumbnailSourceOf, type MediaSource } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
-import { autoplayMedia } from "./settings";
+import { autoplayMedia, encryptedImages } from "./settings";
 import { observeVisible } from "./visible";
 import "./Media.css";
 
@@ -69,7 +70,8 @@ const isSpoiler = (content: Content) => content["page.codeberg.everypizza.msc419
 export const fileName = (content: Content) => String(content.filename || content.body || "file");
 
 export async function download(content: Content) {
-  const url = await mediaUrl(String(content.url ?? ""));
+  const source = sourceOf(content);
+  const url = source && (await mediaUrl(source));
   if (!url) return;
   const link = document.createElement("a");
   link.href = url;
@@ -77,7 +79,7 @@ export async function download(content: Content) {
   link.click();
 }
 
-export const thumbnailUrl = (mxc: string) => mediaUrl(mxc, 800, "scale");
+export const thumbnailUrl = (source: MediaSource) => mediaUrl(source, 800, "scale");
 
 function Progress(props: { event: TimelineEvent }) {
   const radius = 18;
@@ -132,13 +134,15 @@ function Spoiler(props: { content: Content; children: (revealed: () => boolean) 
 export function Image(props: { event: TimelineEvent; content: Content; onOpen: () => void }) {
   const [near, setNear] = createSignal(false);
   const [loaded, setLoaded] = createSignal(false);
+  const [shown, setShown] = createSignal(false);
+  const allowed = () => shown() || encryptedImages() || !isEncrypted(sourceOf(props.content));
   const info = () => (props.content.info ?? {}) as Content;
   const animated = () =>
     info().mimetype === "image/gif" && autoplayMedia() && (info().size ?? 0) < autoplayLimit;
   const [remote] = createResource(
-    () => (near() ? (props.content.url as string | undefined) : undefined),
-    async (mxc) => {
-      const url = await (animated() ? mediaUrl(mxc) : thumbnailUrl(mxc));
+    () => (near() && allowed() ? sourceOf(props.content) : undefined),
+    async (source) => {
+      const url = await (animated() ? mediaUrl(source) : thumbnailUrl(source));
       if (!url) return undefined;
       const image = new window.Image();
       image.src = url;
@@ -158,7 +162,7 @@ export function Image(props: { event: TimelineEvent; content: Content; onOpen: (
           type="button"
           style={boxStyle(info())}
           aria-label={String(props.content.body || "Image")}
-          onClick={() => props.event.progress === undefined && props.onOpen()}
+          onClick={() => (allowed() ? props.event.progress === undefined && props.onOpen() : setShown(true))}
         >
           <Show when={src()}>
             {(url) => (
@@ -169,6 +173,12 @@ export function Image(props: { event: TimelineEvent; content: Content; onOpen: (
                 onLoad={() => setLoaded(true)}
               />
             )}
+          </Show>
+          <Show when={!allowed()}>
+            <span class="media-reveal">
+              <Eye size={16} />
+              Show image
+            </span>
           </Show>
           <Show when={info().mimetype === "image/gif" && !animated()}>
             <span class="media-badge">GIF</span>
@@ -190,12 +200,12 @@ export function Video(props: { event: TimelineEvent; content: Content }) {
   const info = () => (props.content.info ?? {}) as Content;
   const autoplay = createMemo(() => autoplayMedia() && (info().size ?? Infinity) < autoplayLimit);
   const [poster] = createResource(
-    () => (near() ? (info().thumbnail_url as string | undefined) : undefined),
+    () => (near() ? thumbnailSourceOf(info()) : undefined),
     thumbnailUrl,
   );
   const [remote] = createResource(
-    () => ((near() && autoplay()) || requested() ? (props.content.url as string | undefined) : undefined),
-    (mxc) => mediaUrl(mxc),
+    () => ((near() && autoplay()) || requested() ? sourceOf(props.content) : undefined),
+    (source) => mediaUrl(source),
   );
   const source = () => remote() ?? previewFor(props.event.txnId);
   const play = () => {

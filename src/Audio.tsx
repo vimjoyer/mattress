@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { Download, LoaderCircle, Pause, Play } from "lucide-solid";
 import { previewFor } from "./matrix/client";
-import { mediaUrl } from "./matrix/media";
+import { mediaUrl, sourceOf } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { download, fileName, formatSize } from "./Media";
 import "./Audio.css";
@@ -55,7 +55,7 @@ export function AudioPlayer(props: { event: TimelineEvent; content: Content }) {
   const load = async () => {
     if (src()) return true;
     setLoading(true);
-    const url = previewFor(props.event.txnId) ?? (await mediaUrl(String(props.content.url ?? "")));
+    const url = previewFor(props.event.txnId) ?? (await mediaUrl(sourceOf(props.content) ?? ""));
     setLoading(false);
     if (!url) return false;
     setSrc(url);

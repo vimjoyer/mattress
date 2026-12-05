@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { authed, MatrixError, passwordAuth, type Session } from "./api";
+import { encryptAttachment } from "./attachments";
 import { readCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
 import { applyTimeline } from "./timeline";
@@ -862,7 +863,8 @@ function uploadMedia(txnId: string, file: File, onProgress: (progress: number) =
     if (cancelled.delete(txnId)) return reject(cancelledError());
     const request = new XMLHttpRequest();
     uploads.set(txnId, request);
-    request.open("POST", `${session.homeserver}/_matrix/media/v3/upload?${new URLSearchParams({ filename: file.name })}`);
+    const query = file.name ? `?${new URLSearchParams({ filename: file.name })}` : "";
+    request.open("POST", `${session.homeserver}/_matrix/media/v3/upload${query}`);
     request.setRequestHeader("Authorization", `Bearer ${session.accessToken}`);
     request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     request.responseType = "json";
@@ -912,16 +914,19 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
   const sent = (async () => {
     let shown = 0;
     const file = local ?? (await download(source as RemoteFile));
-    const url = await uploadMedia(txnId, file, (progress) => {
+    const sealed = rooms.get(roomId)?.encrypted ? await encryptAttachment(await file.arrayBuffer()) : undefined;
+    const payload = sealed ? new File([sealed.data], "", { type: "application/octet-stream" }) : file;
+    const url = await uploadMedia(txnId, payload, (progress) => {
       if (progress - shown < 0.02 && progress < 1) return;
       shown = progress;
       update({ progress });
     });
     await previous?.catch(() => {});
-    const final = { ...content, url };
+    const final = sealed ? { ...content, file: { ...sealed.file, url } } : { ...content, url };
+    const [sentType, body] = await encryptFor(roomId, "m.room.message", final);
     const { event_id } = await api<{ event_id: string }>(
-      `/_matrix/client/v3/rooms/${encode(roomId)}/send/m.room.message/${encode(txnId)}`,
-      { method: "PUT", body: JSON.stringify(final) },
+      `/_matrix/client/v3/rooms/${encode(roomId)}/send/${encode(sentType)}/${encode(txnId)}`,
+      { method: "PUT", body: JSON.stringify(body) },
     );
     update({ id: event_id, content: final, status: undefined, progress: undefined });
   })();

@@ -12,7 +12,7 @@ import { Portal } from "solid-js/web";
 import { Check, ChevronLeft, ChevronRight, Copy, Download, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { memberOf } from "./matrix/client";
-import { mediaUrl } from "./matrix/media";
+import { mediaUrl, sourceOf } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { download, thumbnailUrl } from "./Media";
 import "./Lightbox.css";
@@ -26,7 +26,7 @@ export const openLightbox = (roomId: string, eventId: string, events: TimelineEv
 
 export const isImage = (event: TimelineEvent) =>
   !event.redacted &&
-  typeof event.content.url === "string" &&
+  sourceOf(event.content) !== undefined &&
   (event.type === "m.sticker" || event.content.msgtype === "m.image");
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
@@ -58,10 +58,10 @@ function Viewer(props: { roomId: string; eventId: string; events: TimelineEvent[
   const index = () => images().findIndex((event) => event.id === props.eventId);
   const event = () => images()[index()] ?? props.events.find((e) => e.id === props.eventId);
   const content = () => event()?.content ?? {};
-  const [thumb] = createResource(() => content().url as string | undefined, thumbnailUrl);
+  const [thumb] = createResource(() => sourceOf(content()), thumbnailUrl);
   const [full] = createResource(
-    () => content().url as string | undefined,
-    (mxc) => mediaUrl(mxc),
+    () => sourceOf(content()),
+    (source) => mediaUrl(source),
   );
   const [scale, setScale] = createSignal(1);
   const [offset, setOffset] = createSignal<Point>({ x: 0, y: 0 });
