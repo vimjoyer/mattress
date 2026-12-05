@@ -15,6 +15,7 @@ import { compactRoomList, confirmLeave, developerMode, dmSort, openOnPress, room
 import { openRoomSettings, openSettings } from "./SettingsHost";
 import { sortable } from "./sortable";
 import { ThemePicker } from "./ThemePicker";
+import { EmojiText } from "./Twemoji";
 
 const pressOpen = (id: string) => (event: PointerEvent) => {
   if (!openOnPress() || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -95,7 +96,9 @@ function RoomItem(props: { room: Room }) {
           presence={props.room.dm && !props.room.invite ? props.room.dmUser : undefined}
         />
       </Show>
-      <span class="room-item-name">{props.room.name}</span>
+      <span class="room-item-name">
+        <EmojiText text={props.room.name} />
+      </span>
       <Show when={props.room.unread > 0}>
         <Show
           when={unreadStyle() === "count" || props.room.highlights > 0}
@@ -256,7 +259,7 @@ export function SpaceRail() {
       <Show when={tip()}>
         {(current) => (
           <div class="rail-tooltip" style={{ top: `${current().top}px` }} role="tooltip">
-            {current().name}
+            <EmojiText text={current().name} />
           </div>
         )}
       </Show>

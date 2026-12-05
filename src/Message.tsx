@@ -77,6 +77,7 @@ import {
   urlPreviews,
   viewSource,
 } from "./settings";
+import { emojify, emojiOnly, EmojiText } from "./Twemoji";
 import "./Message.css";
 
 const undecryptableText: Record<Undecryptable, string> = {
@@ -187,8 +188,6 @@ const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? 
 const stripReplyFallback = (body: string) =>
   body.startsWith("> ") ? body.replace(/^(> .*\n)+\n?/, "") : body;
 
-const emojiOnly = /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s){1,40}$/u;
-
 const isHtml = (content: Record<string, any>) =>
   content.format === "org.matrix.custom.html" && typeof content.formatted_body === "string";
 
@@ -261,9 +260,9 @@ function RichText(props: { content: Record<string, any> }) {
   const body = createMemo(() => stripReplyFallback(String(props.content.body ?? "")));
   const nodes = createMemo(() => {
     const source = html();
-    return [
-      ...(source === undefined ? linkify(body()) : sanitize(source, session()?.userId ?? "")).childNodes,
-    ];
+    const fragment = source === undefined ? linkify(body()) : sanitize(source, session()?.userId ?? "");
+    emojify(fragment);
+    return [...fragment.childNodes];
   });
   return <>{nodes()}</>;
 }
@@ -323,7 +322,7 @@ function Body(props: { event: TimelineEvent; name: string }) {
             onClick={(event) => onBodyClick(event, view.roomId)}
           >
             <Show when={content().msgtype === "m.emote"}>
-              <span class="emote">* {props.name} </span>
+              <span class="emote">* <EmojiText text={props.name} /> </span>
             </Show>
             <RichText content={content()} />
             <Show when={edit()}>
@@ -433,7 +432,7 @@ function ReplyPreview(props: { eventId: string }) {
               size={16}
             />
             <span class="reply-sender" style={{ color: colorFor(event().sender) }}>
-              {nameOf(view.roomId, event().sender)}
+              <EmojiText text={nameOf(view.roomId, event().sender)} />
             </span>
             <Username userId={event().sender} name={nameOf(view.roomId, event().sender)} />
             <Show when={preview() === "Image"}>
@@ -453,7 +452,14 @@ export function ReactionKey(props: { value: string }) {
     ({ mxc, animated }) => emojiUrl(mxc, animated),
   );
   return (
-    <Show when={props.value.startsWith("mxc://")} fallback={<span class="reaction-key">{props.value}</span>}>
+    <Show
+      when={props.value.startsWith("mxc://")}
+      fallback={
+        <span class="reaction-key">
+          <EmojiText text={props.value} />
+        </span>
+      }
+    >
       <img class="reaction-image" src={url()} alt="" />
     </Show>
   );
@@ -514,7 +520,9 @@ function ReactionTooltip(props: { anchor: HTMLElement; reaction: Reaction; roomI
           <For each={shown()}>
             {(name, index) => (
               <>
-                <strong>{name}</strong>
+                <strong>
+                  <EmojiText text={name} />
+                </strong>
                 {index() < shown().length - 2 || (index() === shown().length - 2 && others() > 0)
                   ? ", "
                   : index() === shown().length - 2
@@ -944,7 +952,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
                   style={{ color: colorFor(props.event.sender) }}
                   onClick={profile}
                 >
-                  {name()}
+                  <EmojiText text={name()} />
                 </button>
                 <Username userId={props.event.sender} name={name()} />
                 <Show when={role()}>
@@ -1022,7 +1030,9 @@ function ThreadSummary(props: { event: TimelineEvent }) {
           {(reply) => (
             <>
               <span class="thread-latest">
-                <b style={{ color: colorFor(reply().sender) }}>{nameOf(view.roomId, reply().sender)}</b>{" "}
+                <b style={{ color: colorFor(reply().sender) }}>
+                  <EmojiText text={nameOf(view.roomId, reply().sender)} />
+                </b>{" "}
                 {eventPreview(reply(), view.related)}
               </span>
               <time title={fullTimeFormat().format(reply().ts)}>{ago(reply().ts)}</time>

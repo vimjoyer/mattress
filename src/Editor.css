@@ -219,6 +219,11 @@
   line-height: 1;
 }
 
+.completion-glyph .twemoji {
+  width: 22px;
+  height: 22px;
+}
+
 .completion-label {
   overflow: hidden;
   font-weight: 600;

@@ -9,6 +9,7 @@ import { splitMarks } from "./fuzzy";
 import { highlight } from "./markup";
 import { loadMarkdown } from "./markdown";
 import { loadMembers } from "./matrix/client";
+import { Emoji } from "./Twemoji";
 import "./Editor.css";
 
 export type { Mention } from "./complete";
@@ -245,7 +246,11 @@ export function Editor(props: {
                   <Switch>
                     <Match when={item.avatar}>{(avatar) => <Avatar {...avatar()} size={22} />}</Match>
                     <Match when={item.emoji}>
-                      <span class="completion-glyph">{item.emoji}</span>
+                      {(emoji) => (
+                        <span class="completion-glyph">
+                          <Emoji emoji={emoji()} />
+                        </span>
+                      )}
                     </Match>
                     <Match when={item.emote}>
                       {(url) => <CustomEmoji url={url()} label={item.label} size={22} />}
@@ -268,7 +273,11 @@ export function Editor(props: {
             {(docs) => (
               <aside class="completion-docs">
                 <Show when={docs().emoji}>
-                  <span class="completion-docs-glyph">{docs().emoji}</span>
+                  {(emoji) => (
+                    <span class="completion-docs-glyph">
+                      <Emoji emoji={emoji()} />
+                    </span>
+                  )}
                 </Show>
                 <Show when={docs().emote}>{(url) => <CustomEmoji url={url()} label={docs().title} size={48} />}</Show>
                 <strong>{docs().title}</strong>

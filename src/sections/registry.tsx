@@ -57,6 +57,7 @@ export const entries: Entry[] = [
   { key: "density", section: "appearance", group: "Messages", label: "Density", control: choice(["cozy", "Cozy"], ["compact", "Compact"], ["irc", "IRC"]) },
   { key: "showUsernames", section: "appearance", group: "Messages", label: "Show usernames", hint: "Show @name:server next to display names.", control: toggle },
   { key: "bigEmoji", section: "appearance", group: "Messages", label: "Big emoji", hint: "Enlarge messages that are only emoji.", control: toggle },
+  { key: "emojiStyle", section: "appearance", group: "Messages", label: "Emoji style", control: choice(["twemoji", "Twemoji"], ["system", "System"]) },
   { key: "use24h", section: "appearance", group: "Time", label: "Clock", control: choice(["false", "12 hour"], ["true", "24 hour"]) },
   { key: "showSeconds", section: "appearance", group: "Time", label: "Show seconds", control: toggle },
   { key: "relativeTimes", section: "appearance", group: "Time", label: "Relative times", hint: "Show 5 min ago instead of the clock time.", control: toggle },

@@ -2,6 +2,7 @@ import { For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Portal } from "solid-js/web";
 import { CircleCheck, CircleX, LoaderCircle, MonitorSmartphone } from "lucide-solid";
 import { state, verify } from "./matrix/client";
+import { Emoji } from "./Twemoji";
 
 export function Verification() {
   const current = () => state.verification!;
@@ -74,7 +75,9 @@ export function Verification() {
                 <For each={current().emoji}>
                   {(emoji) => (
                     <div class="sas-cell">
-                      <span class="sas-symbol">{emoji.symbol}</span>
+                      <span class="sas-symbol">
+                        <Emoji emoji={emoji.symbol} />
+                      </span>
                       <span class="sas-name">{emoji.description}</span>
                     </div>
                   )}

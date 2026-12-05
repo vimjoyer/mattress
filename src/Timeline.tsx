@@ -41,6 +41,7 @@ import {
 } from "./Message";
 import { goToRoom } from "./nav";
 import { markReadOnFocus, openAt, showTypingIndicators } from "./settings";
+import { EmojiText } from "./Twemoji";
 import "./Timeline.css";
 
 function Typing(props: { roomId: string }) {
@@ -392,7 +393,9 @@ export function Timeline(props: { roomId: string; name: string }) {
           <div class="timeline-content">
             <Show when={atStart()} fallback={<Skeleton rows={events().length ? 3 : 6} />}>
               <div class="timeline-start">
-                <h2>{props.name}</h2>
+                <h2>
+                  <EmojiText text={props.name} />
+                </h2>
                 <p>Start of the conversation</p>
                 <Show when={room()?.predecessor}>
                   {(id) => (

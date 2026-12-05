@@ -12,6 +12,7 @@ import { openProfile, openUserMenu, powerLevel, usernameFor } from "./Profile";
 import { openRoomSettings } from "./SettingsHost";
 import { ThreadPanel } from "./Thread";
 import { Timeline } from "./Timeline";
+import { EmojiText } from "./Twemoji";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 
@@ -73,7 +74,7 @@ function MemberList(props: { roomId: string }) {
                   >
                     <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} presence={member.id} />
                     <span class="member-name">
-                      {member.name}
+                      <EmojiText text={member.name} />
                       <Show when={usernameFor(member.id, member.name)}>
                         {(username) => <span class="member-username">{username()}</span>}
                       </Show>
@@ -95,7 +96,9 @@ function Invite(props: { roomId: string }) {
   return (
     <div class="invite">
       <Avatar id={room().id} name={room().name} mxc={room().avatar} size={88} square={!room().dm} />
-      <h2>{room().name}</h2>
+      <h2>
+        <EmojiText text={room().name} />
+      </h2>
       <div class="invite-actions">
         <button class="button" onClick={() => leaveRoom(props.roomId)}>
           <X size={18} />
@@ -126,7 +129,9 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           size={28}
           square={!room().dm}
         />
-        <h2>{room().name}</h2>
+        <h2>
+          <EmojiText text={room().name} />
+        </h2>
         <Show when={room().encrypted}>
           <Lock size={14} class="room-lock" aria-label="Encrypted" />
         </Show>

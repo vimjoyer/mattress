@@ -1123,7 +1123,8 @@
   box-shadow: inset 0 0 0 1.5px var(--text-faint);
 }
 
-.quick-reaction-pick .reaction-image {
+.quick-reaction-pick .reaction-image,
+.quick-reaction-pick .reaction-key .twemoji {
   width: 1.5rem;
   height: 1.5rem;
   object-fit: contain;

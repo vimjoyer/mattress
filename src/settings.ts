@@ -11,6 +11,7 @@ export type Settings = {
   markdown: boolean;
   replaceEmoticons: boolean;
   bigEmoji: boolean;
+  emojiStyle: "twemoji" | "system";
   quickReactions: string[];
   learnReactions: boolean;
   showTypingIndicators: boolean;
@@ -65,6 +66,7 @@ export const defaults = (): Settings => ({
   markdown: true,
   replaceEmoticons: false,
   bigEmoji: true,
+  emojiStyle: "twemoji",
   quickReactions: ["👍", "❤️", "😂"],
   learnReactions: true,
   showTypingIndicators: true,
@@ -137,6 +139,7 @@ export const spellcheck = () => settings.spellcheck;
 export const markdown = () => settings.markdown;
 export const replaceEmoticons = () => settings.replaceEmoticons;
 export const bigEmoji = () => settings.bigEmoji;
+export const emojiStyle = () => settings.emojiStyle;
 export const quickReactions = () => settings.quickReactions;
 export const learnReactions = () => settings.learnReactions;
 export const showTypingIndicators = () => settings.showTypingIndicators;

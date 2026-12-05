@@ -41,6 +41,7 @@ import { sendEvent, sendRemoteFile } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { Emote, Pack } from "./matrix/types";
 import { dismiss, place, type Side } from "./popover";
+import { Emoji } from "./Twemoji";
 import "./EmojiPicker.css";
 
 export type { Picked } from "./emoji";
@@ -135,7 +136,11 @@ function Glyph(props: { picked: Picked; size: number }) {
   return (
     <Show
       when={props.picked.kind === "custom" ? props.picked : undefined}
-      fallback={<span class="picker-glyph">{props.picked.kind === "unicode" ? props.picked.unicode : ""}</span>}
+      fallback={
+        <span class="picker-glyph">
+          <Emoji emoji={props.picked.kind === "unicode" ? props.picked.unicode : ""} />
+        </span>
+      }
     >
       {(custom) => <CustomEmoji url={custom().url} label={`:${custom().shortcode}:`} size={props.size} />}
     </Show>
@@ -602,7 +607,7 @@ function Picker() {
                 tabIndex={-1}
                 onClick={() => setTones(!tones())}
               >
-                {toneHands[tone()]}
+                <Emoji emoji={toneHands[tone()]!} />
               </button>
               <Show when={tones()}>
                 <div class="picker-tones" role="listbox" aria-label="Skin tone" onKeyDown={onTonesKeyDown}>
@@ -619,7 +624,7 @@ function Picker() {
                           closeTones();
                         }}
                       >
-                        {hand}
+                        <Emoji emoji={hand} />
                       </button>
                     )}
                   </For>
