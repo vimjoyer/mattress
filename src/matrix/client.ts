@@ -2,21 +2,30 @@ import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { saveSession } from "./session";
 import { applyTimeline } from "./timeline";
-import type { Member, Room, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
+import type { Member, Room, Status, Timeline, TimelineEvent, WorkerCommand, WorkerEvent } from "./types";
 
 type State = {
   rooms: Record<string, Room>;
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
+  events: Record<string, TimelineEvent>;
   profile: Member;
   status: Status;
 };
 
-const empty = (): State => ({ rooms: {}, timelines: {}, members: {}, profile: {}, status: "connecting" });
+const empty = (): State => ({
+  rooms: {},
+  timelines: {},
+  members: {},
+  events: {},
+  profile: {},
+  status: "connecting",
+});
 
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
 const readUpTo = new Map<string, string>();
+const fetched = new Set<string>();
 
 export { state };
 
@@ -49,6 +58,9 @@ function handle(event: WorkerEvent) {
     case "members":
       setState("members", event.roomId, (members) => ({ ...members, ...event.members }));
       break;
+    case "event":
+      setState("events", event.event.id, event.event);
+      break;
     case "profile":
       setState("profile", reconcile(event.profile));
       break;
@@ -71,6 +83,7 @@ export function stopClient() {
   worker?.terminate();
   worker = undefined;
   readUpTo.clear();
+  fetched.clear();
   setState(reconcile(empty()));
 }
 
@@ -80,8 +93,25 @@ export const loadOlder = (roomId: string) => command({ type: "older", roomId });
 
 export const loadMembers = (roomId: string) => command({ type: "members", roomId });
 
+const txnId = () => `m${Date.now()}.${Math.random().toString(36).slice(2)}`;
+
+export const sendEvent = (roomId: string, eventType: string, content: Record<string, unknown>) =>
+  command({ type: "send", roomId, txnId: txnId(), eventType, content });
+
 export const sendMessage = (roomId: string, content: Record<string, unknown>) =>
-  command({ type: "send", roomId, txnId: `m${Date.now()}.${Math.random().toString(36).slice(2)}`, content });
+  sendEvent(roomId, "m.room.message", content);
+
+export const react = (roomId: string, eventId: string, key: string) =>
+  sendEvent(roomId, "m.reaction", { "m.relates_to": { rel_type: "m.annotation", event_id: eventId, key } });
+
+export const redact = (roomId: string, eventId: string) =>
+  command({ type: "redact", roomId, txnId: txnId(), eventId });
+
+export function fetchEvent(roomId: string, eventId: string) {
+  if (fetched.has(eventId)) return;
+  fetched.add(eventId);
+  command({ type: "fetch", roomId, eventId });
+}
 
 export function markRead(roomId: string, eventId: string) {
   if (!eventId.startsWith("$") || readUpTo.get(roomId) === eventId) return;

@@ -21,6 +21,7 @@ type RawEvent = {
   origin_server_ts?: number;
   content: Record<string, any>;
   state_key?: string;
+  redacts?: string;
   unsigned?: { transaction_id?: string; redacted_because?: unknown; prev_content?: Record<string, any> };
 };
 
@@ -106,7 +107,7 @@ const normalize = (event: RawEvent): TimelineEvent => ({
   type: event.type,
   sender: event.sender,
   ts: event.origin_server_ts ?? Date.now(),
-  content: event.content ?? {},
+  content: event.redacts ? { redacts: event.redacts, ...event.content } : (event.content ?? {}),
   stateKey: event.state_key,
   prev: event.unsigned?.prev_content,
   redacted: event.unsigned?.redacted_because !== undefined || undefined,
@@ -375,11 +376,11 @@ async function loadOlder(roomId: string) {
   }
 }
 
-async function send(roomId: string, txnId: string, content: Record<string, unknown>) {
+async function send(roomId: string, txnId: string, type: string, content: Record<string, unknown>, path: string) {
   const echo: TimelineEvent = {
     id: txnId,
     txnId,
-    type: "m.room.message",
+    type,
     sender: session.userId,
     ts: Date.now(),
     content,
@@ -389,16 +390,21 @@ async function send(roomId: string, txnId: string, content: Record<string, unkno
   const pending = () =>
     timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "sending");
   try {
-    const { event_id } = await api<{ event_id: string }>(
-      `/_matrix/client/v3/rooms/${encode(roomId)}/send/m.room.message/${encode(txnId)}`,
-      { method: "PUT", body: JSON.stringify(content) },
-    );
+    const { event_id } = await api<{ event_id: string }>(`/_matrix/client/v3/rooms/${encode(roomId)}/${path}`, {
+      method: "PUT",
+      body: JSON.stringify(path.startsWith("redact/") ? {} : content),
+    });
     const current = pending();
     if (current) applyOp(roomId, { mode: "append", events: [{ ...current, id: event_id, status: undefined }] });
   } catch {
     const current = pending();
     if (current) applyOp(roomId, { mode: "append", events: [{ ...current, status: "failed" }] });
   }
+}
+
+async function fetchEvent(roomId: string, eventId: string) {
+  const event = await api<RawEvent>(`/_matrix/client/v3/rooms/${encode(roomId)}/event/${encode(eventId)}`);
+  post({ type: "event", roomId, event: normalize(event) });
 }
 
 async function markRead(roomId: string, eventId: string) {
@@ -469,7 +475,15 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
     controller?.abort();
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});
-  if (command.type === "send") void send(command.roomId, command.txnId, command.content);
+  if (command.type === "send") {
+    const { roomId, txnId, eventType, content } = command;
+    void send(roomId, txnId, eventType, content, `send/${encode(eventType)}/${encode(txnId)}`);
+  }
+  if (command.type === "redact") {
+    const { roomId, txnId, eventId } = command;
+    void send(roomId, txnId, "m.room.redaction", { redacts: eventId }, `redact/${encode(eventId)}/${encode(txnId)}`);
+  }
+  if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId).catch(() => {});
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "join") void membership(command.roomId, "join");

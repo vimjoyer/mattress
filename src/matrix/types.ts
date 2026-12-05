@@ -60,6 +60,7 @@ export type WorkerEvent =
   | { type: "rooms"; rooms: Room[]; removed: string[] }
   | { type: "timeline"; roomId: string; op: TimelineOp }
   | { type: "members"; roomId: string; members: Record<string, Member> }
+  | { type: "event"; roomId: string; event: TimelineEvent }
   | { type: "profile"; profile: Member }
   | { type: "status"; status: Status }
   | { type: "signedOut" };
@@ -68,7 +69,9 @@ export type WorkerCommand =
   | { type: "start"; session: Session }
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }
-  | { type: "send"; roomId: string; txnId: string; content: Record<string, unknown> }
+  | { type: "send"; roomId: string; txnId: string; eventType: string; content: Record<string, unknown> }
+  | { type: "redact"; roomId: string; txnId: string; eventId: string }
+  | { type: "fetch"; roomId: string; eventId: string }
   | { type: "read"; roomId: string; eventId: string }
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }

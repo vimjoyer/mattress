@@ -126,7 +126,8 @@ export function sanitize(html: string, me: string): DocumentFragment {
 }
 
 export function plainText(html: string) {
-  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const spaced = html.replace(/<\/?(p|div|li|h\d|pre|blockquote|tr|br)\b[^>]*>/gi, (tag) => ` ${tag}`);
+  const parsed = new DOMParser().parseFromString(spaced, "text/html");
   parsed.querySelectorAll("mx-reply").forEach((node) => node.remove());
   return parsed.body.textContent ?? "";
 }
