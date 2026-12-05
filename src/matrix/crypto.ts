@@ -96,6 +96,8 @@ let session: Session;
 let hooks: Hooks;
 let since: string | undefined;
 let queue = Promise.resolve();
+let backupQueue = Promise.resolve();
+let backupScheduled = false;
 let request: VerificationRequest | undefined;
 let sas: Sas | undefined;
 let startingSas = false;
@@ -296,14 +298,32 @@ async function backupKeys(): Promise<void> {
 }
 
 async function sendOutgoing() {
-  for (const outgoing of (await machine.outgoingRequests()) as Outgoing[]) await send(outgoing).catch(() => {});
-  await backupKeys().catch(() => {});
-  await refreshStatus();
+  const requests = (await machine.outgoingRequests()) as Outgoing[];
+  await Promise.all(requests.map((outgoing) => send(outgoing).catch(() => {})));
+}
+
+function backupLater() {
+  if (backupScheduled) return backupQueue;
+  backupScheduled = true;
+  backupQueue = backupQueue
+    .then(async () => {
+      backupScheduled = false;
+      await backupKeys().catch(() => {});
+      await refreshStatus();
+    })
+    .catch(() => {});
+  return backupQueue;
 }
 
 export function flush() {
   queue = queue.then(sendOutgoing).catch(() => {});
+  void queue.then(backupLater);
   return queue;
+}
+
+async function settle() {
+  await flush();
+  await backupLater();
 }
 
 export async function refreshStatus() {
@@ -417,7 +437,7 @@ export async function recover(input: string) {
     await send(machine.queryKeysForUsers([me()]));
   }
   if (backup) await useBackupKey(backup);
-  await flush();
+  await settle();
 }
 
 async function useBackupKey(base64: string) {
@@ -482,7 +502,7 @@ export async function setupRecovery(password: string, reset = false) {
     if (value) await writeAccountData(name, { encrypted: { [id]: await encryptSecret(key, name, value) } });
   }
   await writeAccountData("m.secret_storage.default_key", { key: id });
-  await flush();
+  await settle();
   return encodeRecoveryKey(key);
 }
 
@@ -583,6 +603,6 @@ export async function exportKeys(passphrase: string) {
 export async function importKeys(data: string, passphrase: string) {
   const keys = OlmMachine.decryptExportedRoomKeys(data, passphrase);
   const result = await machine.importExportedRoomKeys(keys, () => {});
-  await flush();
+  await settle();
   return result.importedCount;
 }
