@@ -3,29 +3,71 @@ import { Check, Lock, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { joinRoom, leaveRoom, loadMembers, state } from "./matrix/client";
+import { openProfile, powerLevel } from "./Profile";
 import { Timeline } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 
-function MemberList(props: { roomId: string }) {
-  onMount(() => loadMembers(props.roomId));
-  const members = createMemo(() =>
-    Object.entries(state.members[props.roomId] ?? {})
-      .map(([id, member]) => ({ id, name: member.name || localpart(id), avatar: member.avatar }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
-  );
-
+function MemberSkeleton() {
   return (
-    <aside class="members" aria-label="Members">
-      <h3>Members · {members().length}</h3>
-      <For each={members()}>
-        {(member) => (
+    <div class="member-skeleton" aria-hidden="true">
+      <span class="skeleton-line" style={{ "--width": "5rem" }} />
+      <For each={[7, 5, 9, 6, 8, 4]}>
+        {(width) => (
           <div class="member">
-            <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} />
-            <span>{member.name}</span>
+            <span class="skeleton-avatar" />
+            <span class="skeleton-line" style={{ "--width": `${width}rem` }} />
           </div>
         )}
       </For>
+    </div>
+  );
+}
+
+function MemberList(props: { roomId: string }) {
+  onMount(() => loadMembers(props.roomId));
+  const groups = createMemo(() => {
+    const room = state.rooms[props.roomId];
+    const members = Object.entries(state.members[props.roomId] ?? {})
+      .map(([id, member]) => ({
+        id,
+        name: member.name || localpart(id),
+        avatar: member.avatar,
+        level: powerLevel(room, id),
+      }))
+      .sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
+    return [
+      { title: "Admins", members: members.filter((member) => member.level >= 100) },
+      { title: "Moderators", members: members.filter((member) => member.level >= 50 && member.level < 100) },
+      { title: "Members", members: members.filter((member) => member.level < 50) },
+    ].filter((group) => group.members.length);
+  });
+
+  return (
+    <aside class="members" aria-label="Members">
+      <Show when={groups().length} fallback={<MemberSkeleton />}>
+        <For each={groups()}>
+          {(group) => (
+            <section>
+              <h3>
+                {group.title} · {group.members.length}
+              </h3>
+              <For each={group.members}>
+                {(member) => (
+                  <button
+                    type="button"
+                    class="member"
+                    onClick={(event) => openProfile(member.id, event.currentTarget, props.roomId, "left")}
+                  >
+                    <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} />
+                    <span>{member.name}</span>
+                  </button>
+                )}
+              </For>
+            </section>
+          )}
+        </For>
+      </Show>
     </aside>
   );
 }

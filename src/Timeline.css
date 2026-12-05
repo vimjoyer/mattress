@@ -85,8 +85,30 @@
 }
 
 .sender {
+  padding: 0;
+  border: 0;
+  background: none;
   font-size: 0.97rem;
   font-weight: 650;
+  cursor: pointer;
+}
+
+.sender:hover {
+  text-decoration: underline;
+}
+
+.avatar-button {
+  align-self: start;
+  height: fit-content;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.avatar-button:active {
+  transform: translateY(1px);
 }
 
 .message time,

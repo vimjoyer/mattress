@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { File as FileIcon, Pencil, Plus, Reply, SendHorizontal, Smile, Upload, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { replyTo, setReplyTo } from "./compose";
+import { editing, replyTo, setEditing, setReplyTo } from "./compose";
 import { loadEmojis, remember, type Picked } from "./emoji";
 import { CustomEmoji, openEmojiPicker, preloadEmojis } from "./EmojiPicker";
 import { toHtml } from "./markdown";
@@ -14,6 +14,7 @@ import {
   findTrigger,
   members,
   rooms,
+  userMention,
   type Mention,
   type Suggestion,
   type Trigger,
@@ -64,6 +65,13 @@ const mentionsFrom = (content: Record<string, any>): Mention[] =>
 const snippet = (event: TimelineEvent) =>
   event.content.msgtype === "m.image" ? "Image" : String(event.content.body ?? "").replace(/^(> .*\n)+\n?/, "");
 
+let insertTarget: ((text: string, mention?: Mention) => void) | undefined;
+
+export const insertMention = (userId: string, name: string) => {
+  const mention = userMention(userId, name);
+  insertTarget?.(`${mention.text} `, mention);
+};
+
 export function Composer(props: { roomId: string; name: string }) {
   let input!: HTMLTextAreaElement;
   let picker!: HTMLInputElement;
@@ -71,7 +79,6 @@ export function Composer(props: { roomId: string; name: string }) {
   const [text, setText] = createSignal(initial.text);
   const [mentions, setMentions] = createSignal<Mention[]>(initial.mentions);
   const [files, setFiles] = createSignal<Attachment[]>([]);
-  const [editing, setEditing] = createSignal<TimelineEvent>();
   const [trigger, setTrigger] = createSignal<Trigger>();
   const [selected, setSelected] = createSignal(0);
   const [dismissed, setDismissed] = createSignal<number>();
@@ -123,12 +130,17 @@ export function Composer(props: { roomId: string; name: string }) {
     update(`${before}${suggestion.insert} ${after}`, before.length + suggestion.insert.length + 1);
   };
 
-  const insertPicked = (picked: Picked) => {
-    const value = picked.kind === "unicode" ? picked.unicode : `:${picked.shortcode}:`;
-    if (picked.kind === "custom") addMention(emoteMention(picked.url, picked.shortcode));
+  const insertText = (value: string, mention?: Mention) => {
+    if (mention) addMention(mention);
     const { selectionStart: start, selectionEnd: end } = input;
     update(input.value.slice(0, start) + value + input.value.slice(end), start + value.length);
+    input.focus();
   };
+
+  const insertPicked = (picked: Picked) =>
+    picked.kind === "unicode"
+      ? insertText(picked.unicode)
+      : insertText(`:${picked.shortcode}:`, emoteMention(picked.url, picked.shortcode));
 
   const addFiles = (list: Iterable<File>) => {
     const added = [...list].map((file) => ({
@@ -167,7 +179,6 @@ export function Composer(props: { roomId: string; name: string }) {
 
   const reset = () => {
     setMentions([]);
-    setEditing(undefined);
     setReplyTo(undefined);
     update("");
   };
@@ -185,15 +196,13 @@ export function Composer(props: { roomId: string; name: string }) {
         "m.relates_to": { rel_type: "m.replace", event_id: event.id },
       });
     }
-    setMentions(saved?.mentions ?? []);
     setEditing(undefined);
-    update(saved?.text ?? "");
   };
 
   const send = () => {
     const body = input.value.trim();
     const edit = editing();
-    if (edit) return body ? sendEdit(edit, body) : cancelEdit();
+    if (edit) return body ? sendEdit(edit, body) : setEditing(undefined);
     if (!body && !files().length) return;
     const reply = replyTo();
     const relation = reply ? { "m.relates_to": { "m.in_reply_to": { event_id: reply.id } } } : {};
@@ -224,20 +233,29 @@ export function Composer(props: { roomId: string; name: string }) {
         event.content["m.relates_to"]?.rel_type !== "m.replace",
     );
     if (!last) return false;
-    const content = latestContent(events, last);
-    saved = { text: input.value, mentions: mentions() };
-    setReplyTo(undefined);
     setEditing(last);
-    setMentions(mentionsFrom(content));
-    update(String(content.body ?? ""));
     return true;
   };
 
-  const cancelEdit = () => {
-    setEditing(undefined);
-    setMentions(saved?.mentions ?? []);
-    update(saved?.text ?? "");
-  };
+  createEffect(
+    on(
+      editing,
+      (event, previous) => {
+        if (event) {
+          if (!previous) saved = { text: input.value, mentions: mentions() };
+          const content = latestContent(state.timelines[props.roomId]?.events ?? [], event);
+          setReplyTo(undefined);
+          setMentions(mentionsFrom(content));
+          update(String(content.body ?? ""));
+          input.focus();
+        } else if (previous) {
+          setMentions(saved?.mentions ?? []);
+          update(saved?.text ?? "");
+        }
+      },
+      { defer: true },
+    ),
+  );
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.isComposing) return;
@@ -267,7 +285,7 @@ export function Composer(props: { roomId: string; name: string }) {
       if (startEdit()) event.preventDefault();
     } else if (event.key === "Escape" && editing()) {
       event.preventDefault();
-      cancelEdit();
+      setEditing(undefined);
     } else if (event.key === "Escape" && replyTo()) {
       event.preventDefault();
       setReplyTo(undefined);
@@ -292,6 +310,7 @@ export function Composer(props: { roomId: string; name: string }) {
   };
 
   onMount(() => {
+    insertTarget = insertText;
     resize();
     requestIdleCallback(preloadEmojis);
     if (matchMedia("(pointer: fine)").matches) {
@@ -306,11 +325,13 @@ export function Composer(props: { roomId: string; name: string }) {
   createEffect(on(replyTo, (reply) => reply && input.focus(), { defer: true }));
 
   onCleanup(() => {
+    insertTarget = undefined;
     removeEventListener("dragover", onDragOver);
     removeEventListener("dragleave", onDragLeave);
     removeEventListener("drop", onDrop);
     for (const attachment of files()) if (attachment.preview) URL.revokeObjectURL(attachment.preview);
     setReplyTo(undefined);
+    setEditing(undefined);
   });
 
   const senderName = (event: TimelineEvent) =>
@@ -385,7 +406,7 @@ export function Composer(props: { roomId: string; name: string }) {
                 class="icon-button small"
                 aria-label={editing() ? "Cancel edit" : "Cancel reply"}
                 title={editing() ? "Cancel edit" : "Cancel reply"}
-                onClick={() => (editing() ? cancelEdit() : setReplyTo(undefined))}
+                onClick={() => (editing() ? setEditing(undefined) : setReplyTo(undefined))}
               >
                 <X size={16} />
               </button>

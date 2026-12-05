@@ -50,6 +50,12 @@ export function rank<T>(items: T[], query: string, keys: (item: T) => string[]) 
     .map((entry) => entry.item);
 }
 
+export const userMention = (userId: string, name: string): Mention => ({
+  text: `@${name}`,
+  html: linkHtml(permalink(userId), name),
+  userId,
+});
+
 export function members(roomId: string, query: string): Suggestion[] {
   const me = session()?.userId;
   const people = Object.entries(state.members[roomId] ?? {})
@@ -65,7 +71,7 @@ export function members(roomId: string, query: string): Suggestion[] {
       label: person.name,
       detail: person.id,
       insert: `@${person.name}`,
-      mention: { text: `@${person.name}`, html: linkHtml(permalink(person.id), person.name), userId: person.id },
+      mention: userMention(person.id, person.name),
       avatar: { id: person.id, name: person.name, mxc: person.avatar },
     }));
   return [...found, ...everyone].slice(0, limit);

@@ -85,7 +85,8 @@ let api: ReturnType<typeof authed>;
 let openRoom: string | undefined;
 let controller: AbortController | undefined;
 let profile: Member = {};
-let direct = new Set<string>();
+let direct: Record<string, string[]> = {};
+let directRooms = new Set<string>();
 let cacheTimer: ReturnType<typeof setTimeout> | undefined;
 const roomStates = new Map<string, RoomState>();
 const rooms = new Map<string, Room>();
@@ -159,6 +160,20 @@ function updateMembers(roomId: string, events: RawEvent[]) {
   post({ type: "members", roomId, members: changed });
 }
 
+function powerOf(room: RoomState) {
+  const levels = room.state.get(stateKey("m.room.power_levels"))?.content;
+  const create = room.state.get(stateKey("m.room.create"));
+  if (!levels && !create) return undefined;
+  const creators =
+    Number(create?.content?.room_version) >= 12
+      ? [create!.sender, ...(create!.content.additional_creators ?? [])].map((id: string) => [id, Infinity])
+      : [];
+  return {
+    users: { ...(levels?.users ?? (create ? { [create.sender]: 100 } : {})), ...Object.fromEntries(creators) },
+    usersDefault: levels?.users_default ?? 0,
+  };
+}
+
 function buildRoom(id: string, room: RoomState): Room {
   const content = (type: string, key = "") => room.state.get(stateKey(type, key))?.content;
   const others = room.heroes.filter((hero) => hero.user_id !== session.userId);
@@ -179,9 +194,10 @@ function buildRoom(id: string, room: RoomState): Room {
       content("m.room.avatar")?.url ||
       (others.length === 1 ? others[0]!.avatar_url : undefined),
     topic: content("m.room.topic")?.topic,
+    power: powerOf(room),
     alias: content("m.room.canonical_alias")?.alias,
     invite: room.invite,
-    dm: room.dm || direct.has(id),
+    dm: room.dm || directRooms.has(id),
     space: content("m.room.create")?.type === "m.space",
     encrypted: content("m.room.encryption") !== undefined,
     children,
@@ -291,7 +307,8 @@ function applyUserPacks(events: RawEvent[]) {
 function applyDirect(events: RawEvent[]) {
   const content = events.findLast((event) => event.type === "m.direct")?.content;
   if (!content) return false;
-  direct = new Set(Object.values(content).flat() as string[]);
+  direct = content as Record<string, string[]>;
+  directRooms = new Set(Object.values(direct).flat());
   return true;
 }
 
@@ -518,6 +535,27 @@ async function loadMembers(roomId: string) {
   scheduleCache();
 }
 
+async function openDirect(userId: string) {
+  const existing = (direct[userId] ?? []).findLast((id) => rooms.has(id));
+  if (existing) return post({ type: "dm", userId, roomId: existing });
+  try {
+    const { room_id } = await api<{ room_id: string }>("/_matrix/client/v3/createRoom", {
+      method: "POST",
+      body: JSON.stringify({ preset: "trusted_private_chat", is_direct: true, invite: [userId] }),
+    });
+    direct = { ...direct, [userId]: [...(direct[userId] ?? []), room_id] };
+    directRooms.add(room_id);
+    await api(`/_matrix/client/v3/user/${encode(session.userId)}/account_data/m.direct`, {
+      method: "PUT",
+      body: JSON.stringify(direct),
+    }).catch(() => {});
+    post({ type: "dm", userId, roomId: room_id });
+    controller?.abort();
+  } catch {
+    post({ type: "dm", userId });
+  }
+}
+
 async function membership(roomId: string, action: "join" | "leave") {
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" }).catch(
     () => {},
@@ -559,6 +597,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "upload") void upload(command.roomId, command.txnId, command.file, command.content);
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
+  if (command.type === "dm") void openDirect(command.userId);
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");
 };

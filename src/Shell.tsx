@@ -6,6 +6,7 @@ import { openRoom, startClient, state, stopClient } from "./matrix/client";
 import { saveSession } from "./matrix/session";
 import { forgetLastRoom, roomId } from "./nav";
 import { RoomView } from "./Room";
+import { Shortcuts } from "./Shortcuts";
 import { Sidebar, SpaceRail } from "./Sidebar";
 import "./Shell.css";
 
@@ -61,6 +62,7 @@ export function Shell(props: { session: Session }) {
           {(id) => <RoomView roomId={id} membersOpen={membersOpen()} onToggleMembers={toggleMembers} />}
         </Show>
       </main>
+      <Shortcuts />
     </div>
   );
 }

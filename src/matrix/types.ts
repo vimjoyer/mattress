@@ -5,6 +5,7 @@ export type Room = {
   name: string;
   avatar?: string;
   topic?: string;
+  power?: { users: Record<string, number>; usersDefault: number };
   alias?: string;
   invite: boolean;
   dm: boolean;
@@ -77,6 +78,7 @@ export type WorkerEvent =
   | { type: "profile"; profile: Member }
   | { type: "packs"; scope: string; packs: Pack[] }
   | { type: "status"; status: Status }
+  | { type: "dm"; userId: string; roomId?: string }
   | { type: "signedOut" };
 
 export type WorkerCommand =
@@ -88,4 +90,5 @@ export type WorkerCommand =
   | { type: "read"; roomId: string; eventId: string }
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }
-  | { type: "leave"; roomId: string };
+  | { type: "leave"; roomId: string }
+  | { type: "dm"; userId: string };

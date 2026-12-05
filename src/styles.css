@@ -169,3 +169,32 @@ textarea {
   scrollbar-width: thin;
   scrollbar-color: var(--surface-raised) transparent;
 }
+
+.skeleton-avatar,
+.skeleton-line {
+  flex: none;
+  background: linear-gradient(90deg, var(--surface) 0%, var(--surface-raised) 50%, var(--surface) 100%);
+  background-size: 200% 100%;
+  animation: skeleton 1.2s ease-in-out infinite;
+}
+
+.skeleton-avatar {
+  width: var(--size, 2rem);
+  height: var(--size, 2rem);
+  border-radius: 50%;
+}
+
+.skeleton-line {
+  width: var(--width, 8rem);
+  height: 0.7rem;
+  border-radius: 999px;
+}
+
+@keyframes skeleton {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}

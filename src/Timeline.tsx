@@ -5,6 +5,7 @@ import { colorFor } from "./colors";
 import { loadOlder, markRead, memberOf, state } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
+import { openProfile } from "./Profile";
 import "./Timeline.css";
 
 const groupGap = 7 * 60 * 1000;
@@ -188,14 +189,27 @@ function Row(props: { roomId: string; event: TimelineEvent; previous?: TimelineE
               </time>
             }
           >
-            <Avatar id={props.event.sender} name={name()} mxc={member().avatar} size={40} />
+            <button
+              type="button"
+              class="avatar-button"
+              tabIndex={-1}
+              aria-label={name()}
+              onClick={(event) => openProfile(props.event.sender, event.currentTarget, props.roomId)}
+            >
+              <Avatar id={props.event.sender} name={name()} mxc={member().avatar} size={40} />
+            </button>
           </Show>
           <div class="message-main">
             <Show when={head()}>
               <header>
-                <span class="sender" style={{ color: colorFor(props.event.sender) }}>
+                <button
+                  type="button"
+                  class="sender"
+                  style={{ color: colorFor(props.event.sender) }}
+                  onClick={(event) => openProfile(props.event.sender, event.currentTarget, props.roomId)}
+                >
                   {name()}
-                </span>
+                </button>
                 <time title={fullFormat.format(props.event.ts)}>{timeFormat.format(props.event.ts)}</time>
               </header>
             </Show>

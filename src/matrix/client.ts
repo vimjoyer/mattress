@@ -18,6 +18,7 @@ const empty = (): State => ({ rooms: {}, timelines: {}, members: {}, profile: {}
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
 const readUpTo = new Map<string, string>();
+const directWaiters = new Map<string, (roomId?: string) => void>();
 
 export { state };
 
@@ -58,6 +59,10 @@ function handle(event: WorkerEvent) {
       break;
     case "status":
       setState("status", event.status);
+      break;
+    case "dm":
+      directWaiters.get(event.userId)?.(event.roomId);
+      directWaiters.delete(event.userId);
       break;
     case "signedOut":
       saveSession(undefined);
@@ -104,3 +109,9 @@ export const memberOf = (roomId: string, userId: string): Member =>
 export const joinRoom = (roomId: string) => command({ type: "join", roomId });
 
 export const leaveRoom = (roomId: string) => command({ type: "leave", roomId });
+
+export const openDirect = (userId: string) =>
+  new Promise<string | undefined>((resolve) => {
+    directWaiters.set(userId, resolve);
+    command({ type: "dm", userId });
+  });
