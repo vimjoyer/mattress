@@ -1272,7 +1272,7 @@ async function loadMentions(from?: string) {
   });
 }
 
-async function search(term: string, roomId?: string, from?: string) {
+async function search(generation: number, term: string, roomId?: string, from?: string) {
   const response = await api<{
     search_categories: {
       room_events: {
@@ -1309,7 +1309,7 @@ async function search(term: string, roomId?: string, from?: string) {
     );
   post({
     type: "search",
-    query: term,
+    generation,
     reset: !from,
     count: events.count ?? 0,
     next: events.next_batch,
@@ -1671,8 +1671,8 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
     );
   }
   if (command.type === "search") {
-    void search(command.query, command.roomId, command.from).catch(() =>
-      post({ type: "search", query: command.query, reset: !command.from, count: 0, items: [] }),
+    void search(command.generation, command.query, command.roomId, command.from).catch(() =>
+      post({ type: "search", generation: command.generation, reset: !command.from, count: 0, items: [] }),
     );
   }
   if (command.type === "verification") void olm?.verification(command.action).catch((error) => console.error(error));

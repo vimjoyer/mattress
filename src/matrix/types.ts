@@ -197,7 +197,7 @@ export type Failure = { error?: string; status?: number; errcode?: string };
 
 export type WorkerEvent =
   | { type: "mentions"; items: Mention[]; next?: string; reset: boolean }
-  | { type: "search"; query: string; items: SearchHit[]; next?: string; count: number; reset: boolean }
+  | { type: "search"; generation: number; items: SearchHit[]; next?: string; count: number; reset: boolean }
   | ({ type: "snapshot" } & Snapshot)
   | { type: "rooms"; rooms: Room[]; removed: string[] }
   | { type: "timeline"; roomId: string; op: TimelineOp }
@@ -226,7 +226,7 @@ export type WorkerEvent =
 
 export type WorkerCommand =
   | { type: "mentions"; from?: string }
-  | { type: "search"; query: string; roomId?: string; from?: string }
+  | { type: "search"; generation: number; query: string; roomId?: string; from?: string }
   | { type: "start"; session: Session }
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }

@@ -174,7 +174,7 @@ function handle(event: WorkerEvent) {
       }));
       break;
     case "search":
-      if (event.query !== state.search.query) break;
+      if (event.generation !== searchGeneration) break;
       setState("search", (search) => ({
         ...search,
         items: event.reset ? event.items : [...search.items, ...event.items],
@@ -369,17 +369,20 @@ export function pinRoom(roomId: string, order: number | undefined) {
 export const loadMentions = (more = false) =>
   command({ type: "mentions", from: more ? state.mentions.next : undefined });
 
+let searchGeneration = 0;
+
 export function runSearch(query: string, roomId?: string) {
   const trimmed = query.trim();
+  searchGeneration++;
   setState("search", { query: trimmed, roomId, items: [], next: undefined, count: 0, loading: !!trimmed });
-  if (trimmed) command({ type: "search", query: trimmed, roomId });
+  if (trimmed) command({ type: "search", generation: searchGeneration, query: trimmed, roomId });
 }
 
 export function searchMore() {
   const { query, roomId, next, loading } = state.search;
   if (!next || loading) return;
   setState("search", "loading", true);
-  command({ type: "search", query, roomId, from: next });
+  command({ type: "search", generation: searchGeneration, query, roomId, from: next });
 }
 
 export function markAllMentionsRead() {
