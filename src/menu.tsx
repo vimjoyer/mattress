@@ -36,9 +36,9 @@ function Menu(props: MenuState) {
   };
 
   onMount(() => {
-    const { width, height } = element.getBoundingClientRect();
-    element.style.left = `${Math.min(props.x, innerWidth - width - 8)}px`;
-    element.style.top = `${Math.min(props.y, innerHeight - height - 8)}px`;
+    const { offsetWidth: width, offsetHeight: height } = element;
+    element.style.left = `${Math.max(8, Math.min(props.x, innerWidth - width - 8))}px`;
+    element.style.top = `${Math.max(8, Math.min(props.y, innerHeight - height - 8))}px`;
     buttons()[0]?.focus({ preventScroll: true });
     addEventListener("keydown", onKey, true);
     addEventListener("pointerdown", onPointer, true);
