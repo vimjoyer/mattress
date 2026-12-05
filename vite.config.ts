@@ -3,6 +3,6 @@ import solid from "vite-plugin-solid";
 
 export default defineConfig({
   plugins: [solid()],
-  build: { target: "es2022" },
+  build: { target: "es2023" },
   worker: { format: "es" },
 });

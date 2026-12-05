@@ -1,0 +1,25 @@
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tint) 22%, var(--surface));
+  color: var(--tint);
+  font-size: calc(var(--size) * 0.42);
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.avatar.square {
+  border-radius: calc(var(--size) * 0.3);
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

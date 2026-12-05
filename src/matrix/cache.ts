@@ -1,0 +1,27 @@
+let database: Promise<IDBDatabase> | undefined;
+
+const done = <T>(request: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+const open = () => {
+  const request = indexedDB.open("mattress", 1);
+  request.onupgradeneeded = () => request.result.createObjectStore("cache");
+  return done(request);
+};
+
+const store = async (mode: IDBTransactionMode) =>
+  (await (database ??= open())).transaction("cache", mode).objectStore("cache");
+
+export const readCache = async <T>(key: string) =>
+  (await done((await store("readonly")).get(key))) as T | undefined;
+
+export const writeCache = async (key: string, value: unknown) => {
+  await done((await store("readwrite")).put(value, key));
+};
+
+export const clearCache = async () => {
+  await done((await store("readwrite")).clear());
+};

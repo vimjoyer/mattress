@@ -21,7 +21,7 @@ export class MatrixError extends Error {
   }
 }
 
-async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(url, {
     ...init,
     headers: { "Content-Type": "application/json", ...init.headers },
@@ -96,3 +96,11 @@ export async function logout(session: Session): Promise<void> {
     body: "{}",
   });
 }
+
+export const authed =
+  (session: Session) =>
+  <T>(path: string, init: RequestInit = {}) =>
+    request<T>(`${session.homeserver}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${session.accessToken}`, ...init.headers },
+    });

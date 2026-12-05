@@ -9,6 +9,7 @@
   --line: #3a3935;
   --gray: #928374;
   --text: #fbf1c7;
+  --text-body: #ebdbb2;
   --text-soft: #d5c4a1;
   --text-faint: #b0a18d;
   --orange: #fe8019;
@@ -112,13 +113,6 @@ textarea {
   outline-color: color-mix(in srgb, var(--yellow) 55%, transparent);
 }
 
-.home {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  height: 100%;
-}
 
 :focus-visible {
   outline: 2px solid var(--yellow);
@@ -138,4 +132,40 @@ textarea {
   caret-color: var(--text);
   box-shadow: 0 0 0 100px var(--bg) inset;
   transition: background-color 9999s;
+}
+
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.icon-button:hover,
+.icon-button.active {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-raised) transparent;
 }

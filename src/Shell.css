@@ -1,0 +1,349 @@
+.shell {
+  --rail: 4.5rem;
+  --sidebar: 16.5rem;
+  --header: 3.25rem;
+  --panel: #1c1c1c;
+  --hover: rgb(255 255 255 / 0.04);
+  display: grid;
+  grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr);
+  height: 100%;
+  overflow: hidden;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  overflow-y: auto;
+  background: var(--bg-deep);
+  scrollbar-width: none;
+}
+
+.rail-item {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.9rem;
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.rail-item.home {
+  background: var(--surface);
+  transition: background var(--quick) var(--ease), color var(--quick) var(--ease);
+}
+
+.rail-item.home:hover,
+.rail-item.home.active {
+  background: var(--yellow);
+  color: var(--bg);
+}
+
+.rail-item::before {
+  content: "";
+  position: absolute;
+  left: -0.75rem;
+  width: 0.25rem;
+  height: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--text);
+  transition: height var(--quick) var(--ease);
+}
+
+.rail-item.unread::before {
+  height: 0.5rem;
+}
+
+.rail-item:hover::before {
+  height: 1.25rem;
+}
+
+.rail-item.active::before {
+  height: 2.5rem;
+}
+
+.rail-divider {
+  width: 2rem;
+  height: 2px;
+  margin: 0.1rem 0;
+  border: 0;
+  border-radius: 1px;
+  background: var(--surface);
+}
+
+.sidebar {
+  display: grid;
+  grid-template-rows: var(--header) minmax(0, 1fr) auto;
+  min-width: 0;
+  background: var(--panel);
+}
+
+.sidebar-header,
+.room-header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 0 1rem;
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.35);
+  z-index: 1;
+}
+
+.sidebar-header h2,
+.room-header h2 {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sync-status {
+  display: grid;
+  margin-left: auto;
+  color: var(--text-faint);
+}
+
+.room-list {
+  padding: 0.5rem;
+  overflow-y: auto;
+}
+
+.room-section h3,
+.members h3 {
+  margin: 0;
+  padding: 1rem 0.5rem 0.35rem;
+  color: var(--gray);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.room-section:first-child h3 {
+  padding-top: 0.5rem;
+}
+
+.room-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  height: 2.6rem;
+  padding: 0 0.5rem;
+  border-radius: var(--corner-small);
+  color: var(--gray);
+  font-size: 0.95rem;
+  font-weight: 500;
+  text-decoration: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.room-item:hover {
+  background: var(--hover);
+  color: var(--text-soft);
+}
+
+.room-item.unread {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.room-item.active {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.room-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge.mention {
+  background: var(--red);
+  color: #fff;
+}
+
+.me {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 3.5rem;
+  padding: 0 0.6rem;
+  background: #161616;
+}
+
+.me-names {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.me-name,
+.me-id {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.me-name {
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.me-id {
+  color: var(--gray);
+  font-size: 0.75rem;
+}
+
+.main {
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.main-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--surface-raised);
+}
+
+.room {
+  display: grid;
+  grid-template-rows: var(--header) minmax(0, 1fr);
+  height: 100%;
+}
+
+.room-lock {
+  flex: none;
+  color: var(--gray);
+}
+
+.room-topic {
+  min-width: 0;
+  padding-left: 0.75rem;
+  overflow: hidden;
+  border-left: 1px solid var(--surface-raised);
+  color: var(--gray);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.room-actions {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.room-body {
+  display: flex;
+  min-height: 0;
+}
+
+.room-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.composer {
+  padding: 0 1rem 1.25rem;
+}
+
+.composer textarea {
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  padding: 0.7rem 1rem;
+  border: 0;
+  border-radius: var(--corner);
+  background: var(--surface);
+  color: var(--text-body);
+  font-size: 0.97rem;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--gray);
+}
+
+.members {
+  flex: none;
+  width: 15rem;
+  padding: 0 0.5rem 1rem;
+  overflow-y: auto;
+  background: var(--panel);
+}
+
+.member {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  height: 2.75rem;
+  padding: 0 0.5rem;
+  border-radius: var(--corner-small);
+  color: var(--text-soft);
+  font-weight: 500;
+}
+
+.member:hover {
+  background: var(--hover);
+}
+
+.member span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.invite {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 2rem;
+}
+
+.invite h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.5rem;
+}
+
+.invite-actions {
+  display: flex;
+  gap: 0.75rem;
+}

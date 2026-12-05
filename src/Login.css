@@ -290,16 +290,6 @@
   font-size: 0.95rem;
 }
 
-.spin {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    rotate: 360deg;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .login-glow span,
   .login-card,
