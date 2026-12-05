@@ -1274,7 +1274,10 @@ async function search(term: string, roomId?: string, from?: string) {
       room_events: {
         count?: number;
         next_batch?: string;
-        results?: { result: RawEvent & { room_id: string } }[];
+        results?: {
+          result: RawEvent & { room_id: string };
+          context?: { profile_info?: Record<string, { displayname?: string; avatar_url?: string }> };
+        }[];
       };
     };
   }>(`/_matrix/client/v3/search${from ? `?next_batch=${encode(from)}` : ""}`, {
@@ -1286,20 +1289,50 @@ async function search(term: string, roomId?: string, from?: string) {
           keys: ["content.body"],
           order_by: "recent",
           filter: roomId ? { rooms: [roomId] } : {},
+          event_context: { before_limit: 0, after_limit: 0, include_profile: true },
         },
       },
     }),
   });
   const events = response.search_categories.room_events;
+  const results = events.results ?? [];
+  for (const { result, context } of results)
+    updateMembers(
+      result.room_id,
+      Object.entries(context?.profile_info ?? {})
+        .filter(([userId]) => !members.get(result.room_id)?.has(userId))
+        .map(([userId, profile]) => memberEvent(userId, profile)),
+    );
   post({
     type: "search",
     query: term,
     reset: !from,
     count: events.count ?? 0,
     next: events.next_batch,
-    items: (events.results ?? []).map(({ result }) => ({ roomId: result.room_id, event: normalize(result) })),
+    items: results.map(({ result }) => ({ roomId: result.room_id, event: normalize(result) })),
   });
+  const missing = new Set(
+    results
+      .filter(({ result }) => !members.get(result.room_id)?.has(result.sender))
+      .map(({ result }) => `${result.room_id} ${result.sender}`),
+  );
+  await Promise.all(
+    [...missing].map(async (key) => {
+      const [roomId, userId] = key.split(" ") as [string, string];
+      const profile = await api<{ displayname?: string; avatar_url?: string }>(
+        `/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.member/${encode(userId)}`,
+      ).catch(() => undefined);
+      if (profile) updateMembers(roomId, [memberEvent(userId, profile)]);
+    }),
+  );
 }
+
+const memberEvent = (userId: string, profile: { displayname?: string; avatar_url?: string }): RawEvent => ({
+  type: "m.room.member",
+  sender: userId,
+  state_key: userId,
+  content: { displayname: profile.displayname, avatar_url: profile.avatar_url },
+});
 
 async function loadMembers(roomId: string) {
   const { joined } = await api<{
@@ -1307,12 +1340,9 @@ async function loadMembers(roomId: string) {
   }>(`/_matrix/client/v3/rooms/${encode(roomId)}/joined_members`);
   updateMembers(
     roomId,
-    Object.entries(joined).map(([userId, member]) => ({
-      type: "m.room.member",
-      sender: userId,
-      state_key: userId,
-      content: { displayname: member.display_name, avatar_url: member.avatar_url },
-    })),
+    Object.entries(joined).map(([userId, member]) =>
+      memberEvent(userId, { displayname: member.display_name, avatar_url: member.avatar_url }),
+    ),
   );
   scheduleCache();
 }
