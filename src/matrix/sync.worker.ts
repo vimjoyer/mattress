@@ -7,6 +7,7 @@ import { applyTimeline } from "./timeline";
 import type {
   Calls,
   Emote,
+  Failure,
   Member,
   Pack,
   Presence,
@@ -523,7 +524,7 @@ async function uploadOnly(id: number, file: File) {
     ]);
     post({ type: "requested", id, result: { url: content_uri, info: { mimetype: file.type || undefined, size: file.size, ...size } } });
   } catch (error) {
-    post({ type: "requested", id, error: error instanceof Error ? error.message : "Upload failed" });
+    post({ type: "requested", id, ...failure(error, "Upload failed") });
   }
 }
 
@@ -1395,12 +1396,17 @@ async function openDirect(userId: string) {
   }
 }
 
+const failure = (error: unknown, fallback = String(error)): Failure => ({
+  error: error instanceof Error ? error.message : fallback,
+  ...(error instanceof MatrixError && { status: error.status, errcode: error.errcode }),
+});
+
 async function request(id: number, method: string, path: string, body: unknown) {
   try {
     const result = await api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
     post({ type: "requested", id, result });
   } catch (error) {
-    post({ type: "requested", id, error: error instanceof Error ? error.message : "Request failed" });
+    post({ type: "requested", id, ...failure(error, "Request failed") });
   }
 }
 
@@ -1410,7 +1416,7 @@ async function fetchJson(id: number, url: string) {
     if (!response.ok) throw new Error(`Request failed (${response.status})`);
     post({ type: "requested", id, result: await response.json() });
   } catch (error) {
-    post({ type: "requested", id, error: error instanceof Error ? error.message : "Request failed" });
+    post({ type: "requested", id, ...failure(error, "Request failed") });
   }
 }
 
@@ -1565,7 +1571,7 @@ async function call(id: number, name: keyof Calls, args: unknown[]) {
     const value = await (calls[name] as (...args: unknown[]) => Promise<unknown>)(...args);
     post({ type: "reply", id, value });
   } catch (error) {
-    post({ type: "reply", id, error: error instanceof Error ? error.message : String(error) });
+    post({ type: "reply", id, ...failure(error) });
   }
 }
 

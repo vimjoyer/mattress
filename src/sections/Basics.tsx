@@ -22,11 +22,14 @@ import { Keys, shortcutGroups } from "../Shortcuts";
 import { Entries } from "./registry";
 
 function IgnoredUsers() {
-  const [users, { mutate }] = cached("ignored", ignoredUsers);
   const [error, setError] = createSignal<string>();
+  const [users, { mutate }] = cached("ignored", () =>
+    ignoredUsers().catch((failure) => void setError(errorText(failure))),
+  );
   let input!: HTMLInputElement;
   const save = (next: string[]) => {
     const previous = users();
+    if (!previous) return;
     mutate(next);
     setError(undefined);
     setIgnoredUsers(next).catch((failure) => {
@@ -38,8 +41,10 @@ function IgnoredUsers() {
     event.preventDefault();
     const userId = input.value.trim();
     if (!/^@[^:]+:.+$/.test(userId)) return setError("Enter a full user ID, like @name:server.org");
+    const current = users();
+    if (!current) return;
     input.value = "";
-    save([...new Set([...(users() ?? []), userId])]);
+    save([...new Set([...current, userId])]);
   };
   return (
     <Group title="Ignored users" anchor="ignored" hint="You will not see messages or invites from them.">

@@ -1,6 +1,6 @@
 import { batch } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
-import type { Session } from "./api";
+import { MatrixError, type Session } from "./api";
 import { sendReadReceipts, sendTyping } from "../settings";
 import { clearCache, clearCryptoStore } from "./cache";
 import { saveExpired, saveSession, session } from "./session";
@@ -8,6 +8,7 @@ import { applyHistory, applyTimeline } from "./timeline";
 import type {
   Calls,
   CryptoStatus,
+  Failure,
   History,
   LinkPreview,
   Member,
@@ -92,6 +93,9 @@ export { state };
 export const sortedRooms = () => Object.values(state.rooms).sort((a, b) => b.bump - a.bump);
 
 const command = (message: WorkerCommand) => worker?.postMessage(message);
+
+const failed = ({ error, status, errcode }: Failure) =>
+  errcode && status ? new MatrixError(status, errcode, error ?? errcode) : new Error(error);
 
 function handle(event: WorkerEvent) {
   switch (event.type) {
@@ -203,7 +207,7 @@ function handle(event: WorkerEvent) {
       const reply = replies.get(event.id);
       replies.delete(event.id);
       if (event.error === undefined) reply?.resolve(event.value);
-      else reply?.reject(new Error(event.error));
+      else reply?.reject(failed(event));
       break;
     }
     case "dm":
@@ -214,7 +218,7 @@ function handle(event: WorkerEvent) {
       const pending = requests.get(event.id);
       requests.delete(event.id);
       if (event.error === undefined) pending?.resolve(event.result);
-      else pending?.reject(new Error(event.error));
+      else pending?.reject(failed(event));
       break;
     }
     case "session":

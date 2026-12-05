@@ -192,6 +192,8 @@ export type SearchHit = {
   event: TimelineEvent;
 };
 
+export type Failure = { error?: string; status?: number; errcode?: string };
+
 export type WorkerEvent =
   | { type: "mentions"; items: Mention[]; next?: string; reset: boolean }
   | { type: "search"; query: string; items: SearchHit[]; next?: string; count: number; reset: boolean }
@@ -214,10 +216,10 @@ export type WorkerEvent =
   | { type: "verification"; verification?: Verification }
   | { type: "trust"; trust: Record<string, Trust> }
   | { type: "presence"; presence: Record<string, Presence>; supported: boolean }
-  | { type: "reply"; id: number; value?: unknown; error?: string }
+  | ({ type: "reply"; id: number; value?: unknown } & Failure)
   | { type: "dm"; userId: string; roomId?: string }
   | { type: "ignored"; users: string[] }
-  | { type: "requested"; id: number; result?: unknown; error?: string }
+  | ({ type: "requested"; id: number; result?: unknown } & Failure)
   | { type: "session"; session: Session }
   | { type: "signedOut"; soft: boolean };
 

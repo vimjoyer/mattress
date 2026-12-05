@@ -1,5 +1,6 @@
 import { openDevtools } from "./Devtools";
 import { escapeHtml } from "./markdown";
+import { MatrixError } from "./matrix/api";
 import { callApi, openDirect, sendMessage, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import { goToRoom } from "./nav";
@@ -87,7 +88,10 @@ export async function setIgnored(userId: string, ignored: boolean) {
   const current = await callApi<{ ignored_users?: Record<string, object> }>(
     "GET",
     `${v3}/user/${enc(me())}/account_data/m.ignored_user_list`,
-  ).catch(() => ({ ignored_users: {} }));
+  ).catch((error) => {
+    if (error instanceof MatrixError && error.errcode === "M_NOT_FOUND") return { ignored_users: {} };
+    throw error;
+  });
   const users = { ...current.ignored_users };
   if (ignored) users[userId] = {};
   else delete users[userId];

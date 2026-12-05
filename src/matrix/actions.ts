@@ -1,4 +1,4 @@
-import { passwordAuth } from "./api";
+import { MatrixError, passwordAuth } from "./api";
 import { call } from "./client";
 import { session } from "./session";
 import type { RawEvent } from "./types";
@@ -62,7 +62,10 @@ const accountData = (type: string) => `/user/${encode(me())}/account_data/${enco
 export const ignoredUsers = () =>
   v3<{ ignored_users?: Record<string, object> }>(accountData("m.ignored_user_list"))
     .then((content) => Object.keys(content.ignored_users ?? {}))
-    .catch(() => [] as string[]);
+    .catch((error) => {
+      if (error instanceof MatrixError && error.errcode === "M_NOT_FOUND") return [] as string[];
+      throw error;
+    });
 
 export const setIgnoredUsers = (users: string[]) =>
   v3(accountData("m.ignored_user_list"), "PUT", {
