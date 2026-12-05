@@ -79,7 +79,7 @@ const lastOwnMessage = (roomId: string) => {
 const snippet = (event: TimelineEvent) =>
   event.content.msgtype === "m.image" ? "Image" : String(event.content.body ?? "").replace(/^(> .*\n)+\n?/, "");
 
-const mentionField = (mentions: Mention[], extra: string[] = []) => {
+export const mentionField = (mentions: Mention[], extra: string[] = []) => {
   const userIds = [...new Set([...mentions.flatMap((mention) => (mention.userId ? [mention.userId] : [])), ...extra])];
   return {
     "m.mentions": {
@@ -89,7 +89,7 @@ const mentionField = (mentions: Mention[], extra: string[] = []) => {
   };
 };
 
-async function messageContent(body: string, mentions: Mention[], options: SendOptions = {}) {
+export async function messageContent(body: string, mentions: Mention[], options: SendOptions = {}) {
   const used = mentions.filter((mention) => body.includes(mention.text));
   const html = options.html ?? (options.markdown === false ? undefined : await toHtml(body, used));
   return {

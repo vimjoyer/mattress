@@ -117,28 +117,6 @@
   padding: 1rem;
 }
 
-.thread-replying {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.4rem;
-  padding: 0 0.25rem 0 0.75rem;
-  color: var(--gray);
-  font-size: 0.82rem;
-}
-
-.thread-replying span {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.thread-replying b {
-  color: var(--text-soft);
-}
-
 @media (max-width: 900px) {
   .room-body:has(> .thread-panel) {
     position: relative;

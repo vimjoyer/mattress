@@ -4,11 +4,14 @@ import {
   createMemo,
   createSelector,
   createSignal,
-  onMount,
   Show,
 } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
-import { MessageSquare, X } from "lucide-solid";
+import { MessageSquare, Reply, Smile, X } from "lucide-solid";
+import { emoteMention, type Mention } from "./complete";
+import { mentionField, messageContent } from "./Composer";
+import { Editor, type EditorHandle } from "./Editor";
+import { openEmojiPicker } from "./EmojiPicker";
 import { replyTo, setReplyTo, setThreadRoot } from "./compose";
 import { fetchEvent, loadThread, markUnread, sendMessage, state } from "./matrix/client";
 import { relations, type Relations } from "./matrix/relations";
@@ -20,22 +23,24 @@ import "./Thread.css";
 const noRuns = () => new Map();
 
 function ThreadComposer(props: { roomId: string; rootId: string; latest: () => string }) {
-  let input!: HTMLTextAreaElement;
+  let handle: EditorHandle | undefined;
+  let box!: HTMLDivElement;
+  let emojiButton!: HTMLButtonElement;
   const target = () => {
     const event = replyTo();
     return event && (event.id === props.rootId || threadOf(event) === props.rootId) ? event : undefined;
   };
-  const resize = () => {
-    input.style.height = "auto";
-    input.style.height = `${input.scrollHeight}px`;
-  };
-  const send = () => {
-    const body = input.value.trim();
+  const send = async (raw: string, mentions: Mention[]) => {
+    const body = raw.trim();
     if (!body) return;
     const reply = target();
+    handle?.set("", []);
+    if (reply) setReplyTo(undefined);
+    const { content, used } = await messageContent(body, mentions);
+    const replyUser = reply && reply.sender !== session()?.userId ? [reply.sender] : [];
     sendMessage(props.roomId, {
-      msgtype: "m.text",
-      body,
+      ...content,
+      ...mentionField(used, replyUser),
       "m.relates_to": {
         rel_type: "m.thread",
         event_id: props.rootId,
@@ -43,51 +48,61 @@ function ThreadComposer(props: { roomId: string; rootId: string; latest: () => s
         "m.in_reply_to": { event_id: reply?.id ?? props.latest() },
       },
     });
-    if (reply) setReplyTo(undefined);
-    input.value = "";
-    resize();
   };
-  onMount(() => input.focus());
+  const pickEmoji = () =>
+    openEmojiPicker({
+      anchor: emojiButton,
+      frame: box,
+      roomId: props.roomId,
+      onPick: (picked) =>
+        picked.kind === "unicode"
+          ? handle?.insert(picked.unicode)
+          : handle?.insert(`:${picked.shortcode}:`, emoteMention(picked.url, picked.shortcode)),
+    });
   return (
-    <form
-      class="composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-      }}
-    >
-      <Show when={target()}>
-        {(event) => (
-          <div class="thread-replying">
-            <span>
-              Replying to <b>{nameOf(props.roomId, event().sender)}</b> {eventPreview(event())}
-            </span>
-            <button
-              class="icon-button"
-              type="button"
-              aria-label="Cancel reply"
-              title="Cancel reply"
-              onClick={() => setReplyTo(undefined)}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        )}
-      </Show>
-      <textarea
-        ref={input}
-        rows={1}
-        placeholder="Reply in thread"
-        aria-label="Reply in thread"
-        onInput={resize}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-            event.preventDefault();
-            send();
-          }
-          if (event.key === "Escape" && target()) setReplyTo(undefined);
-        }}
-      />
+    <form class="composer" onSubmit={(event) => event.preventDefault()}>
+      <div class="composer-box" ref={box}>
+        <Show when={target()}>
+          {(event) => (
+            <div class="composer-context">
+              <Reply size={16} />
+              <span class="composer-context-text">
+                <span>
+                  Replying to <b>{nameOf(props.roomId, event().sender)}</b>
+                </span>
+                <span class="composer-context-snippet">{eventPreview(event())}</span>
+              </span>
+              <button
+                type="button"
+                class="icon-button small"
+                aria-label="Cancel reply"
+                title="Cancel reply"
+                onClick={() => setReplyTo(undefined)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+        </Show>
+        <div class="composer-row">
+          <Editor
+            roomId={props.roomId}
+            label="Reply in thread"
+            placeholder="Reply in thread"
+            autofocus
+            ref={(value) => (handle = value)}
+            onSubmit={(text, mentions) => void send(text, mentions)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !target()) return false;
+              setReplyTo(undefined);
+              return true;
+            }}
+          />
+          <button ref={emojiButton} type="button" class="icon-button" aria-label="Emoji" title="Emoji" onClick={pickEmoji}>
+            <Smile size={20} />
+          </button>
+        </div>
+      </div>
     </form>
   );
 }
