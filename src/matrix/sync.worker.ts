@@ -1311,9 +1311,20 @@ async function pin(roomId: string, order: number | undefined) {
   );
 }
 
+function successor(roomId: string, seen = new Set<string>()): string | undefined {
+  const room = rooms.get(roomId);
+  if (seen.has(roomId)) return undefined;
+  seen.add(roomId);
+  if (!room) return seen.size > 1 ? roomId : undefined;
+  return room.replacement ? successor(room.replacement, seen) : roomId;
+}
+
 async function openDirect(userId: string) {
-  const existing = (direct[userId] ?? []).findLast((id) => rooms.has(id));
-  if (existing) return post({ type: "dm", userId, roomId: existing });
+  const existing = (direct[userId] ?? []).map((id) => successor(id)).findLast((id) => id !== undefined);
+  if (existing) {
+    const joined = rooms.has(existing) || (await membership(existing, "join").then(() => true, () => false));
+    if (joined) return post({ type: "dm", userId, roomId: existing });
+  }
   try {
     const { room_id } = await api<{ room_id: string }>("/_matrix/client/v3/createRoom", {
       method: "POST",
