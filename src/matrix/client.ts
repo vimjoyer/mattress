@@ -21,6 +21,7 @@ const readUpTo = new Map<string, string>();
 const directWaiters = new Map<string, (roomId?: string) => void>();
 const calls = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
 let nextCall = 0;
+const previews = new Map<string, { roomId: string; url: string; shown: boolean }>();
 
 export { state };
 
@@ -49,6 +50,7 @@ function handle(event: WorkerEvent) {
       break;
     case "timeline":
       setState("timelines", event.roomId, (timeline) => applyTimeline(timeline, event.op));
+      releasePreviews(event.roomId);
       break;
     case "members":
       setState("members", event.roomId, (members) => ({ ...members, ...event.members }));
@@ -103,8 +105,25 @@ const newTxnId = () => `m${Date.now()}.${Math.random().toString(36).slice(2)}`;
 export const sendMessage = (roomId: string, content: Record<string, unknown>) =>
   command({ type: "send", roomId, txnId: newTxnId(), content });
 
-export const uploadFile = (roomId: string, file: File, content: Record<string, unknown> = {}) =>
-  command({ type: "upload", roomId, txnId: newTxnId(), file, content });
+export function uploadFile(roomId: string, file: File, content: Record<string, unknown> = {}) {
+  const txnId = newTxnId();
+  const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+  if (preview) previews.set(txnId, { roomId, url: preview, shown: false });
+  command({ type: "upload", roomId, txnId, file, content, preview });
+}
+
+export const cancelUpload = (txnId: string) => command({ type: "cancel", txnId });
+
+function releasePreviews(roomId: string) {
+  for (const [txnId, preview] of previews) {
+    if (preview.roomId !== roomId) continue;
+    const shown = state.timelines[roomId]?.events.some((event) => event.preview === preview.url) ?? false;
+    if (shown) preview.shown = true;
+    if (shown || !preview.shown) continue;
+    URL.revokeObjectURL(preview.url);
+    previews.delete(txnId);
+  }
+}
 
 export function markRead(roomId: string, eventId: string) {
   if (!eventId.startsWith("$") || readUpTo.get(roomId) === eventId) return;

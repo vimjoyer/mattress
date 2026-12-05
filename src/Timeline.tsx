@@ -7,7 +7,7 @@ import { mediaUrl } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { openProfile } from "./Profile";
 import { editing, editPreview } from "./compose";
-import { InlineEditor } from "./Composer";
+import { InlineEditor, UploadProgress } from "./Composer";
 import "./Timeline.css";
 
 const groupGap = 7 * 60 * 1000;
@@ -84,7 +84,8 @@ function Image(props: { event: TimelineEvent }) {
       class="media"
       style={{ width: `${size().width}px`, "aspect-ratio": `${size().width} / ${size().height}` }}
     >
-      <Show when={url()}>{(src) => <img src={src()} alt={props.event.content.body ?? ""} />}</Show>
+      <Show when={props.event.preview ?? url()}>{(src) => <img src={src()} alt={props.event.content.body ?? ""} />}</Show>
+      <UploadProgress event={props.event} />
     </div>
   );
 }
@@ -92,6 +93,7 @@ function Image(props: { event: TimelineEvent }) {
 function Body(props: { event: TimelineEvent; name: string }) {
   const content = () => props.event.content;
   const text = () => stripReplyFallback(String(content().body ?? ""));
+  const caption = () => (content().filename && content().filename !== content().body ? text() : "");
   return (
     <Switch
       fallback={
@@ -117,12 +119,23 @@ function Body(props: { event: TimelineEvent; name: string }) {
       </Match>
       <Match when={props.event.type === "m.sticker" || content().msgtype === "m.image"}>
         <Image event={props.event} />
+        <Show when={caption()}>
+          <div class="body">
+            <Linkified text={caption()} />
+          </div>
+        </Show>
       </Match>
       <Match when={["m.file", "m.video", "m.audio"].includes(content().msgtype)}>
         <div class="file">
           <File size={18} />
-          <span>{content().body}</span>
+          <span>{content().filename ?? content().body}</span>
+          <UploadProgress event={props.event} />
         </div>
+        <Show when={caption()}>
+          <div class="body">
+            <Linkified text={caption()} />
+          </div>
+        </Show>
       </Match>
     </Switch>
   );

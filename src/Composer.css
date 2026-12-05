@@ -177,7 +177,7 @@
   left: 50%;
   padding: 0.15rem 0.55rem;
   border-radius: 999px;
-  background: rgb(0 0 0 / 0.6);
+  background: color-mix(in srgb, var(--bg-deep) 70%, transparent);
   color: var(--text);
   font-size: 0.75rem;
   font-weight: 700;
@@ -185,13 +185,13 @@
 }
 
 .drop-zone {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 70;
   display: grid;
   place-items: center;
   padding: 1.5rem;
-  background: rgb(18 18 18 / 0.72);
+  background: color-mix(in srgb, var(--bg-deep) 78%, transparent);
   pointer-events: none;
   animation: drop-in var(--quick) var(--ease);
 }
@@ -200,7 +200,10 @@
   display: grid;
   justify-items: center;
   gap: 0.75rem;
+  max-width: min(28rem, 100%);
   padding: 2.5rem 3.5rem;
+  text-align: center;
+  overflow-wrap: anywhere;
   border: 2px dashed color-mix(in srgb, var(--yellow) 60%, transparent);
   border-radius: 20px;
   background: var(--surface);
@@ -248,4 +251,84 @@
 
 .inline-editor-hint button:hover {
   text-decoration: underline;
+}
+
+.upload-progress {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bg-deep) 72%, transparent);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.upload-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+}
+
+.upload-progress circle {
+  fill: none;
+  stroke-width: 3;
+}
+
+.upload-track {
+  stroke: color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.upload-bar {
+  stroke: var(--green);
+  stroke-dasharray: 100;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.2s linear;
+}
+
+.upload-progress:hover:not(:disabled) {
+  color: var(--red);
+}
+
+.upload-progress.done {
+  cursor: default;
+}
+
+.upload-progress.done .upload-ring {
+  animation: upload-spin 0.9s linear infinite;
+}
+
+.upload-progress.done > :not(.upload-ring) {
+  visibility: hidden;
+}
+
+@keyframes upload-spin {
+  to {
+    rotate: 270deg;
+  }
+}
+
+.media .upload-progress {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+}
+
+.file .upload-progress {
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: -0.2rem 0 -0.2rem 0.25rem;
+  background: none;
+}
+
+.file .upload-progress svg:not(.upload-ring) {
+  width: 0.8rem;
+  height: 0.8rem;
 }

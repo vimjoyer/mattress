@@ -29,6 +29,8 @@ export type TimelineEvent = {
   prev?: Record<string, any>;
   redacted?: boolean;
   status?: "sending" | "failed";
+  preview?: string;
+  progress?: number;
 };
 
 export type Timeline = {
@@ -38,7 +40,7 @@ export type Timeline = {
 };
 
 export type TimelineOp = {
-  mode: "append" | "prepend" | "reset";
+  mode: "append" | "prepend" | "reset" | "remove";
   events: TimelineEvent[];
   prevBatch?: string | null;
 };
@@ -87,7 +89,8 @@ export type WorkerCommand =
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }
   | { type: "send"; roomId: string; txnId: string; content: Record<string, unknown> }
-  | { type: "upload"; roomId: string; txnId: string; file: File; content: Record<string, unknown> }
+  | { type: "upload"; roomId: string; txnId: string; file: File; content: Record<string, unknown>; preview?: string }
+  | { type: "cancel"; txnId: string }
   | { type: "read"; roomId: string; eventId: string }
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }

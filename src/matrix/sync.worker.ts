@@ -93,7 +93,9 @@ const rooms = new Map<string, Room>();
 const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
 const loadingOlder = new Set<string>();
-const sendQueues = new Map<string, Promise<unknown>>();
+const uploadQueues = new Map<string, Promise<unknown>>();
+const uploadEchoes = new Map<string, Promise<unknown>>();
+const uploads = new Map<string, XMLHttpRequest>();
 
 const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
@@ -432,12 +434,7 @@ async function loadOlder(roomId: string) {
   }
 }
 
-async function send(
-  roomId: string,
-  txnId: string,
-  content: Record<string, unknown>,
-  prepare = async () => content,
-) {
+async function send(roomId: string, txnId: string, content: Record<string, unknown>) {
   const echo: TimelineEvent = {
     id: txnId,
     txnId,
@@ -450,23 +447,13 @@ async function send(
   applyOp(roomId, { mode: "append", events: [echo] });
   const pending = () =>
     timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "sending");
-  const previous = sendQueues.get(roomId);
-  const sent = (async () => {
-    const final = await prepare();
-    await previous?.catch(() => {});
+  try {
     const { event_id } = await api<{ event_id: string }>(
       `/_matrix/client/v3/rooms/${encode(roomId)}/send/m.room.message/${encode(txnId)}`,
-      { method: "PUT", body: JSON.stringify(final) },
+      { method: "PUT", body: JSON.stringify(content) },
     );
-    return { final, event_id };
-  })();
-  sendQueues.set(roomId, sent);
-  try {
-    const { final, event_id } = await sent;
     const current = pending();
-    if (current) {
-      applyOp(roomId, { mode: "append", events: [{ ...current, id: event_id, content: final, status: undefined }] });
-    }
+    if (current) applyOp(roomId, { mode: "append", events: [{ ...current, id: event_id, status: undefined }] });
   } catch {
     const current = pending();
     if (current) applyOp(roomId, { mode: "append", events: [{ ...current, status: "failed" }] });
@@ -485,23 +472,75 @@ const dimensions = (file: File) =>
     })
     .catch(() => ({}));
 
-async function upload(roomId: string, txnId: string, file: File, extra: Record<string, unknown>) {
+function uploadMedia(txnId: string, file: File, onProgress: (progress: number) => void) {
+  return new Promise<string>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    uploads.set(txnId, request);
+    request.open("POST", `${session.homeserver}/_matrix/media/v3/upload?${new URLSearchParams({ filename: file.name })}`);
+    request.setRequestHeader("Authorization", `Bearer ${session.accessToken}`);
+    request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    request.responseType = "json";
+    request.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
+    request.onload = () =>
+      request.status < 300 && request.response?.content_uri
+        ? resolve(request.response.content_uri)
+        : reject(new Error(request.response?.error ?? "Upload failed"));
+    request.onerror = () => reject(new Error("Upload failed"));
+    request.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    request.send(file);
+  }).finally(() => uploads.delete(txnId));
+}
+
+async function upload(roomId: string, txnId: string, file: File, extra: Record<string, unknown>, preview?: string) {
   const msgtype = msgtypeFor(file.type);
-  const size = msgtype === "m.image" ? await dimensions(file) : {};
+  const measured = Promise.all([uploadEchoes.get(roomId), msgtype === "m.image" ? dimensions(file) : {}]);
+  uploadEchoes.set(roomId, measured);
+  const [, size] = await measured;
   const content = {
-    ...extra,
     msgtype,
     body: file.name,
     filename: file.name,
     info: { mimetype: file.type || undefined, size: file.size, ...size },
+    ...extra,
   };
-  await send(roomId, txnId, content, async () => {
-    const { content_uri } = await api<{ content_uri: string }>(
-      `/_matrix/media/v3/upload?${new URLSearchParams({ filename: file.name })}`,
-      { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } },
+  const echo: TimelineEvent = {
+    id: txnId,
+    txnId,
+    type: "m.room.message",
+    sender: session.userId,
+    ts: Date.now(),
+    content,
+    status: "sending",
+    preview,
+    progress: 0,
+  };
+  applyOp(roomId, { mode: "append", events: [echo] });
+  const update = (change: Partial<TimelineEvent>) => {
+    const current = timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "sending");
+    if (current) applyOp(roomId, { mode: "append", events: [{ ...current, ...change }] });
+  };
+  const previous = uploadQueues.get(roomId);
+  const sent = (async () => {
+    let shown = 0;
+    const url = await uploadMedia(txnId, file, (progress) => {
+      if (progress - shown < 0.02 && progress < 1) return;
+      shown = progress;
+      update({ progress });
+    });
+    await previous?.catch(() => {});
+    const final = { ...content, url };
+    const { event_id } = await api<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encode(roomId)}/send/m.room.message/${encode(txnId)}`,
+      { method: "PUT", body: JSON.stringify(final) },
     );
-    return { ...content, url: content_uri };
-  });
+    update({ id: event_id, content: final, status: undefined, progress: undefined });
+  })();
+  uploadQueues.set(roomId, sent);
+  await sent.catch((error) =>
+    error instanceof DOMException && error.name === "AbortError"
+      ? applyOp(roomId, { mode: "remove", events: [echo] })
+      : update({ status: "failed", progress: undefined }),
+  );
 }
 
 async function markRead(roomId: string, eventId: string) {
@@ -603,7 +642,10 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});
   if (command.type === "send") void send(command.roomId, command.txnId, command.content);
-  if (command.type === "upload") void upload(command.roomId, command.txnId, command.file, command.content);
+  if (command.type === "upload") {
+    void upload(command.roomId, command.txnId, command.file, command.content, command.preview);
+  }
+  if (command.type === "cancel") uploads.get(command.txnId)?.abort();
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "dm") void openDirect(command.userId);
