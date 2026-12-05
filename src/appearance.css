@@ -1,61 +1,9 @@
-.compact .message {
-  grid-template-columns: 1.5rem minmax(0, 1fr);
-  column-gap: 0.75rem;
-  padding-block: 0;
-}
-
-.compact .message.head {
-  margin-top: 0.4rem;
-  padding-top: 0;
-}
-
-.compact .message .avatar {
-  width: 1.5rem;
-  height: 1.5rem;
-  font-size: 0.65rem;
-}
-
-.compact .notice-row {
-  padding-left: 3.25rem;
-}
-
 .reduce-motion *,
 .reduce-motion *::before,
 .reduce-motion *::after {
   animation-duration: 0s !important;
   transition-duration: 0s !important;
   scroll-behavior: auto !important;
-}
-
-[data-density="irc"] .message {
-  grid-template-columns: 0 minmax(0, 1fr);
-  column-gap: 0;
-  padding-block: 0;
-}
-
-[data-density="irc"] .message.head {
-  margin-top: 0.15rem;
-  padding-top: 0;
-}
-
-[data-density="irc"] .message > .avatar,
-[data-density="irc"] .gutter-time {
-  display: none;
-}
-
-[data-density="irc"] .message-main:has(> header) {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-
-[data-density="irc"] .message header {
-  flex: none;
-  flex-direction: row-reverse;
-}
-
-[data-density="irc"] .notice-row {
-  padding-left: 1rem;
 }
 
 .high-contrast {

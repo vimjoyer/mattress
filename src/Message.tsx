@@ -57,6 +57,7 @@ import { openProfile, powerLevel, roleOf } from "./Profile";
 import { openSettings } from "./SettingsHost";
 import {
   bigEmoji,
+  density,
   fullTimeFormat,
   groupMinutes,
   learnReactions,
@@ -128,6 +129,19 @@ createRoot(() =>
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 20000);
     onCleanup(() => clearInterval(timer));
+  }),
+);
+
+const [fontsReady, setFontsReady] = createSignal(false);
+void document.fonts.ready.then(() => setFontsReady(true));
+
+createRoot(() =>
+  createEffect(() => {
+    fontsReady();
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.font = `100px ${getComputedStyle(document.body).fontFamily}`;
+    const sample = timeFormat().format(new Date(2000, 0, 1, 22, 22, 22)).replace(/\d/g, "0");
+    document.documentElement.style.setProperty("--stamp", `${context.measureText(sample).width / 100 + 0.15}em`);
   }),
 );
 
@@ -738,6 +752,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
   const head = createMemo(() => {
     const before = previous();
     return (
+      density() === "irc" ||
       newDay() ||
       view.isDivider(props.event.id) ||
       !before ||
@@ -800,7 +815,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
         >
           <Show when={reply()}>{(id) => <ReplyPreview eventId={id()} />}</Show>
           <Show
-            when={head()}
+            when={head() && density() === "cozy"}
             fallback={
               <time class="gutter-time" title={fullTimeFormat().format(props.event.ts)}>
                 {timeFormat().format(props.event.ts)}
