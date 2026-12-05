@@ -211,7 +211,15 @@ const normalize = (event: RawEvent): TimelineEvent => ({
   redacted: event.unsigned?.redacted_because !== undefined || undefined,
   thread: threadSummary(event),
   undecryptable: event.unsigned?.undecryptable,
+  replacement: bundledReplacement(event),
 });
+
+const bundledReplacement = (event: RawEvent) => {
+  const replacement = event.unsigned?.["m.relations"]?.["m.replace"];
+  return replacement?.event_id && replacement.content && replacement.type !== "m.room.encrypted"
+    ? normalize({ ...replacement, unsigned: undefined })
+    : undefined;
+};
 
 const threadSummary = (event: RawEvent) => {
   const summary = event.unsigned?.["m.relations"]?.["m.thread"];

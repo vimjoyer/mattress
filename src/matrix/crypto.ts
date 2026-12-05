@@ -224,8 +224,16 @@ function undecryptable(error: unknown): Undecryptable {
   return "unavailable";
 }
 
+async function decryptBundled(roomId: string, event: RawEvent): Promise<RawEvent> {
+  const result = await decrypt(roomId, event);
+  const relations = result.unsigned?.["m.relations"];
+  if (relations?.["m.replace"]?.type !== "m.room.encrypted") return result;
+  const replacement = await decrypt(roomId, relations["m.replace"]);
+  return { ...result, unsigned: { ...result.unsigned, "m.relations": { ...relations, "m.replace": replacement } } };
+}
+
 export const decryptAll = (roomId: string, events: RawEvent[]) =>
-  Promise.all(events.map((event) => decrypt(roomId, event)));
+  Promise.all(events.map((event) => decryptBundled(roomId, event)));
 
 export function encrypt(roomId: string, type: string, content: Record<string, unknown>, room: RoomEncryption) {
   const next = (roomQueues.get(roomId) ?? Promise.resolve())

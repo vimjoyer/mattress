@@ -2,7 +2,7 @@ import type { TimelineEvent } from "./types";
 
 export type Reaction = { key: string; senders: string[]; mine?: string };
 
-export type Edit = { ts: number; content: Record<string, any> };
+export type Edit = { id: string; ts: number; content: Record<string, any> };
 
 export type Poll = { votes: Record<string, string[]>; ended?: number };
 
@@ -36,14 +36,23 @@ export function relations(events: TimelineEvent[], me: string): Relations {
   for (const event of events) if (event.redacted) redacted[event.id] = true;
   const kept = live.filter((event) => !redacted[event.id]);
 
+  const originals = new Map(events.map((event) => [event.id, event]));
   const edits: Record<string, Edit> = {};
-  for (const event of kept) {
+  const ranks = new Map<string, { rank: number; id: string }>();
+  const replacements = kept.flatMap((event) =>
+    event.replacement && !redacted[event.replacement.id] ? [event, event.replacement] : [event],
+  );
+  for (const event of replacements) {
     const target = relation(event);
     const content = event.content["m.new_content"];
     if (target?.rel_type !== "m.replace" || !content) continue;
-    const original = senders.get(target.event_id);
-    if (original && original !== event.sender) continue;
-    edits[target.event_id] = { ts: event.ts, content };
+    const original = originals.get(target.event_id);
+    if (original && (original.sender !== event.sender || original.type !== event.type)) continue;
+    const rank = event.status ? Infinity : event.ts;
+    const current = ranks.get(target.event_id);
+    if (current && (current.rank > rank || (current.rank === rank && current.id >= event.id))) continue;
+    ranks.set(target.event_id, { rank, id: event.id });
+    edits[target.event_id] = { id: event.id, ts: event.ts, content };
   }
 
   const reactions: Record<string, Reaction[]> = {};

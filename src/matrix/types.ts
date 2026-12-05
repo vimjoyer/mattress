@@ -37,6 +37,7 @@ export type TimelineEvent = {
   progress?: number;
   thread?: { count: number; latest?: TimelineEvent };
   undecryptable?: Undecryptable;
+  replacement?: TimelineEvent;
 };
 
 export type Timeline = {
@@ -114,7 +115,7 @@ export type RawEvent = {
     transaction_id?: string;
     redacted_because?: unknown;
     prev_content?: Record<string, any>;
-    "m.relations"?: { "m.thread"?: { count?: number; latest_event?: RawEvent } };
+    "m.relations"?: { "m.thread"?: { count?: number; latest_event?: RawEvent }; "m.replace"?: RawEvent };
     undecryptable?: Undecryptable;
   };
 };
