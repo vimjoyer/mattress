@@ -411,10 +411,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     const loaded = timelines.get(id);
     const known = new Set(loaded?.events.map((event) => event.id));
     const contiguous = loaded && (known.has(events[0]!.id) || (!data.limited && !data.initial));
-    applyOp(
-      id,
-      contiguous ? { mode: "append", events } : { mode: "reset", events, prevBatch: data.prev_batch },
-    );
+    applyOp(id, contiguous ? { mode: "tail", events } : { mode: "reset", events, prevBatch: data.prev_batch });
   }
 
   const built = buildRoom(id, room);
@@ -584,11 +581,30 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   if (events.length) applyOp(roomId, { mode: "append", events });
 }
 
+async function retryStrays(roomId: string, sessions?: Set<string>) {
+  const known = strays.get(roomId);
+  const pending = [...(known?.values() ?? [])].filter(
+    (event) => !sessions || sessions.has(event.content?.session_id),
+  );
+  if (!olm || !known || !pending.length) return;
+  const changed = (await olm.decryptAll(roomId, pending)).filter((event) => {
+    const id = event.event_id!;
+    const previous = known.get(id)?.unsigned?.undecryptable;
+    if (event.type === "m.room.encrypted") known.set(id, event);
+    else known.delete(id);
+    return event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== previous;
+  });
+  if (changed.length) post({ type: "decrypted", roomId, events: changed.map(normalize) });
+}
+
 async function loadOlm() {
   try {
     const module = await import("./crypto");
     await module.start(session, api, {
-      keys: (roomId, sessions) => void retryDecryption(roomId, sessions),
+      keys: (roomId, sessions) => {
+        void retryDecryption(roomId, sessions);
+        void retryStrays(roomId, sessions);
+      },
       status: (status) => post({ type: "crypto", status }),
       verification: (verification) => post({ type: "verification", verification }),
       trust: (trust) => post({ type: "trust", trust }),
@@ -719,34 +735,20 @@ async function syncLoop() {
   }
 }
 
-async function loadOlder(roomId: string) {
-  const timeline = timelines.get(roomId);
-  if (timeline?.start || loadingOlder.has(roomId)) return;
-  loadingOlder.add(roomId);
-  try {
-    const query = new URLSearchParams({
-      dir: "b",
-      limit: "50",
-      filter: JSON.stringify({ lazy_load_members: true }),
-    });
-    if (timeline?.prevBatch) query.set("from", timeline.prevBatch);
-    const response = await api<{ chunk: RawEvent[]; state?: RawEvent[]; end?: string }>(
-      `/_matrix/client/v3/rooms/${encode(roomId)}/messages?${query}`,
-    );
-    updateMembers(roomId, [...(response.state ?? []), ...response.chunk]);
-    const chunk = olm ? await olm.decryptAll(roomId, response.chunk) : response.chunk;
-    const events = chunk.map(normalize).reverse();
-    applyOp(roomId, {
-      mode: timeline?.prevBatch ? "prepend" : "reset",
-      events,
-      prevBatch: response.end ?? null,
-    });
-  } finally {
-    loadingOlder.delete(roomId);
-  }
-}
+const strays = new Map<string, Map<string, RawEvent>>();
 
-const paging = new Set<string>();
+async function decrypted(roomId: string, events: RawEvent[]) {
+  await olmReady;
+  if (!olm) return events;
+  const result = await olm.decryptAll(roomId, events);
+  const failed = result.filter((event) => event.type === "m.room.encrypted" && event.event_id);
+  if (failed.length) {
+    const known = strays.get(roomId) ?? new Map<string, RawEvent>();
+    for (const event of failed) known.set(event.event_id!, event);
+    strays.set(roomId, known);
+  }
+  return result;
+}
 
 async function messages(roomId: string, from: string | undefined, dir: "b" | "f") {
   const query = new URLSearchParams({ dir, limit: "50", filter: JSON.stringify({ lazy_load_members: true }) });
@@ -755,8 +757,44 @@ async function messages(roomId: string, from: string | undefined, dir: "b" | "f"
     `/_matrix/client/v3/rooms/${encode(roomId)}/messages?${query}`,
   );
   updateMembers(roomId, [...(response.state ?? []), ...response.chunk]);
-  return response;
+  return { ...response, chunk: await decrypted(roomId, response.chunk) };
 }
+
+async function pageThrough(roomId: string, from: string | undefined, dir: "b" | "f") {
+  for (let cursor = from, attempt = 0; ; attempt++) {
+    const response = await messages(roomId, cursor, dir);
+    const end = response.end === cursor ? undefined : response.end;
+    if (response.chunk.length || !end || attempt === 4) return { ...response, end };
+    cursor = end;
+  }
+}
+
+async function loadOlder(roomId: string) {
+  const timeline = timelines.get(roomId);
+  if (timeline?.start || loadingOlder.has(roomId)) return;
+  loadingOlder.add(roomId);
+  try {
+    const from = timeline?.prevBatch;
+    const before = new Set(timeline?.events.map((event) => event.id));
+    const response = await pageThrough(roomId, from, "b");
+    const events = response.chunk.map(normalize).reverse();
+    const prevBatch = response.end ?? null;
+    const current = timelines.get(roomId);
+    if (from) {
+      if (current?.prevBatch === from) applyOp(roomId, { mode: "prepend", events, prevBatch });
+      return;
+    }
+    const fetched = new Set(events.map((event) => event.id));
+    const arrived = (current?.events ?? []).filter(
+      (event) => !event.status && !before.has(event.id) && !fetched.has(event.id),
+    );
+    applyOp(roomId, { mode: "reset", events: [...events, ...arrived], prevBatch });
+  } finally {
+    loadingOlder.delete(roomId);
+  }
+}
+
+const paging = new Set<string>();
 
 async function loadContext(roomId: string, eventId: string) {
   const query = new URLSearchParams({ limit: "40", filter: JSON.stringify({ lazy_load_members: true }) });
@@ -770,13 +808,14 @@ async function loadContext(roomId: string, eventId: string) {
   }>(`/_matrix/client/v3/rooms/${encode(roomId)}/context/${encode(eventId)}?${query}`);
   const raw = [...(response.events_before ?? []).reverse(), response.event, ...(response.events_after ?? [])];
   updateMembers(roomId, [...(response.state ?? []), ...raw]);
+  const events = await decrypted(roomId, raw);
   post({
     type: "history",
     roomId,
     op: {
       mode: "reset",
-      events: raw.map(normalize),
-      before: response.events_before?.length ? response.start : null,
+      events: events.map(normalize),
+      before: response.start ?? null,
       after: response.events_after?.length ? response.end : null,
     },
   });
@@ -787,9 +826,9 @@ async function page(roomId: string, from: string, dir: "b" | "f") {
   if (paging.has(key)) return;
   paging.add(key);
   try {
-    const response = await messages(roomId, from, dir);
+    const response = await pageThrough(roomId, from, dir);
     const events = response.chunk.map(normalize);
-    const done = !response.end || !response.chunk.length;
+    const done = !response.end;
     post({
       type: "history",
       roomId,
@@ -823,11 +862,20 @@ async function pinEvents(roomId: string, pinned: string[]) {
 }
 
 async function loadThread(roomId: string, rootId: string) {
-  const response = await api<{ chunk: RawEvent[] }>(
-    `/_matrix/client/v1/rooms/${encode(roomId)}/relations/${encode(rootId)}/m.thread?limit=100&dir=b`,
-  );
-  updateMembers(roomId, response.chunk);
-  post({ type: "thread", roomId, rootId, events: response.chunk.map(normalize).reverse() });
+  const chunk: RawEvent[] = [];
+  let from: string | undefined;
+  do {
+    const query = new URLSearchParams({ limit: "100", dir: "b" });
+    if (from) query.set("from", from);
+    const response = await api<{ chunk: RawEvent[]; next_batch?: string }>(
+      `/_matrix/client/v1/rooms/${encode(roomId)}/relations/${encode(rootId)}/m.thread?${query}`,
+    );
+    chunk.push(...response.chunk);
+    from = response.next_batch === from ? undefined : response.next_batch;
+  } while (from);
+  updateMembers(roomId, chunk);
+  const events = await decrypted(roomId, chunk);
+  post({ type: "thread", roomId, rootId, events: events.map(normalize).reverse() });
 }
 
 const previews = new Map<string, Promise<void>>();
@@ -1081,9 +1129,8 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
 }
 
 async function fetchEvent(roomId: string, eventId: string) {
-  await olmReady;
   const event = await api<RawEvent>(`/_matrix/client/v3/rooms/${encode(roomId)}/event/${encode(eventId)}`)
-    .then((raw) => (olm ? olm.decrypt(roomId, raw) : raw))
+    .then(async (raw) => (await decrypted(roomId, [raw]))[0]!)
     .then(normalize)
     .catch(() => null);
   post({ type: "event", roomId, eventId, event });

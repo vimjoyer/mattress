@@ -32,6 +32,14 @@ export function applyTimeline(timeline: Timeline | undefined, op: TimelineOp): T
       start: op.prevBatch === null,
     };
   }
+  if (op.mode === "tail") {
+    const kept = events.filter((event) => !op.events.some((incoming) => matches(event, incoming)));
+    return {
+      prevBatch: timeline?.prevBatch,
+      start: timeline?.start ?? false,
+      events: [...kept.filter((event) => !event.status), ...merge([], op.events), ...unsent(kept, op.events)],
+    };
+  }
   return { prevBatch: timeline?.prevBatch, start: timeline?.start ?? false, events: merge(events, op.events) };
 }
 

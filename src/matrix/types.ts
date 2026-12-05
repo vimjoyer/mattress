@@ -68,7 +68,7 @@ export type LinkPreview = {
 };
 
 export type TimelineOp = {
-  mode: "append" | "prepend" | "reset" | "remove";
+  mode: "append" | "tail" | "prepend" | "reset" | "remove";
   events: TimelineEvent[];
   prevBatch?: string | null;
 };
@@ -202,6 +202,7 @@ export type WorkerEvent =
   | { type: "typing"; roomId: string; userIds: string[] }
   | { type: "history"; roomId: string; op: HistoryOp }
   | { type: "thread"; roomId: string; rootId: string; events: TimelineEvent[] }
+  | { type: "decrypted"; roomId: string; events: TimelineEvent[] }
   | { type: "preview"; url: string; preview: LinkPreview | null }
   | { type: "profile"; profile: Member }
   | { type: "packs"; scope: string; packs: Pack[] }

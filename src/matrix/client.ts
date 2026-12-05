@@ -1,3 +1,4 @@
+import { batch } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { sendReadReceipts, sendTyping } from "../settings";
@@ -132,6 +133,18 @@ function handle(event: WorkerEvent) {
     case "thread":
       setState("threads", event.rootId, event.events);
       break;
+    case "decrypted": {
+      const fixed = new Map(event.events.map((item) => [item.id, item]));
+      const swap = (item: TimelineEvent) => fixed.get(item.id) ?? item;
+      batch(() => {
+        if (state.history[event.roomId]?.events.some((item) => fixed.has(item.id)))
+          setState("history", event.roomId, "events", (events) => events.map(swap));
+        for (const [rootId, events] of Object.entries(state.threads))
+          if (events.some((item) => fixed.has(item.id))) setState("threads", rootId, events.map(swap));
+        for (const item of event.events) if (state.events[item.id]) setState("events", item.id, item);
+      });
+      break;
+    }
     case "preview":
       setState("previews", event.url, event.preview);
       break;
