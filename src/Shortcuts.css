@@ -1,10 +1,15 @@
+.dialog-backdrop:has(> .sheet) {
+  place-items: center;
+  padding: 1.5rem;
+}
+
 .sheet {
   width: min(46rem, 100%);
   border-radius: 14px;
   background: var(--floating, var(--bg-mid));
   box-shadow: 0 0 0 1px var(--line), 0 24px 64px rgb(0 0 0 / 0.55);
   animation: dialog-in 0.16s var(--ease);
-  max-height: calc(86dvh - 1rem);
+  max-height: calc(100dvh - 3rem);
   padding: 1.4rem 1.5rem 1.6rem;
   overflow-y: auto;
   overscroll-behavior: contain;
