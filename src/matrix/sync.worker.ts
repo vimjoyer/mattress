@@ -95,7 +95,7 @@ const syncPath = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync";
 const cachedEvents = 60;
 
 let session: Session;
-let renewing: Promise<boolean> | undefined;
+let renewing: Promise<MatrixError | undefined> | undefined;
 let openRoom: string | undefined;
 let controller: AbortController | undefined;
 let profile: Member = {};
@@ -139,15 +139,19 @@ const cacheKey = () => `state:${session.userId}:${session.deviceId}`;
 const expired = (error: unknown) => error instanceof MatrixError && error.errcode === "M_UNKNOWN_TOKEN";
 
 function renew() {
-  if (!session.refreshToken) return Promise.resolve(false);
-  renewing ??= refreshSession(session)
-    .then((next) => {
-      session = next;
-      post({ type: "session", session: next });
-      return true;
-    })
-    .catch(() => false)
-    .finally(() => (renewing = undefined));
+  renewing ??= (async () => {
+    for (let delay = 1000; ; delay = Math.min(delay * 2, 30000)) {
+      try {
+        session = await refreshSession(session);
+        post({ type: "session", session });
+        return undefined;
+      } catch (error) {
+        if (error instanceof MatrixError && error.status !== 429 && error.status < 500) return error;
+        setStatus("offline");
+        await sleep((error instanceof MatrixError && error.retryAfterMs) || delay);
+      }
+    }
+  })().finally(() => (renewing = undefined));
   return renewing;
 }
 
@@ -157,7 +161,11 @@ const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
     return await authed(session)<T>(path, init);
   } catch (error) {
     if (!expired(error)) throw error;
-    if (session.accessToken === used && !(await renew())) throw error;
+    if (session.accessToken === used) {
+      if (!session.refreshToken) throw error;
+      const failure = await renew();
+      if (failure) throw expired(failure) ? failure : error;
+    }
     return authed(session)<T>(path, init);
   }
 };
