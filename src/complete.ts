@@ -2,7 +2,7 @@ import { commands, findCommand, usage, type ArgKind, type Command } from "./comm
 import { searchEmojis, type Picked } from "./emoji";
 import { fuzzy } from "./fuzzy";
 import { linkHtml, type Link } from "./markdown";
-import { sortedRooms, state } from "./matrix/client";
+import { joinedMembers, sortedRooms } from "./matrix/client";
 import { session } from "./matrix/session";
 import { usernameFor } from "./Profile";
 
@@ -102,7 +102,7 @@ function ranked<T>(items: T[], query: string, keys: (item: T) => string[], label
 
 function users(roomId: string, context: Context): Item[] {
   const me = session()?.userId;
-  const people = Object.entries(state.members[roomId] ?? {})
+  const people = joinedMembers(roomId)
     .filter(([id]) => id !== me || context.raw)
     .map(([id, member]) => ({ id, name: member.name || localpart(id), avatar: member.avatar }));
   const found = ranked(people, context.query, (person) => [person.name, person.id.slice(1)], (person) => person.name).map(

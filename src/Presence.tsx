@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { ShieldAlert, ShieldCheck, ShieldQuestion, X } from "lucide-solid";
-import { call, state, watchPresence } from "./matrix/client";
+import { call, joinedMembers, state, watchPresence } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { Presence, Trust } from "./matrix/types";
 import { roomId } from "./nav";
@@ -32,7 +32,7 @@ export function trackPresence() {
     const open = roomId();
     const users = new Set<string>();
     for (const room of Object.values(state.rooms)) if (room.dmUser) users.add(room.dmUser);
-    for (const userId of Object.keys((open && state.members[open]) || {})) users.add(userId);
+    for (const [userId] of open ? joinedMembers(open) : []) users.add(userId);
     return [...users].sort().join("\n");
   });
   createEffect(on(watched, (users) => watchPresence(users ? users.split("\n") : [])));

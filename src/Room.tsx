@@ -4,7 +4,7 @@ import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
 import { failed } from "./controls";
-import { joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
+import { joinedMembers, joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
 import { goToRoom } from "./nav";
 import { membersPane, PaneHandle } from "./panes";
 import { PinsButton } from "./Pins";
@@ -39,7 +39,7 @@ function MemberList(props: { roomId: string }) {
   onMount(() => loadMembers(props.roomId));
   const groups = createMemo(() => {
     const room = state.rooms[props.roomId];
-    const members = Object.entries(state.members[props.roomId] ?? {})
+    const members = joinedMembers(props.roomId)
       .map(([id, member]) => ({
         id,
         name: member.name || localpart(id),

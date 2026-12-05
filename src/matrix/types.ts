@@ -77,6 +77,7 @@ export type TimelineOp = {
 export type Member = {
   name?: string;
   avatar?: string;
+  membership?: string;
 };
 
 export type Receipt = {

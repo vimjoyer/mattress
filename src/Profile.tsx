@@ -69,7 +69,9 @@ function ProfileCard() {
   const shared = createMemo(() => {
     const userId = request()?.userId;
     if (!userId || me()) return [];
-    return sortedRooms().filter((room) => !room.space && !room.invite && state.members[room.id]?.[userId]);
+    return sortedRooms().filter(
+      (room) => !room.space && !room.invite && state.members[room.id]?.[userId]?.membership === "join",
+    );
   });
 
   const copy = async () => {

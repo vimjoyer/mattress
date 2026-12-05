@@ -270,9 +270,14 @@ function updateMembers(roomId: string, events: RawEvent[]) {
   const changed: Record<string, Member> = {};
   for (const event of events) {
     if (event.type !== "m.room.member" || !event.state_key) continue;
-    const member = { name: event.content?.displayname, avatar: event.content?.avatar_url };
     const known = map.get(event.state_key);
-    if (known?.name !== member.name || known?.avatar !== member.avatar) changed[event.state_key] = member;
+    const membership: string | undefined = event.content?.membership ?? known?.membership;
+    const member: Member =
+      membership === "leave" || membership === "ban"
+        ? { ...known, membership }
+        : { name: event.content?.displayname, avatar: event.content?.avatar_url, membership };
+    if (!known || known.name !== member.name || known.avatar !== member.avatar || known.membership !== membership)
+      changed[event.state_key] = member;
   }
   if (!Object.keys(changed).length) return;
   for (const [userId, member] of Object.entries(changed)) map.set(userId, member);
@@ -407,17 +412,12 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   if (membership === "leave" || membership === "ban") return undefined;
 
   updateMembers(id, stateEvents);
-  if (data.heroes) {
+  if (data.heroes)
     updateMembers(
       id,
-      data.heroes.map((hero) => ({
-        type: "m.room.member",
-        sender: hero.user_id,
-        state_key: hero.user_id,
-        content: { displayname: hero.displayname, avatar_url: hero.avatar_url },
-      })),
+      data.heroes.map((hero) => memberEvent(hero.user_id, { ...hero, membership: "join" })),
     );
-  }
+  if (data.limited) rosters.delete(id);
 
   if (timeline.length && !room.invite) {
     const events = timeline.map(normalize);
@@ -757,6 +757,7 @@ async function syncLoop() {
         fresh = true;
         pruned = false;
         seen.clear();
+        rosters.clear();
         void olm?.resync().catch(() => {});
         continue;
       }
@@ -1320,7 +1321,7 @@ async function search(term: string, roomId?: string, from?: string) {
   await Promise.all(
     [...missing].map(async (key) => {
       const [roomId, userId] = key.split(" ") as [string, string];
-      const profile = await api<{ displayname?: string; avatar_url?: string }>(
+      const profile = await api<Profile>(
         `/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.member/${encode(userId)}`,
       ).catch(() => undefined);
       if (profile) updateMembers(roomId, [memberEvent(userId, profile)]);
@@ -1328,21 +1329,32 @@ async function search(term: string, roomId?: string, from?: string) {
   );
 }
 
-const memberEvent = (userId: string, profile: { displayname?: string; avatar_url?: string }): RawEvent => ({
+type Profile = { displayname?: string; avatar_url?: string; membership?: string };
+
+const memberEvent = (userId: string, profile: Profile): RawEvent => ({
   type: "m.room.member",
   sender: userId,
   state_key: userId,
-  content: { displayname: profile.displayname, avatar_url: profile.avatar_url },
+  content: { displayname: profile.displayname, avatar_url: profile.avatar_url, membership: profile.membership },
 });
 
-async function loadMembers(roomId: string) {
+const rosters = new Map<string, Promise<void>>();
+
+function loadMembers(roomId: string) {
+  const loading = rosters.get(roomId) ?? fetchRoster(roomId);
+  rosters.set(roomId, loading);
+  loading.catch(() => rosters.get(roomId) === loading && rosters.delete(roomId));
+  return loading;
+}
+
+async function fetchRoster(roomId: string) {
   const { joined } = await api<{
     joined: Record<string, { display_name?: string; avatar_url?: string }>;
   }>(`/_matrix/client/v3/rooms/${encode(roomId)}/joined_members`);
   updateMembers(
     roomId,
     Object.entries(joined).map(([userId, member]) =>
-      memberEvent(userId, { displayname: member.display_name, avatar_url: member.avatar_url }),
+      memberEvent(userId, { displayname: member.display_name, avatar_url: member.avatar_url, membership: "join" }),
     ),
   );
   scheduleCache();

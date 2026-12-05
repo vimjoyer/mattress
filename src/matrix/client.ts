@@ -333,6 +333,9 @@ export function markRead(roomId: string, eventId: string) {
 export const memberOf = (roomId: string, userId: string): Member =>
   state.members[roomId]?.[userId] ?? {};
 
+export const joinedMembers = (roomId: string) =>
+  Object.entries(state.members[roomId] ?? {}).filter(([, member]) => member.membership === "join");
+
 export const fetchAccountData = (roomId?: string) =>
   new Promise<AccountData>((resolve) => {
     const key = roomId ?? "";
