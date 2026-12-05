@@ -40,10 +40,12 @@ import {
   type View,
 } from "./Message";
 import { goToRoom } from "./nav";
+import { markReadOnFocus, openAt, showTypingIndicators } from "./settings";
 import "./Timeline.css";
 
 function Typing(props: { roomId: string }) {
-  const names = () => (state.typing[props.roomId] ?? []).map((id) => nameOf(props.roomId, id));
+  const names = () =>
+    showTypingIndicators() ? (state.typing[props.roomId] ?? []).map((id) => nameOf(props.roomId, id)) : [];
   const parts = () => (names().length > 3 ? [] : listFormat.formatToParts(names()));
   return (
     <div class="typing" aria-live="polite">
@@ -184,6 +186,8 @@ export function Timeline(props: { roomId: string; name: string }) {
   const unreadAtOpen = untrack(() => state.rooms[props.roomId]?.unread ?? 0);
   let reading = false;
   let readPaused = false;
+  let settled = untrack(openAt) !== "unread" || !unreadAtOpen;
+  const settle = () => (settled = true);
   const [unreadFrom, setUnreadFrom] = createSignal<string>();
   const readAtOpen = createMemo<string | undefined>((previous) =>
     reading ? previous : state.receipts[props.roomId]?.[me]?.eventId,
@@ -196,7 +200,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     const unread = all
       .slice(position + 1)
       .filter((event) => isMessage(event) && isVisible(event) && event.sender !== me && event.ts < openedAt);
-    if (anchor) return position < 0 ? undefined : unread[0]?.id;
+    if (anchor && position >= 0) return unread[0]?.id;
     return unreadAtOpen ? unread.at(-unreadAtOpen)?.id : undefined;
   });
 
@@ -231,7 +235,8 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const readLatest = () => {
     const last = timeline()?.events.at(-1);
-    if (!last || history() || readPaused || !document.hasFocus() || scroller.scrollTop <= -80) return;
+    const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
+    if (!last || history() || readPaused || unseen || scroller.scrollTop <= -80) return;
     reading = true;
     markRead(props.roomId, last.id);
   };
@@ -332,6 +337,15 @@ export function Timeline(props: { roomId: string; name: string }) {
     setPendingJump(undefined);
     view.jumpTo(jump.eventId);
   });
+  createEffect(
+    on(divider, () => {
+      const element = !settled && scroller.querySelector(".new-divider");
+      if (!element) return;
+      settled = true;
+      const offset = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 24;
+      if (offset < 0) scroller.scrollTop += offset;
+    }),
+  );
   createEffect(on(() => timeline()?.events.at(-1)?.id, readLatest));
   createEffect(
     on(
@@ -347,7 +361,11 @@ export function Timeline(props: { roomId: string; name: string }) {
     ),
   );
   addEventListener("focus", readLatest);
-  onCleanup(() => removeEventListener("focus", readLatest));
+  document.addEventListener("visibilitychange", readLatest);
+  onCleanup(() => {
+    removeEventListener("focus", readLatest);
+    document.removeEventListener("visibilitychange", readLatest);
+  });
 
   return (
     <ViewContext.Provider value={view}>
@@ -355,6 +373,9 @@ export function Timeline(props: { roomId: string; name: string }) {
         <div
           class="timeline"
           ref={scroller}
+          onWheel={settle}
+          onPointerDown={settle}
+          onKeyDown={settle}
           onScroll={() => {
             fillOrLoad();
             readLatest();

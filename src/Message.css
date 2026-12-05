@@ -708,3 +708,18 @@
 .hljs-strong {
   font-weight: 700;
 }
+
+.key-help {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.key-help:hover {
+  color: var(--text-soft);
+  text-decoration: underline;
+}
