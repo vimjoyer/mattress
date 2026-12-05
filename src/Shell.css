@@ -87,8 +87,7 @@
 }
 
 .sidebar-header,
-.room-header,
-.panel-header {
+.room-header {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -99,8 +98,7 @@
 }
 
 .sidebar-header h2,
-.room-header h2,
-.panel-header h2 {
+.room-header h2 {
   margin: 0;
   overflow: hidden;
   color: var(--text);
@@ -281,15 +279,9 @@
 }
 
 .room {
-  display: flex;
-  height: 100%;
-}
-
-.room-column {
   display: grid;
-  flex: 1;
   grid-template-rows: var(--header) minmax(0, 1fr);
-  min-width: 0;
+  height: 100%;
 }
 
 .room-lock {
@@ -314,11 +306,16 @@
   margin-left: auto;
 }
 
+.room-body {
+  display: flex;
+  min-height: 0;
+}
+
 .room-main {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
 }
 
 .composer {
@@ -346,23 +343,27 @@
 }
 
 .members {
-  display: grid;
   flex: none;
-  grid-template-rows: var(--header) minmax(0, 1fr);
   width: 15rem;
+  padding: 0 0.5rem 1rem;
+  overflow-y: auto;
   background: var(--panel);
 }
 
-.panel-count {
+.members h3 {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 1rem 0.5rem 0.35rem;
   color: var(--gray);
-  font-size: 0.9rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
-.members-list {
-  padding: 0.5rem;
-  overflow-y: auto;
+.members-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
 }
 
 .member {
@@ -438,7 +439,7 @@
 
   .members {
     position: absolute;
-    top: 0;
+    top: var(--header);
     right: 0;
     bottom: 0;
     width: min(85vw, 18rem);
