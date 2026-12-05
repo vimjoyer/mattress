@@ -1,0 +1,66 @@
+.pane-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  width: 0.75rem;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.pane-handle.end {
+  right: -0.375rem;
+}
+
+.pane-handle.start {
+  left: -0.375rem;
+}
+
+.pane-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  background: var(--line);
+  opacity: 0;
+  transition:
+    opacity var(--quick) var(--ease),
+    background var(--quick) var(--ease);
+}
+
+.pane-handle:hover::after {
+  opacity: 1;
+  transition-delay: 0.12s;
+}
+
+.pane-handle.active::after,
+.pane-handle:focus-visible::after {
+  opacity: 1;
+  background: var(--accent);
+  transition-delay: 0s;
+}
+
+.pane-handle.collapsing::after {
+  background: var(--gray);
+}
+
+.pane-edge {
+  position: relative;
+  flex: none;
+  width: 0;
+}
+
+html.resizing,
+html.resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+@media (max-width: 767px) {
+  .pane-handle {
+    display: none;
+  }
+}

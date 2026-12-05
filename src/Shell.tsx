@@ -10,6 +10,7 @@ import { MenuHost } from "./menu";
 import { Mentions } from "./Mentions";
 import { forgetLastRoom, page, roomId } from "./nav";
 import { RoomView } from "./Room";
+import { membersPane, sidebarPane } from "./panes";
 import { Search } from "./Search";
 import { Sidebar, SpaceRail } from "./Sidebar";
 import "./Shell.css";
@@ -60,7 +61,11 @@ export function Shell(props: { session: Session }) {
   onCleanup(() => removeEventListener("keydown", focusComposer));
 
   return (
-    <div class="shell" classList={{ "has-room": !!room() || !!page() }}>
+    <div
+      class="shell"
+      classList={{ "has-room": !!room() || !!page(), settling: sidebarPane.settling() || membersPane.settling() }}
+      style={{ "--sidebar": `${sidebarPane.width()}px`, "--members": `${membersPane.width()}px` }}
+    >
       <SpaceRail />
       <Sidebar onSignOut={signOut} />
       <main class="main">

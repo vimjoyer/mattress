@@ -7,6 +7,7 @@ import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
+import { PaneHandle, sidebarPane } from "./panes";
 import { sortable } from "./sortable";
 import { ThemePicker } from "./ThemePicker";
 
@@ -263,6 +264,7 @@ export function Sidebar(props: { onSignOut: () => void }) {
 
   return (
     <aside class="sidebar">
+      <PaneHandle pane={sidebarPane} side="end" label="Resize sidebar" />
       <header class="sidebar-header">
         <h2>{space()?.name ?? "Home"}</h2>
         <Show when={state.status !== "live"}>

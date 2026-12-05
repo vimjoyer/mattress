@@ -10,6 +10,22 @@
   overflow: hidden;
 }
 
+.shell.settling {
+  transition: grid-template-columns 0.24s var(--ease);
+}
+
+.shell.settling .members {
+  transition: width 0.24s var(--ease);
+}
+
+.members {
+  transition: opacity var(--quick) var(--ease);
+}
+
+.collapsing-members .members {
+  opacity: 0.4;
+}
+
 .rail {
   display: flex;
   flex-direction: column;
@@ -344,7 +360,7 @@
 
 .members {
   flex: none;
-  width: 15rem;
+  width: var(--members);
   padding: 0 0.5rem 1rem;
   overflow-y: auto;
   background: var(--panel);

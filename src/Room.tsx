@@ -3,6 +3,7 @@ import { Check, ChevronLeft, Lock, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { joinRoom, leaveRoom, loadMembers, sendMessage, state } from "./matrix/client";
 import { goToRoom } from "./nav";
+import { membersPane, PaneHandle } from "./panes";
 import { Timeline } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
@@ -137,12 +138,15 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
         </div>
       </header>
       <Show when={!room().invite} fallback={<Invite roomId={props.roomId} />}>
-        <div class="room-body">
+        <div class="room-body" classList={{ "collapsing-members": membersPane.collapsing() }}>
           <div class="room-main">
             <Timeline roomId={props.roomId} name={room().name} />
             <Composer roomId={props.roomId} name={room().name} />
           </div>
           <Show when={props.membersOpen}>
+            <div class="pane-edge">
+              <PaneHandle pane={membersPane} side="start" label="Resize members" onCollapse={props.onToggleMembers} />
+            </div>
             <MemberList roomId={props.roomId} />
           </Show>
         </div>
