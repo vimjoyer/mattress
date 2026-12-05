@@ -133,6 +133,7 @@ export function remember(picked: Picked) {
 
 const packsFor = (usage: Emote["usage"][number], roomId?: string) =>
   [...(state.packs[""] ?? []), ...(roomId ? (state.packs[roomId] ?? []) : [])]
+    .filter((pack, index, all) => all.findIndex((other) => other.id === pack.id) === index)
     .map((pack) => ({
       ...pack,
       emotes: pack.emotes.filter((emote) => emote.usage.includes(usage)).map((emote) => ({ ...emote, pack: pack.name })),

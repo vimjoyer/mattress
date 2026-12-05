@@ -164,4 +164,7 @@ const request = <T>(message: (id: number) => WorkerCommand) =>
 export const call = <T = unknown>(method: string, path: string, body?: unknown) =>
   request<T>((id) => ({ type: "call", id, method, path, body }));
 
+export const uploadMedia = (file: File) =>
+  request<{ url: string; info: Record<string, unknown> }>((id) => ({ type: "media", id, file }));
+
 export const fetchJson = <T = unknown>(url: string) => request<T>((id) => ({ type: "fetch", id, url }));

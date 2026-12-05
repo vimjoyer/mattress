@@ -19,7 +19,7 @@ import {
   type Picked,
 } from "./emoji";
 import { GifPanel, type GifHandle } from "./Gifs";
-import { klipyKey, searchGifs, type Gif } from "./klipy";
+import { gifSearch, klipyKey, refreshKlipyKey, searchGifs, type Gif } from "./klipy";
 import { call, sendRemoteFile } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { Emote } from "./matrix/types";
@@ -65,6 +65,7 @@ function mount() {
 
 export function openEmojiPicker(next: EmojiPickerRequest) {
   void loadEmojis();
+  refreshKlipyKey();
   mount();
   setRequest((current) => (current?.anchor === next.anchor ? undefined : next));
 }
@@ -75,7 +76,7 @@ export const preloadEmojis = () =>
   void loadEmojis().then(() =>
     requestIdleCallback(() => {
       mount();
-      if (klipyKey()) searchGifs("", 1).catch(() => {});
+      if (gifSearch() && klipyKey()) searchGifs("", 1).catch(() => {});
     }),
   );
 
@@ -146,7 +147,8 @@ function Picker() {
 
   const roomId = () => request()?.roomId;
   const media = () => !!request()?.media && !!roomId();
-  const currentMode = () => (media() ? mode() : "emoji");
+  const visibleModes = () => modes.filter((item) => item.id !== "gifs" || gifSearch());
+  const currentMode = () => (media() && visibleModes().some((item) => item.id === mode()) ? mode() : "emoji");
 
   const measure = () => {
     const cells = grid?.querySelector(".emoji-cells");
@@ -353,8 +355,9 @@ function Picker() {
   const onTabsKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const index = modes.findIndex((item) => item.id === currentMode());
-    const next = modes[(index + (event.key === "ArrowRight" ? 1 : -1) + modes.length) % modes.length]!;
+    const list = visibleModes();
+    const index = list.findIndex((item) => item.id === currentMode());
+    const next = list[(index + (event.key === "ArrowRight" ? 1 : -1) + list.length) % list.length]!;
     switchMode(next.id, true);
   };
 
@@ -434,7 +437,7 @@ function Picker() {
     >
       <Show when={media()}>
         <div class="emoji-tabs" role="tablist" aria-label="Picker" ref={tabs} onKeyDown={onTabsKeyDown}>
-          <For each={modes}>
+          <For each={visibleModes()}>
             {(item) => (
               <button
                 type="button"

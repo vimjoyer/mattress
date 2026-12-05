@@ -199,3 +199,6 @@ function ProfileCard() {
     </Show>
   );
 }
+
+export const canSendState = (room: Room | undefined, userId: string, type: string) =>
+  powerLevel(room, userId) >= (room?.power?.events?.[type] ?? room?.power?.stateDefault ?? 50);

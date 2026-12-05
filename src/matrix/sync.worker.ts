@@ -89,6 +89,9 @@ let controller: AbortController | undefined;
 let profile: Member = {};
 let direct: Record<string, string[]> = {};
 let directRooms = new Set<string>();
+let userPack: Pack | undefined;
+let emoteRooms: Record<string, Record<string, unknown>> = {};
+const globalPacks = new Map<string, Pack>();
 let cacheTimer: ReturnType<typeof setTimeout> | undefined;
 const roomStates = new Map<string, RoomState>();
 const rooms = new Map<string, Room>();
@@ -176,6 +179,8 @@ function powerOf(room: RoomState) {
   return {
     users: { ...(levels?.users ?? (create ? { [create.sender]: 100 } : {})), ...Object.fromEntries(creators) },
     usersDefault: levels?.users_default ?? 0,
+    events: levels?.events ?? {},
+    stateDefault: levels?.state_default ?? (levels ? 50 : 0),
   };
 }
 
@@ -280,8 +285,11 @@ const packType = "im.ponies.room_emotes";
 function toPack(id: string, content: Record<string, any>, fallbackName: string): Pack {
   const packUsage: string[] | undefined = content.pack?.usage;
   const images: Record<string, any> = content.images ?? content.emoticons ?? {};
+  const order: unknown[] = Array.isArray(content.pack?.["mattress.order"]) ? content.pack["mattress.order"] : [];
+  const rank = (shortcode: string) => (order.includes(shortcode) ? order.indexOf(shortcode) : order.length);
   const emotes = Object.entries(images)
     .filter(([, image]) => typeof image?.url === "string")
+    .sort(([a], [b]) => rank(a) - rank(b))
     .map(([shortcode, image]): Emote => {
       const usage: string[] = image.usage ?? packUsage ?? [];
       const known = (["emoticon", "sticker"] as const).filter((kind) => usage.includes(kind));
@@ -301,19 +309,67 @@ function toPack(id: string, content: Record<string, any>, fallbackName: string):
   };
 }
 
+const postGlobalPacks = () =>
+  post({ type: "packs", scope: "", packs: [...(userPack ? [userPack] : []), ...globalPacks.values()] });
+
 function postRoomPacks(roomId: string, room: RoomState, name: string) {
   const packs = [...room.state.values()]
     .filter((event) => event.type === packType)
-    .map((event) => toPack(`${roomId}/${event.state_key}`, event.content ?? {}, event.state_key || name))
-    .filter((pack) => pack.emotes.length);
+    .map((event) => toPack(`${roomId}/${event.state_key}`, event.content ?? {}, event.state_key || name));
   post({ type: "packs", scope: roomId, packs });
+  const keys = Object.keys(emoteRooms[roomId] ?? {});
+  if (!keys.length) return;
+  for (const key of keys) {
+    const pack = packs.find((candidate) => candidate.id === `${roomId}/${key}`);
+    if (pack) globalPacks.set(pack.id, pack);
+  }
+  postGlobalPacks();
+}
+
+async function loadGlobalPacks(next: Record<string, Record<string, unknown>>) {
+  emoteRooms = next;
+  const wanted = Object.entries(next).flatMap(([roomId, keys]) =>
+    Object.keys(keys ?? {}).map((key) => ({ roomId, key, id: `${roomId}/${key}` })),
+  );
+  const loaded = await Promise.all(
+    wanted.map(async ({ roomId, key, id }) => {
+      const local = roomStates.get(roomId)?.state.get(stateKey(packType, key))?.content;
+      const content =
+        local ??
+        (await api<Record<string, any>>(`/_matrix/client/v3/rooms/${encode(roomId)}/state/${packType}/${encode(key)}`).catch(
+          () => undefined,
+        ));
+      return content ? toPack(id, content, rooms.get(roomId)?.name ?? key) : undefined;
+    }),
+  );
+  if (emoteRooms !== next) return;
+  globalPacks.clear();
+  for (const pack of loaded) if (pack) globalPacks.set(pack.id, pack);
+  postGlobalPacks();
 }
 
 function applyUserPacks(events: RawEvent[]) {
-  const content = events.findLast((event) => event.type === "im.ponies.user_emotes")?.content;
-  if (!content) return;
-  const pack = toPack("user", content, "Personal");
-  post({ type: "packs", scope: "", packs: pack.emotes.length ? [pack] : [] });
+  const user = events.findLast((event) => event.type === "im.ponies.user_emotes")?.content;
+  const enabled = events.findLast((event) => event.type === "im.ponies.emote_rooms")?.content;
+  if (user) userPack = toPack("user", user, "Personal");
+  if (enabled) void loadGlobalPacks(enabled.rooms ?? {});
+  else if (user) postGlobalPacks();
+}
+
+async function uploadOnly(id: number, file: File) {
+  try {
+    const [size, { content_uri }] = await Promise.all([
+      file.type.startsWith("image/") ? dimensions(file) : {},
+      api<{ content_uri: string }>(`/_matrix/media/v3/upload?${new URLSearchParams({ filename: file.name })}`, {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+      }),
+    ]);
+    post({ type: "called", id, result: { url: content_uri, info: { mimetype: file.type || undefined, size: file.size, ...size } } });
+  } catch (error) {
+    post({ type: "called", id, error: error instanceof Error ? error.message : "Upload failed" });
+  }
 }
 
 function applyDirect(events: RawEvent[]) {
@@ -684,6 +740,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
     else cancelled.add(command.txnId);
   }
   if (command.type === "fetch") void fetchJson(command.id, command.url);
+  if (command.type === "media") void uploadOnly(command.id, command.file);
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "dm") void openDirect(command.userId);

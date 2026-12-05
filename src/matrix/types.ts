@@ -5,7 +5,7 @@ export type Room = {
   name: string;
   avatar?: string;
   topic?: string;
-  power?: { users: Record<string, number>; usersDefault: number };
+  power?: { users: Record<string, number>; usersDefault: number; events?: Record<string, number>; stateDefault?: number };
   alias?: string;
   invite: boolean;
   dm: boolean;
@@ -94,6 +94,7 @@ export type WorkerCommand =
   | { type: "send"; roomId: string; txnId: string; content: Record<string, unknown> }
   | { type: "upload"; roomId: string; txnId: string; file: File | RemoteFile; content: Record<string, unknown> }
   | { type: "fetch"; id: number; url: string }
+  | { type: "media"; id: number; file: File }
   | { type: "cancel"; txnId: string }
   | { type: "read"; roomId: string; eventId: string }
   | { type: "members"; roomId: string }

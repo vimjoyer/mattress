@@ -27,18 +27,23 @@ export const rejected = "Klipy did not accept this key";
 const keyName = "mattress.klipyKey";
 const customerName = "mattress.klipy.customer";
 
-const [key, setKeySignal] = createSignal<string>(
-  localStorage.getItem(keyName) || String(import.meta.env.VITE_KLIPY_KEY ?? ""),
-);
+const storedKey = () => localStorage.getItem(keyName) || String(import.meta.env.VITE_KLIPY_KEY ?? "");
+
+const [key, setKeySignal] = createSignal(storedKey());
 
 export { key as klipyKey };
+
+export function refreshKlipyKey() {
+  if (key() === storedKey()) return;
+  pages.clear();
+  setKeySignal(storedKey());
+}
 
 export function setKlipyKey(value: string) {
   const trimmed = value.trim();
   if (trimmed) localStorage.setItem(keyName, trimmed);
   else localStorage.removeItem(keyName);
-  setKeySignal(trimmed || String(import.meta.env.VITE_KLIPY_KEY ?? ""));
-  pages.clear();
+  refreshKlipyKey();
 }
 
 const customer = () => {
@@ -99,3 +104,5 @@ export function searchGifs(query: string, page: number): Promise<GifPage> {
   loaded.catch(() => pages.delete(cacheKey));
   return loaded;
 }
+
+export const gifSearch = () => true;
