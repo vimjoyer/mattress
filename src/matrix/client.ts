@@ -96,4 +96,7 @@ export const joinRoom = (roomId: string) => command({ type: "join", roomId });
 
 export const leaveRoom = (roomId: string) => command({ type: "leave", roomId });
 
-export const pinRoom = (roomId: string, pinned: boolean) => command({ type: "pin", roomId, pinned });
+export function pinRoom(roomId: string, order: number | undefined) {
+  setState("rooms", roomId, "pinned", order);
+  command({ type: "pin", roomId, order });
+}

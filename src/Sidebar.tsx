@@ -1,11 +1,12 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
-import { CheckCheck, DoorOpen, House, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { CheckCheck, ChevronDown, DoorOpen, House, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { leaveRoom, markRead, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
+import { sortable } from "./sortable";
 
 const openOnPress = (id: string) => (event: PointerEvent) => {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -19,8 +20,8 @@ function roomMenu(room: Room, x: number, y: number) {
     y,
     items: [
       room.pinned === undefined
-        ? { label: "Pin", icon: Pin, action: () => pinRoom(room.id, true) }
-        : { label: "Unpin", icon: PinOff, action: () => pinRoom(room.id, false) },
+        ? { label: "Pin", icon: Pin, action: () => pinRoom(room.id, nextPinOrder()) }
+        : { label: "Unpin", icon: PinOff, action: () => pinRoom(room.id, undefined) },
       ...(room.unread > 0 && last
         ? [{ label: "Mark as read", icon: CheckCheck, action: () => markRead(room.id, last.id) }]
         : []),
@@ -69,14 +70,92 @@ function RoomItem(props: { room: Room }) {
   );
 }
 
-function Section(props: { title: string; rooms: Room[] }) {
+type SectionId = "pinned" | "dms" | "rooms";
+
+const collapsedKey = "mattress.collapsed";
+const orderKey = "mattress.sections";
+const defaultOrder: SectionId[] = ["pinned", "dms", "rooms"];
+const sectionTitles: Record<SectionId, string> = {
+  pinned: "Pinned",
+  dms: "Direct messages",
+  rooms: "Rooms",
+};
+
+const [collapsed, setCollapsed] = createSignal<string[]>(
+  JSON.parse(localStorage.getItem(collapsedKey) ?? "[]"),
+);
+const [sectionOrder, setSectionOrder] = createSignal<SectionId[]>(
+  JSON.parse(localStorage.getItem(orderKey) ?? "null") ?? defaultOrder,
+);
+
+const toggleCollapsed = (id: string) => {
+  const next = collapsed().includes(id)
+    ? collapsed().filter((other) => other !== id)
+    : [...collapsed(), id];
+  setCollapsed(next);
+  localStorage.setItem(collapsedKey, JSON.stringify(next));
+};
+
+const moveSection = (visible: SectionId[], from: number, to: number) => {
+  const moved = visible.toSpliced(from, 1).toSpliced(to, 0, visible[from]!);
+  const next = [...moved, ...sectionOrder().filter((id) => !visible.includes(id))];
+  setSectionOrder(next);
+  localStorage.setItem(orderKey, JSON.stringify(next));
+};
+
+const nextPinOrder = () => {
+  const last = Math.max(0, ...Object.values(state.rooms).map((room) => room.pinned ?? 0));
+  return last + (1 - last) / 2;
+};
+
+const movePin = (pinned: Room[], from: number, to: number) => {
+  const moved = pinned.toSpliced(from, 1).toSpliced(to, 0, pinned[from]!);
+  const previous = moved[to - 1]?.pinned ?? 0;
+  const next = moved[to + 1]?.pinned ?? 1;
+  pinRoom(pinned[from]!.id, (previous + next) / 2);
+};
+
+function Section(props: {
+  id: string;
+  title: string;
+  rooms: Room[];
+  movable?: boolean;
+  onSort?: (from: number, to: number) => void;
+}) {
+  const isCollapsed = () => collapsed().includes(props.id);
+  const shown = () =>
+    isCollapsed()
+      ? props.rooms.filter((room) => room.id === roomId() || room.unread > 0)
+      : props.rooms;
+
   return (
-    <Show when={props.rooms.length}>
-      <section class="room-section">
-        <h3>{props.title}</h3>
-        <For each={props.rooms}>{(room) => <RoomItem room={room} />}</For>
-      </section>
-    </Show>
+    <section class="room-section" classList={{ movable: props.movable }}>
+      <button
+        class="section-toggle"
+        classList={{ collapsed: isCollapsed() }}
+        onClick={() => toggleCollapsed(props.id)}
+        aria-expanded={!isCollapsed()}
+      >
+        <ChevronDown size={14} />
+        {props.title}
+      </button>
+      <div
+        class="section-rooms"
+        ref={(element) => {
+          if (!props.onSort) return;
+          onCleanup(
+            sortable(element, {
+              item: ".room-item",
+              onDrop: (from, to) => {
+                if (!isCollapsed()) props.onSort!(from, to);
+              },
+            }),
+          );
+        }}
+      >
+        <For each={shown()}>{(room) => <RoomItem room={room} />}</For>
+      </div>
+    </section>
   );
 }
 
@@ -157,6 +236,13 @@ export function Sidebar(props: { onSignOut: () => void }) {
       .sort((a, b) => a.pinned! - b.pinned!),
   );
   const unpinned = createMemo(() => rooms().filter((room) => room.pinned === undefined && !room.invite));
+  const invites = createMemo(() => rooms().filter((room) => room.invite));
+  const sectionRooms: Record<SectionId, () => Room[]> = {
+    pinned,
+    dms: createMemo(() => unpinned().filter((room) => room.dm)),
+    rooms: createMemo(() => unpinned().filter((room) => !room.dm)),
+  };
+  const visibleSections = createMemo(() => sectionOrder().filter((id) => sectionRooms[id]().length));
 
   return (
     <aside class="sidebar">
@@ -170,11 +256,32 @@ export function Sidebar(props: { onSignOut: () => void }) {
           </span>
         </Show>
       </header>
-      <div class="room-list">
-        <Section title="Invites" rooms={rooms().filter((room) => room.invite)} />
-        <Section title="Pinned" rooms={pinned()} />
-        <Section title="Direct messages" rooms={unpinned().filter((room) => room.dm)} />
-        <Section title="Rooms" rooms={unpinned().filter((room) => !room.dm)} />
+      <div
+        class="room-list"
+        ref={(element) =>
+          onCleanup(
+            sortable(element, {
+              item: ".room-section.movable",
+              handle: ".section-toggle",
+              onDrop: (from, to) => moveSection(visibleSections(), from, to),
+            }),
+          )
+        }
+      >
+        <Show when={invites().length}>
+          <Section id="invites" title="Invites" rooms={invites()} />
+        </Show>
+        <For each={visibleSections()}>
+          {(id) => (
+            <Section
+              id={id}
+              title={sectionTitles[id]}
+              rooms={sectionRooms[id]()}
+              movable
+              onSort={id === "pinned" ? (from, to) => movePin(pinned(), from, to) : undefined}
+            />
+          )}
+        </For>
       </div>
       <footer class="me">
         <Avatar

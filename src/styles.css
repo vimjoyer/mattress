@@ -42,6 +42,8 @@ body,
 
 body {
   font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
   font-size: 15px;
   line-height: 1.5;
   background: var(--bg);
@@ -168,4 +170,14 @@ textarea {
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--surface-raised) transparent;
+}
+
+input,
+textarea,
+.selectable,
+.message-main,
+.notice-row,
+.timeline-start {
+  user-select: text;
+  -webkit-user-select: text;
 }

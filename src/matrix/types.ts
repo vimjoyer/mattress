@@ -75,4 +75,4 @@ export type WorkerCommand =
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }
   | { type: "leave"; roomId: string }
-  | { type: "pin"; roomId: string; pinned: boolean };
+  | { type: "pin"; roomId: string; order?: number };

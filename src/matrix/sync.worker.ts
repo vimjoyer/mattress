@@ -461,11 +461,8 @@ async function loadMembers(roomId: string) {
   scheduleCache();
 }
 
-async function pin(roomId: string, pinned: boolean) {
-  const orders = [...pins.values()];
-  const last = orders.length ? Math.max(...orders) : 0;
-  const order = last + (1 - last) / 2;
-  if (pinned) pins.set(roomId, order);
+async function pin(roomId: string, order: number | undefined) {
+  if (order !== undefined) pins.set(roomId, order);
   else pins.delete(roomId);
   const state = roomStates.get(roomId);
   if (state) {
@@ -475,7 +472,7 @@ async function pin(roomId: string, pinned: boolean) {
     scheduleCache();
   }
   const path = `/_matrix/client/v3/user/${encode(session.userId)}/rooms/${encode(roomId)}/tags/m.favourite`;
-  await api(path, pinned ? { method: "PUT", body: JSON.stringify({ order }) } : { method: "DELETE" }).catch(
+  await api(path, order !== undefined ? { method: "PUT", body: JSON.stringify({ order }) } : { method: "DELETE" }).catch(
     () => {},
   );
 }
@@ -522,5 +519,5 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");
-  if (command.type === "pin") void pin(command.roomId, command.pinned);
+  if (command.type === "pin") void pin(command.roomId, command.order);
 };

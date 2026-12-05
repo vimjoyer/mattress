@@ -119,7 +119,6 @@
   overflow-y: auto;
 }
 
-.room-section h3,
 .members h3 {
   margin: 0;
   padding: 1rem 0.5rem 0.35rem;
@@ -128,8 +127,58 @@
   font-weight: 700;
 }
 
-.room-section:first-child h3 {
+.section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 1rem 0.5rem 0.35rem 0.15rem;
+  border: 0;
+  background: none;
+  color: var(--gray);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--quick) var(--ease);
+}
+
+.section-toggle:hover {
+  color: var(--text-soft);
+}
+
+.section-toggle svg {
+  transition: rotate var(--quick) var(--ease);
+}
+
+.section-toggle.collapsed svg {
+  rotate: -90deg;
+}
+
+.room-section:first-child .section-toggle {
   padding-top: 0.5rem;
+}
+
+.sorting > * {
+  transition: transform 0.18s var(--ease);
+}
+
+.sorting .dragging {
+  position: relative;
+  z-index: 2;
+  transition: none !important;
+  cursor: grabbing;
+}
+
+.room-item.dragging {
+  background: var(--surface-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+.room-section.dragging {
+  border-radius: var(--corner);
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
 }
 
 .room-item {
