@@ -2,7 +2,7 @@ import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { saveSession } from "./session";
 import { applyTimeline } from "./timeline";
-import type { Member, Pack, Room, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
+import type { Member, Pack, RemoteFile, Room, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
 
 type State = {
   rooms: Record<string, Room>;
@@ -114,6 +114,12 @@ export function uploadFile(roomId: string, file: File, content: Record<string, u
   command({ type: "upload", roomId, txnId, file, content });
 }
 
+export function sendRemoteFile(roomId: string, file: RemoteFile, preview: string, content: Record<string, unknown> = {}) {
+  const txnId = newTxnId();
+  previews.set(txnId, { roomId, url: preview });
+  command({ type: "upload", roomId, txnId, file, content });
+}
+
 export const cancelUpload = (txnId: string) => command({ type: "cancel", txnId });
 
 export const previewFor = (txnId?: string) => (txnId ? previews.get(txnId)?.url : undefined);
@@ -148,9 +154,14 @@ export const openDirect = (userId: string) =>
     command({ type: "dm", userId });
   });
 
-export const call = <T = unknown>(method: string, path: string, body?: unknown) =>
+const request = <T>(message: (id: number) => WorkerCommand) =>
   new Promise<T>((resolve, reject) => {
     const id = ++nextCall;
     calls.set(id, { resolve: resolve as (result: unknown) => void, reject });
-    command({ type: "call", id, method, path, body });
+    command(message(id));
   });
+
+export const call = <T = unknown>(method: string, path: string, body?: unknown) =>
+  request<T>((id) => ({ type: "call", id, method, path, body }));
+
+export const fetchJson = <T = unknown>(url: string) => request<T>((id) => ({ type: "fetch", id, url }));

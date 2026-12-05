@@ -32,7 +32,12 @@ export function place(anchor: DOMRect, width: number, height: number, preferred:
   };
 }
 
-export function dismiss(element: () => HTMLElement | undefined, anchor: () => Element | undefined, close: () => void) {
+export function dismiss(
+  element: () => HTMLElement | undefined,
+  anchor: () => Element | undefined,
+  close: () => void,
+  escape = close,
+) {
   const onPointer = (event: PointerEvent) => {
     const target = event.target as Node;
     if (element()?.contains(target) || anchor()?.contains(target)) return;
@@ -42,7 +47,7 @@ export function dismiss(element: () => HTMLElement | undefined, anchor: () => El
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    close();
+    escape();
   };
   addEventListener("pointerdown", onPointer, true);
   addEventListener("keydown", onKey, true);

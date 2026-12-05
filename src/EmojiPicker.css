@@ -11,8 +11,66 @@
   animation: emoji-in 0.12s var(--ease);
 }
 
-.emoji-picker[hidden] {
+.emoji-picker[hidden],
+.emoji-rail[hidden] {
   display: none;
+}
+
+.emoji-picker.with-tabs {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.emoji-picker.gifs {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.emoji-tabs {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 0.25rem;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--surface);
+  background: var(--bg);
+}
+
+.emoji-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: var(--gray);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.emoji-tab:hover {
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.emoji-tab.active {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.emoji-tab:focus-visible,
+.emoji-rail-item:focus-visible,
+.emoji-tone:focus-visible,
+.emoji-tones button:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: -2px;
+}
+
+.emoji-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 3rem 1rem;
+  color: var(--text-faint);
 }
 
 @keyframes emoji-in {
@@ -148,8 +206,13 @@
 }
 
 .emoji-section {
+  --cell: 2.5rem;
   content-visibility: auto;
-  contain-intrinsic-size: auto calc(var(--rows) * 2.5rem + 2rem);
+  contain-intrinsic-size: auto calc(var(--rows) * var(--cell) + 2rem);
+}
+
+.stickers .emoji-section {
+  --cell: 4.75rem;
 }
 
 .emoji-section h4 {
@@ -169,14 +232,14 @@
 
 .emoji-cells {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 2.5rem);
+  grid-template-columns: repeat(auto-fill, var(--cell));
 }
 
 .emoji-cell {
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: var(--cell);
+  height: var(--cell);
   padding: 0;
   border: 0;
   border-radius: var(--corner-small);

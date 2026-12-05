@@ -1,0 +1,93 @@
+.gif-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 7.5rem;
+  align-content: start;
+  gap: 0.35rem;
+  padding: 0.3rem 0.6rem 0.6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gif-cell {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.gif-cell img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gif-cell.active {
+  box-shadow: 0 0 0 2px var(--yellow);
+}
+
+.gif-grid .gif-skeleton {
+  width: auto;
+  height: auto;
+  border-radius: var(--corner-small);
+}
+
+.gif-sentinel {
+  grid-column: 1 / -1;
+  height: 1px;
+}
+
+.gif-empty {
+  display: grid;
+  grid-column: 1 / -1;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 2.5rem 1rem;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.gif-key {
+  display: grid;
+  grid-row: 1 / -1;
+  align-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  color: var(--gray);
+  text-align: center;
+}
+
+.gif-key strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.gif-key-input {
+  width: 100%;
+  max-width: 18rem;
+  height: 2.4rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: var(--bg-deep);
+  color: var(--text);
+  outline: none;
+}
+
+.gif-key-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--yellow);
+}
+
+.gif-key-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.gif-key-actions .button {
+  text-decoration: none;
+}

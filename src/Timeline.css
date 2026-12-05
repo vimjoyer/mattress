@@ -226,3 +226,11 @@
 .edit-added {
   color: var(--green);
 }
+
+.media.sticker {
+  background: none;
+}
+
+.media.sticker img {
+  object-fit: contain;
+}

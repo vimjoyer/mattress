@@ -69,10 +69,12 @@ function Linkified(props: { text: string }) {
 
 function Image(props: { event: TimelineEvent }) {
   const info = () => props.event.content.info ?? {};
+  const sticker = () => props.event.type === "m.sticker";
   const size = () => {
-    const width = info().w || 320;
-    const height = info().h || 240;
-    const scale = Math.min(1, 400 / width, 320 / height);
+    const limit = sticker() ? 176 : 0;
+    const width = info().w || limit || 320;
+    const height = info().h || limit || 240;
+    const scale = Math.min(1, (limit || 400) / width, (limit || 320) / height);
     return { width: Math.round(width * scale), height: Math.round(height * scale) };
   };
   const [url] = createResource(
@@ -98,6 +100,7 @@ function Image(props: { event: TimelineEvent }) {
   return (
     <div
       class="media"
+      classList={{ sticker: sticker() }}
       style={{ width: `${size().width}px`, "aspect-ratio": `${size().width} / ${size().height}` }}
     >
       <Show when={src()}>{(source) => <img src={source()} alt={props.event.content.body ?? ""} />}</Show>

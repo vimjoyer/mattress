@@ -3,8 +3,10 @@ import { authed, MatrixError, type Session } from "./api";
 import { readCache, writeCache } from "./cache";
 import { applyTimeline } from "./timeline";
 import type {
+  Emote,
   Member,
   Pack,
+  RemoteFile,
   Room,
   Snapshot,
   Status,
@@ -96,6 +98,7 @@ const loadingOlder = new Set<string>();
 const uploadQueues = new Map<string, Promise<unknown>>();
 const uploadEchoes = new Map<string, Promise<unknown>>();
 const uploads = new Map<string, XMLHttpRequest>();
+const cancelled = new Set<string>();
 
 const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
@@ -278,11 +281,18 @@ function toPack(id: string, content: Record<string, any>, fallbackName: string):
   const packUsage: string[] | undefined = content.pack?.usage;
   const images: Record<string, any> = content.images ?? content.emoticons ?? {};
   const emotes = Object.entries(images)
-    .filter(([, image]) => {
-      const usage: string[] | undefined = image?.usage ?? packUsage;
-      return typeof image?.url === "string" && (!usage?.length || usage.includes("emoticon"));
-    })
-    .map(([shortcode, image]) => ({ shortcode: shortcode.replace(/^:|:$/g, ""), url: image.url, label: image.body }));
+    .filter(([, image]) => typeof image?.url === "string")
+    .map(([shortcode, image]): Emote => {
+      const usage: string[] = image.usage ?? packUsage ?? [];
+      const known = (["emoticon", "sticker"] as const).filter((kind) => usage.includes(kind));
+      return {
+        shortcode: shortcode.replace(/^:|:$/g, ""),
+        url: image.url,
+        label: image.body,
+        usage: known.length ? known : ["emoticon", "sticker"],
+        info: image.info,
+      };
+    });
   return {
     id,
     name: content.pack?.display_name || fallbackName,
@@ -472,8 +482,17 @@ const dimensions = (file: File) =>
     })
     .catch(() => ({}));
 
+const cancelledError = () => new DOMException("Upload cancelled", "AbortError");
+
+async function download(source: RemoteFile) {
+  const response = await fetch(source.url);
+  if (!response.ok) throw new Error("Download failed");
+  return new File([await response.blob()], source.name, { type: source.type });
+}
+
 function uploadMedia(txnId: string, file: File, onProgress: (progress: number) => void) {
   return new Promise<string>((resolve, reject) => {
+    if (cancelled.delete(txnId)) return reject(cancelledError());
     const request = new XMLHttpRequest();
     uploads.set(txnId, request);
     request.open("POST", `${session.homeserver}/_matrix/media/v3/upload?${new URLSearchParams({ filename: file.name })}`);
@@ -486,21 +505,25 @@ function uploadMedia(txnId: string, file: File, onProgress: (progress: number) =
         ? resolve(request.response.content_uri)
         : reject(new Error(request.response?.error ?? "Upload failed"));
     request.onerror = () => reject(new Error("Upload failed"));
-    request.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    request.onabort = () => reject(cancelledError());
     request.send(file);
   }).finally(() => uploads.delete(txnId));
 }
 
-async function upload(roomId: string, txnId: string, file: File, extra: Record<string, unknown>) {
-  const msgtype = msgtypeFor(file.type);
-  const measured = Promise.all([uploadEchoes.get(roomId), msgtype === "m.image" ? dimensions(file) : {}]);
+async function upload(roomId: string, txnId: string, source: File | RemoteFile, extra: Record<string, unknown>) {
+  const local = source instanceof File ? source : undefined;
+  const msgtype = msgtypeFor(source.type);
+  const measured = Promise.all([
+    uploadEchoes.get(roomId),
+    local && msgtype === "m.image" ? dimensions(local) : { w: (source as RemoteFile).w, h: (source as RemoteFile).h },
+  ]);
   uploadEchoes.set(roomId, measured);
   const [, size] = await measured;
   const content = {
     msgtype,
-    body: file.name,
-    filename: file.name,
-    info: { mimetype: file.type || undefined, size: file.size, ...size },
+    body: source.name,
+    filename: source.name,
+    info: { mimetype: source.type || undefined, size: source.size, ...size },
     ...extra,
   };
   const echo: TimelineEvent = {
@@ -521,6 +544,7 @@ async function upload(roomId: string, txnId: string, file: File, extra: Record<s
   const previous = uploadQueues.get(roomId);
   const sent = (async () => {
     let shown = 0;
+    const file = local ?? (await download(source as RemoteFile));
     const url = await uploadMedia(txnId, file, (progress) => {
       if (progress - shown < 0.02 && progress < 1) return;
       shown = progress;
@@ -541,6 +565,7 @@ async function upload(roomId: string, txnId: string, file: File, extra: Record<s
         applyOp(roomId, { mode: "remove", events: [echo] })
       : update({ status: "failed", progress: undefined }),
   );
+  cancelled.delete(txnId);
 }
 
 async function markRead(roomId: string, eventId: string) {
@@ -604,6 +629,16 @@ async function call(id: number, method: string, path: string, body: unknown) {
   }
 }
 
+async function fetchJson(id: number, url: string) {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    post({ type: "called", id, result: await response.json() });
+  } catch (error) {
+    post({ type: "called", id, error: error instanceof Error ? error.message : "Request failed" });
+  }
+}
+
 async function membership(roomId: string, action: "join" | "leave") {
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" }).catch(
     () => {},
@@ -643,7 +678,12 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});
   if (command.type === "send") void send(command.roomId, command.txnId, command.content);
   if (command.type === "upload") void upload(command.roomId, command.txnId, command.file, command.content);
-  if (command.type === "cancel") uploads.get(command.txnId)?.abort();
+  if (command.type === "cancel") {
+    const request = uploads.get(command.txnId);
+    if (request) request.abort();
+    else cancelled.add(command.txnId);
+  }
+  if (command.type === "fetch") void fetchJson(command.id, command.url);
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "dm") void openDirect(command.userId);

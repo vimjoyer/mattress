@@ -53,6 +53,8 @@ export type Emote = {
   shortcode: string;
   url: string;
   label?: string;
+  usage: ("emoticon" | "sticker")[];
+  info?: Record<string, unknown>;
 };
 
 export type Pack = {
@@ -61,6 +63,8 @@ export type Pack = {
   avatar?: string;
   emotes: Emote[];
 };
+
+export type RemoteFile = { url: string; name: string; type: string; size?: number; w?: number; h?: number };
 
 export type Status = "connecting" | "live" | "offline";
 
@@ -88,7 +92,8 @@ export type WorkerCommand =
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }
   | { type: "send"; roomId: string; txnId: string; content: Record<string, unknown> }
-  | { type: "upload"; roomId: string; txnId: string; file: File; content: Record<string, unknown> }
+  | { type: "upload"; roomId: string; txnId: string; file: File | RemoteFile; content: Record<string, unknown> }
+  | { type: "fetch"; id: number; url: string }
   | { type: "cancel"; txnId: string }
   | { type: "read"; roomId: string; eventId: string }
   | { type: "members"; roomId: string }

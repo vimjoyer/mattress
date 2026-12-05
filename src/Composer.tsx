@@ -519,7 +519,7 @@ export function Composer(props: { roomId: string; name: string }) {
             class="icon-button"
             aria-label="Emoji"
             title="Emoji"
-            onClick={(event) => openEmojiPicker({ anchor: event.currentTarget, roomId: props.roomId, onPick: insertPicked })}
+            onClick={(event) => openEmojiPicker({ anchor: event.currentTarget, roomId: props.roomId, media: true, onPick: insertPicked })}
           >
             <Smile size={20} />
           </button>

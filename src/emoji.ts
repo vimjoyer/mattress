@@ -39,15 +39,37 @@ export const groups = [
   "Flags",
 ];
 
-const recentKey = "mattress.emoji.recent";
+type Use = { count: number; last: number };
+
+const frequentKey = "mattress.emoji.frequent";
 const toneKey = "mattress.emoji.tone";
-const recentLimit = 32;
+const frequentLimit = 64;
+const week = 7 * 86_400_000;
+const defaults = ["👍", "❤️", "😂", "😮", "😢", "🎉", "🔥", "👀", "🙏", "✅"];
+
+function loadUses(): Record<string, Use> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(frequentKey) ?? "null");
+    if (stored) return stored;
+    const recent: string[] = JSON.parse(localStorage.getItem("mattress.emoji.recent") ?? "[]");
+    return Object.fromEntries(recent.map((key, index) => [key, { count: 1, last: Date.now() - index }]));
+  } catch {
+    return {};
+  }
+}
 
 const [emojis, setEmojis] = createSignal<Emoji[]>();
-const [recent, setRecent] = createSignal<string[]>(JSON.parse(localStorage.getItem(recentKey) ?? "[]"));
+const [uses, setUses] = createSignal(loadUses());
 const [tone, setToneSignal] = createSignal(Number(localStorage.getItem(toneKey) ?? 0));
 
-export { emojis, recent, tone };
+export { emojis, tone };
+
+const weight = (use: Use, now: number) => use.count / (1 + (now - use.last) / week);
+
+const byFrequency = (entries: [string, Use][]) => {
+  const now = Date.now();
+  return entries.sort(([, a], [, b]) => weight(b, now) - weight(a, now)).map(([key]) => key);
+};
 
 const toneSkins = (raw: Raw) => {
   if (!raw.skins) return undefined;
@@ -96,18 +118,31 @@ export function setTone(level: number) {
   localStorage.setItem(toneKey, String(level));
 }
 
+export const pickedKey = (picked: Picked) =>
+  picked.kind === "unicode" ? picked.unicode : `${picked.url} ${picked.shortcode}`;
+
 export function remember(picked: Picked) {
-  const key = picked.kind === "unicode" ? picked.unicode : `${picked.url} ${picked.shortcode}`;
-  const next = [key, ...recent().filter((entry) => entry !== key)].slice(0, recentLimit);
-  setRecent(next);
-  localStorage.setItem(recentKey, JSON.stringify(next));
+  const key = pickedKey(picked);
+  const current = uses();
+  const updated = { ...current, [key]: { count: (current[key]?.count ?? 0) + 1, last: Date.now() } };
+  const kept = byFrequency(Object.entries(updated)).slice(0, frequentLimit);
+  const next = Object.fromEntries(kept.map((entry) => [entry, updated[entry]!]));
+  setUses(next);
+  localStorage.setItem(frequentKey, JSON.stringify(next));
 }
 
+const packsFor = (usage: Emote["usage"][number], roomId?: string) =>
+  [...(state.packs[""] ?? []), ...(roomId ? (state.packs[roomId] ?? []) : [])]
+    .map((pack) => ({
+      ...pack,
+      emotes: pack.emotes.filter((emote) => emote.usage.includes(usage)).map((emote) => ({ ...emote, pack: pack.name })),
+    }))
+    .filter((pack) => pack.emotes.length);
+
 export const customEmojis = (roomId?: string): { id: string; name: string; avatar?: string; emotes: CustomEmoji[] }[] =>
-  [...(state.packs[""] ?? []), ...(roomId ? (state.packs[roomId] ?? []) : [])].map((pack) => ({
-    ...pack,
-    emotes: pack.emotes.map((emote) => ({ ...emote, pack: pack.name })),
-  }));
+  packsFor("emoticon", roomId);
+
+export const stickerPacks = (roomId?: string) => packsFor("sticker", roomId);
 
 export const findUnicode = (unicode: string) => unicodeIndex.get(unicode);
 
@@ -125,14 +160,21 @@ export const customPick = (emote: Emote): Picked => ({
   label: emote.label ?? emote.shortcode,
 });
 
-export function recentPicks(roomId?: string): Picked[] {
+export function frequentEmoji(limit: number, roomId?: string): Picked[] {
   const custom = new Map(customEmojis(roomId).flatMap((pack) => pack.emotes.map((emote) => [`${emote.url} ${emote.shortcode}`, emote])));
-  return recent().flatMap((key): Picked[] => {
-    const emote = custom.get(key);
-    if (emote) return [customPick(emote)];
-    const emoji = findUnicode(key);
-    return emoji ? [unicodePick(emoji, key)] : [];
-  });
+  const used = byFrequency(Object.entries(uses()));
+  const base = (key: string) => findUnicode(key)?.unicode ?? key.replace(/\uFE0F/g, "");
+  const seen = new Set(used.map(base));
+  const keys = [...used, ...defaults.filter((key) => !seen.has(base(key)))];
+  return keys
+    .flatMap((key): Picked[] => {
+      const emote = custom.get(key);
+      if (emote) return [customPick(emote)];
+      if (key.includes(" ")) return [];
+      const emoji = findUnicode(key);
+      return [emoji ? unicodePick(emoji, key) : { kind: "unicode", unicode: key, label: key }];
+    })
+    .slice(0, limit);
 }
 
 export function searchEmojis(query: string, roomId?: string, limit = 120): Picked[] {
