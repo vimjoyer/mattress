@@ -77,6 +77,7 @@ export type WorkerEvent =
   | { type: "members"; roomId: string; members: Record<string, Member> }
   | { type: "profile"; profile: Member }
   | { type: "status"; status: Status }
+  | { type: "accountData"; roomId?: string; data: Record<string, Record<string, unknown>> }
   | { type: "signedOut" };
 
 export type WorkerCommand =
@@ -90,4 +91,5 @@ export type WorkerCommand =
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }
   | { type: "leave"; roomId: string }
-  | { type: "pin"; roomId: string; order?: number };
+  | { type: "pin"; roomId: string; order?: number }
+  | { type: "accountData"; roomId?: string };

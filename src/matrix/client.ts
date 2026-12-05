@@ -4,6 +4,8 @@ import { saveSession } from "./session";
 import { applyTimeline } from "./timeline";
 import type { Member, Mention, Room, SearchHit, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
 
+type AccountData = Record<string, Record<string, unknown>>;
+
 type State = {
   rooms: Record<string, Room>;
   timelines: Record<string, Timeline>;
@@ -27,6 +29,7 @@ const empty = (): State => ({
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
 const readUpTo = new Map<string, string>();
+const accountDataWaiters = new Map<string, ((data: AccountData) => void)[]>();
 
 export { state };
 
@@ -82,6 +85,12 @@ function handle(event: WorkerEvent) {
         loading: false,
       }));
       break;
+    case "accountData": {
+      const key = event.roomId ?? "";
+      for (const resolve of accountDataWaiters.get(key) ?? []) resolve(event.data);
+      accountDataWaiters.delete(key);
+      break;
+    }
     case "signedOut":
       saveSession(undefined);
       break;
@@ -118,6 +127,13 @@ export function markRead(roomId: string, eventId: string) {
 
 export const memberOf = (roomId: string, userId: string): Member =>
   state.members[roomId]?.[userId] ?? {};
+
+export const fetchAccountData = (roomId?: string) =>
+  new Promise<AccountData>((resolve) => {
+    const key = roomId ?? "";
+    accountDataWaiters.set(key, [...(accountDataWaiters.get(key) ?? []), resolve]);
+    command({ type: "accountData", roomId });
+  });
 
 export const joinRoom = (roomId: string) => command({ type: "join", roomId });
 

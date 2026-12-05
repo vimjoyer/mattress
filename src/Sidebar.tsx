@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { AtSign, CheckCheck, ChevronDown, DoorOpen, House, Palette, Search, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
+import { AtSign, CheckCheck, ChevronDown, Code, DoorOpen, House, Palette, Search, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { openDevtools } from "./Devtools";
 import { leaveRoom, markRead, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
@@ -31,6 +32,7 @@ function roomMenu(room: Room, x: number, y: number) {
         icon: Link,
         action: () => void navigator.clipboard.writeText(`https://matrix.to/#/${room.id}`),
       },
+      { label: "Devtools", icon: Code, action: () => openDevtools(room.id) },
       {
         label: room.invite ? "Decline" : "Leave",
         icon: DoorOpen,

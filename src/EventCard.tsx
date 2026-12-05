@@ -1,9 +1,11 @@
 import { For, Show } from "solid-js";
-import { Lock } from "lucide-solid";
+import { Code, CornerDownRight, Link, Lock } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
+import { openSource } from "./Devtools";
 import { memberOf, state } from "./matrix/client";
 import type { TimelineEvent } from "./matrix/types";
+import { openMenu } from "./menu";
 import { openEvent } from "./nav";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
@@ -33,6 +35,23 @@ export function EventCard(props: { roomId: string; event: TimelineEvent; unread?
       class="event-card"
       classList={{ unread: props.unread }}
       onClick={() => openEvent(props.roomId, props.event.id)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        openMenu({
+          x: event.clientX,
+          y: event.clientY,
+          items: [
+            { label: "Jump to message", icon: CornerDownRight, action: () => openEvent(props.roomId, props.event.id) },
+            {
+              label: "Copy link",
+              icon: Link,
+              action: () =>
+                void navigator.clipboard.writeText(`https://matrix.to/#/${props.roomId}/${props.event.id}`),
+            },
+            { label: "View source", icon: Code, action: () => openSource(props.roomId, props.event.id) },
+          ],
+        });
+      }}
     >
       <span class="event-card-room">
         <Avatar

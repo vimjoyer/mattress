@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
+import { DevtoolsHost } from "./Devtools";
 import { logout, type Session } from "./matrix/api";
 import { clearCache } from "./matrix/cache";
 import { openRoom, startClient, state, stopClient } from "./matrix/client";
@@ -87,6 +88,7 @@ export function Shell(props: { session: Session }) {
         </Switch>
       </main>
       <MenuHost />
+      <DevtoolsHost />
     </div>
   );
 }

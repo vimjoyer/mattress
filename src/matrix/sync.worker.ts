@@ -94,6 +94,7 @@ const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
 const joining = new Set<string>();
 const leaving = new Set<string>();
+const accountData = new Map<string, Map<string, Record<string, any>>>();
 let syncedOnce: () => void;
 const firstSync = new Promise<void>((resolve) => (syncedOnce = resolve));
 
@@ -284,9 +285,20 @@ function applyTags(accountData: Record<string, RawEvent[]>) {
   return tagged;
 }
 
+function storeAccountData(roomId: string, events: RawEvent[]) {
+  if (!events.length) return;
+  const map = accountData.get(roomId) ?? new Map<string, Record<string, any>>();
+  for (const event of events) map.set(event.type, event.content);
+  accountData.set(roomId, map);
+}
+
 function handleSync(response: SyncResponse, seen: Set<string>) {
   const changed: Room[] = [];
   const removed: string[] = [];
+  storeAccountData("", response.extensions?.account_data?.global ?? []);
+  for (const [id, events] of Object.entries(response.extensions?.account_data?.rooms ?? {})) {
+    storeAccountData(id, events);
+  }
   const tagged = applyTags(response.extensions?.account_data?.rooms ?? {});
   if (applyDirect(response.extensions?.account_data?.global ?? [])) {
     for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
@@ -626,6 +638,10 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");
   if (command.type === "pin") void pin(command.roomId, command.order);
+  if (command.type === "accountData") {
+    const data = Object.fromEntries(accountData.get(command.roomId ?? "") ?? []);
+    post({ type: "accountData", roomId: command.roomId, data });
+  }
   if (command.type === "mentions") {
     void loadMentions(command.from).catch((error) =>
       error instanceof MatrixError && error.errcode === "M_UNRECOGNIZED" && !command.from
