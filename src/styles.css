@@ -1,5 +1,6 @@
 :root {
   --font-sans: "Ubuntu Sans Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
   --bg-deep: #121212;
   --bg: #181818;
   --bg-mid: #1f1f1f;

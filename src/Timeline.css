@@ -194,3 +194,136 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 1.4rem;
 }
+
+.body.html {
+  white-space: normal;
+}
+
+.body :is(p, ul, ol, pre, blockquote, table, details, h1, h2, h3, h4, h5, h6) {
+  margin: 0.3rem 0;
+}
+
+.body > :first-child {
+  margin-top: 0;
+}
+
+.body > :last-child {
+  margin-bottom: 0;
+}
+
+.body :is(ul, ol) {
+  padding-left: 1.5rem;
+}
+
+.body :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.body h1 {
+  font-size: 1.4rem;
+}
+
+.body h2 {
+  font-size: 1.25rem;
+}
+
+.body :is(h3, h4, h5, h6) {
+  font-size: 1.05rem;
+}
+
+.body hr {
+  height: 1px;
+  margin: 0.6rem 0;
+  border: 0;
+  background: var(--line);
+}
+
+.body blockquote {
+  padding: 0.05rem 0 0.05rem 0.75rem;
+  border-left: 3px solid var(--line);
+  color: var(--text-soft);
+}
+
+.body code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  background: var(--bg-deep);
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+}
+
+.body pre {
+  max-width: 100%;
+  padding: 0.6rem 0.8rem;
+  overflow-x: auto;
+  border: 1px solid var(--surface);
+  border-radius: var(--corner-small);
+  background: var(--bg-deep);
+  white-space: pre;
+}
+
+.body pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.body table {
+  border-collapse: collapse;
+}
+
+.body :is(th, td) {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+}
+
+.body summary {
+  cursor: pointer;
+}
+
+.body .inline-image {
+  height: 1.5em;
+  vertical-align: middle;
+}
+
+.body.jumbo .inline-image {
+  height: 3rem;
+}
+
+.spoiler {
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: transparent;
+  cursor: pointer;
+  transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.spoiler * {
+  visibility: hidden;
+}
+
+.spoiler.revealed {
+  background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+  color: inherit;
+  cursor: auto;
+}
+
+.spoiler.revealed * {
+  visibility: visible;
+}
+
+.mention {
+  padding: 0 0.25rem;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--blue) 18%, transparent);
+  color: color-mix(in srgb, var(--blue) 60%, var(--text));
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mention.own {
+  background: color-mix(in srgb, var(--yellow) 20%, transparent);
+  color: var(--yellow);
+}

@@ -4,6 +4,8 @@ import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { loadOlder, markRead, memberOf, state } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
+import { session } from "./matrix/session";
+import { linkify, sanitize } from "./html";
 import type { TimelineEvent } from "./matrix/types";
 import "./Timeline.css";
 
@@ -45,24 +47,25 @@ const stripReplyFallback = (body: string) =>
 
 const emojiOnly = /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s){1,40}$/u;
 
-const urlPattern = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
-
-function Linkified(props: { text: string }) {
-  const parts = () => props.text.split(urlPattern);
+function RichText(props: { content: Record<string, any> }) {
+  const html = () =>
+    props.content.format === "org.matrix.custom.html" && typeof props.content.formatted_body === "string"
+      ? (props.content.formatted_body as string)
+      : undefined;
+  const me = () => session()?.userId ?? "";
   return (
-    <For each={parts()}>
-      {(part, index) =>
-        index() % 2 ? (
-          <a href={part} target="_blank" rel="noreferrer noopener">
-            {part}
-          </a>
-        ) : (
-          part
-        )
-      }
-    </For>
+    <Show when={html()} fallback={linkify(stripReplyFallback(String(props.content.body ?? "")))}>
+      {(source) => sanitize(source(), me())}
+    </Show>
   );
 }
+
+const revealSpoiler = (event: MouseEvent) => {
+  const spoiler = (event.target as HTMLElement).closest(".spoiler");
+  if (!spoiler || spoiler.classList.contains("revealed")) return;
+  event.preventDefault();
+  spoiler.classList.add("revealed");
+};
 
 function Image(props: { event: TimelineEvent }) {
   const info = () => props.event.content.info ?? {};
@@ -89,14 +92,19 @@ function Image(props: { event: TimelineEvent }) {
 function Body(props: { event: TimelineEvent; name: string }) {
   const content = () => props.event.content;
   const text = () => stripReplyFallback(String(content().body ?? ""));
+  const isHtml = () => content().format === "org.matrix.custom.html";
   return (
     <Switch
       fallback={
-        <div class="body" classList={{ jumbo: emojiOnly.test(text()), notice: content().msgtype === "m.notice" }}>
+        <div
+          class="body"
+          classList={{ jumbo: emojiOnly.test(text()), notice: content().msgtype === "m.notice", html: isHtml() }}
+          onClick={revealSpoiler}
+        >
           <Show when={content().msgtype === "m.emote"}>
             <span class="emote">* {props.name} </span>
           </Show>
-          <Linkified text={text()} />
+          <RichText content={content()} />
         </div>
       }
     >
