@@ -121,6 +121,9 @@ let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const joining = new Set<string>();
 const leaving = new Set<string>();
 const markedUnread = new Set<string>();
+const mentioned = new Map<string, Set<string>>();
+const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
+const readSending = new Set<string>();
 const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread"]);
 const accountData = new Map<string, Map<string, Record<string, any>>>();
 let syncedOnce: () => void;
@@ -288,9 +291,9 @@ function setReceipts(roomId: string, incoming: [string, Receipt][]) {
 
 function applyReceipts(rooms: Record<string, RawEvent>) {
   for (const [roomId, event] of Object.entries(rooms)) {
-    const content = (event.content ?? {}) as Record<string, { "m.read"?: Record<string, ReadReceipt> }>;
+    const content = (event.content ?? {}) as Record<string, Record<string, Record<string, ReadReceipt>>>;
     const incoming = Object.entries(content).flatMap(([eventId, types]) =>
-      Object.entries(types["m.read"] ?? {})
+      Object.entries({ ...types["m.read"], ...types["m.read.private"] })
         .filter(([, receipt]) => !receipt.thread_id || receipt.thread_id === "main")
         .map(([userId, receipt]): [string, Receipt] => [userId, { eventId, ts: receipt.ts ?? 0 }]),
     );
@@ -359,7 +362,7 @@ function buildRoom(id: string, room: RoomState): Room {
     encrypted: content("m.room.encryption") !== undefined,
     children,
     unread: markedUnread.has(id) ? Math.max(room.unread, 1) : room.unread,
-    highlights: room.highlights,
+    highlights: room.highlights + (mentioned.get(id)?.size ?? 0),
     bump: room.bump,
     joined: room.joined,
   };
@@ -392,6 +395,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   if (data.bump_stamp !== undefined) room.bump = data.bump_stamp;
   if (data.notification_count !== undefined) room.unread = data.notification_count;
   if (data.highlight_count !== undefined) room.highlights = data.highlight_count;
+  if (data.notification_count === 0) mentioned.delete(id);
   if (data.joined_count !== undefined) room.joined = data.joined_count;
 
   const membership = room.state.get(stateKey("m.room.member", session.userId))?.content?.membership;
@@ -422,6 +426,10 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     applyOp(id, contiguous ? { mode: "tail", events } : { mode: "reset", events, prevBatch: data.prev_batch });
   }
 
+  if (!data.initial && !room.invite && room.state.has(stateKey("m.room.encryption"))) {
+    const hits = timeline.filter((event) => event.event_id && mentionsMe(event)).map((event) => event.event_id!);
+    if (hits.length) mentioned.set(id, new Set([...(mentioned.get(id) ?? []), ...hits]));
+  }
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
   return built;
@@ -1179,6 +1187,7 @@ const setMarkedUnread = (roomId: string, unread: boolean) =>
 async function markRead(roomId: string, eventId: string, hidden = false) {
   if (markedUnread.delete(roomId)) void setMarkedUnread(roomId, false);
   setReceipts(roomId, [[session.userId, { eventId, ts: Date.now() }]]);
+  mentioned.delete(roomId);
   const state = roomStates.get(roomId);
   if (state) {
     state.unread = 0;
@@ -1187,10 +1196,23 @@ async function markRead(roomId: string, eventId: string, hidden = false) {
     rooms.set(roomId, room);
     post({ type: "rooms", rooms: [room], removed: [] });
   }
-  await api(`/_matrix/client/v3/rooms/${encode(roomId)}/read_markers`, {
-    method: "POST",
-    body: JSON.stringify({ "m.fully_read": eventId, [hidden ? "m.read.private" : "m.read"]: eventId }),
-  }).catch(() => {});
+  readTargets.set(roomId, { eventId, hidden });
+  if (readSending.has(roomId)) return;
+  readSending.add(roomId);
+  void (async () => {
+    for (let target = readTargets.get(roomId); target; target = readTargets.get(roomId)) {
+      const { eventId, hidden } = target;
+      await retrying(() =>
+        api(`/_matrix/client/v3/rooms/${encode(roomId)}/read_markers`, {
+          method: "POST",
+          body: JSON.stringify({ "m.fully_read": eventId, [hidden ? "m.read.private" : "m.read"]: eventId }),
+        }),
+      );
+      if (readTargets.get(roomId) === target) readTargets.delete(roomId);
+    }
+  })()
+    .catch(() => {})
+    .finally(() => readSending.delete(roomId));
 }
 
 const mentionsMe = (event: RawEvent) => {
