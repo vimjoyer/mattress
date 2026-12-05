@@ -1,0 +1,141 @@
+:root {
+  --font-sans: "Ubuntu Sans Variable", system-ui, sans-serif;
+  --bg-deep: #121212;
+  --bg: #181818;
+  --bg-mid: #1f1f1f;
+  --body: #222222;
+  --surface: #262626;
+  --surface-raised: #303030;
+  --line: #3a3935;
+  --gray: #928374;
+  --text: #fbf1c7;
+  --text-soft: #d5c4a1;
+  --text-faint: #b0a18d;
+  --orange: #fe8019;
+  --green: #b8bb26;
+  --aqua: #8ec07c;
+  --blue: #83a598;
+  --purple: #d3869b;
+  --yellow: #fabd2f;
+  --red: #fb4934;
+  --corner: 12px;
+  --corner-small: 8px;
+  --lift: 3px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --quick: 0.15s;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text-soft);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.button {
+  --button-face: var(--surface-raised);
+  --button-ink: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  border-radius: var(--corner);
+  background: var(--button-face);
+  color: var(--button-ink);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 var(--lift) 0 color-mix(in srgb, var(--button-face) 50%, var(--bg));
+  transition: transform var(--quick) var(--ease), box-shadow var(--quick) var(--ease);
+}
+
+.button.primary {
+  --button-face: var(--green);
+  --button-ink: var(--bg);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(var(--lift));
+  box-shadow: none;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.field input {
+  padding: 0.6rem 0.8rem;
+  border: 0;
+  border-radius: var(--corner);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 400;
+  outline: 2px solid transparent;
+  transition: outline-color var(--quick) var(--ease);
+}
+
+.field input:focus {
+  outline-color: color-mix(in srgb, var(--yellow) 55%, transparent);
+}
+
+.home {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  height: 100%;
+}
+
+:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+
+.button:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.field input:hover {
+  background: color-mix(in srgb, var(--bg) 80%, var(--surface));
+}
+
+.field input:-webkit-autofill {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  box-shadow: 0 0 0 100px var(--bg) inset;
+  transition: background-color 9999s;
+}

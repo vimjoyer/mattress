@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/ubuntu-sans':
+        specifier: ^5.3.0
+        version: 5.3.0
+      lucide-solid:
+        specifier: ^1.87.0
+        version: 1.87.0(solid-js@1.9.20)
       solid-js:
         specifier: ^1.9.20
         version: 1.9.20
@@ -104,6 +110,9 @@ packages:
   '@babel/types@7.29.17':
     resolution: {integrity: sha512-kzo3lZUbI0gARA4QvhmOTH/aws2SrZ880ECQRIjPPSrdfBM0bZCkj1U7UN2fB0GNeXayqCiLVXa2+1jAhn377Q==}
     engines: {node: '>=6.9.0'}
+
+  '@fontsource-variable/ubuntu-sans@5.3.0':
+    resolution: {integrity: sha512-SsQHgZOfw7O6S3c8XtObfXIG034nUpPXWdPhjeFRwtfESjALC9wUYeMTXXalutKpk+mFs3V4vRQVJpeJvmZ9iA==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -532,6 +541,11 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
+  lucide-solid@1.87.0:
+    resolution: {integrity: sha512-R+o8+fHsTk9SLrWnEjS/ctu5sY91136Plp4R7CgcZuXeECZg9CsNf4BBcrCB1l0xZAVMF7HxFXccwiAx93oWXQ==}
+    peerDependencies:
+      solid-js: ^1.4.7
+
   merge-anything@5.1.7:
     resolution: {integrity: sha512-eRtbOb1N5iyH0tkQDAoQ4Ipsp/5qSR79Dzrz8hEPxRX10RWWR/iQXdoKmBSRCThY1Fh5EhISDtpSc93fpxUniQ==}
     engines: {node: '>=12.13'}
@@ -790,6 +804,8 @@ snapshots:
     dependencies:
       '@babel/helper-string-parser': 7.29.17
       '@babel/helper-validator-identifier': 7.29.17
+
+  '@fontsource-variable/ubuntu-sans@5.3.0': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -1060,6 +1076,10 @@ snapshots:
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
+
+  lucide-solid@1.87.0(solid-js@1.9.20):
+    dependencies:
+      solid-js: 1.9.20
 
   merge-anything@5.1.7:
     dependencies:

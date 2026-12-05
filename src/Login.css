@@ -1,0 +1,310 @@
+.login {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 1.5rem;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--bg);
+}
+
+.login-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  mask-image: radial-gradient(ellipse 85% 85% at center, #000 50%, transparent 100%);
+}
+
+.login-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+}
+
+.login-glow span {
+  position: absolute;
+  width: 60vmax;
+  height: 60vmax;
+  border-radius: 50%;
+  will-change: transform;
+  animation: drift 26s ease-in-out infinite alternate;
+}
+
+.login-glow span:nth-child(1) {
+  top: -30vmax;
+  left: -20vmax;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--orange) 22%, transparent),
+    transparent 65%
+  );
+}
+
+.login-glow span:nth-child(2) {
+  right: -25vmax;
+  bottom: -35vmax;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--aqua) 18%, transparent),
+    transparent 65%
+  );
+  animation-duration: 32s;
+  animation-direction: alternate-reverse;
+}
+
+.login-glow span:nth-child(3) {
+  top: 30%;
+  right: -35vmax;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--purple) 14%, transparent),
+    transparent 65%
+  );
+  animation-duration: 38s;
+}
+
+@keyframes drift {
+  to {
+    transform: translate3d(8vmax, 6vmax, 0) scale(1.15);
+  }
+}
+
+.login-card {
+  display: grid;
+  gap: 1.1rem;
+  width: min(100%, 25rem);
+  padding: 2.25rem 2rem 2rem;
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 1px 0 #ffffff0d,
+    0 5px 0 color-mix(in srgb, var(--bg) 55%, #000),
+    0 24px 60px #0000008c;
+  animation: rise 0.5s var(--ease) both;
+}
+
+.login-card > * {
+  animation: rise 0.5s var(--ease) both;
+  animation-delay: calc(60ms + sibling-index() * 30ms);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+}
+
+.login-header {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+  margin-bottom: 0.2rem;
+}
+
+.login-header h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.login-mark {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: var(--yellow);
+  color: var(--bg);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--yellow) 45%, var(--bg));
+}
+
+.server {
+  --status: var(--gray);
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  gap: 0.45rem;
+  min-height: 2.1rem;
+  padding: 0.25rem 0.3rem 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.server[data-status="ready"] {
+  --status: var(--green);
+}
+
+.server[data-status="unreachable"],
+.server[data-status="unsupported"] {
+  --status: var(--red);
+}
+
+.server-status {
+  display: grid;
+  color: var(--status);
+  transition: color var(--quick) var(--ease);
+}
+
+.server-name {
+  padding-right: 0.4rem;
+  color: var(--text);
+}
+
+.server-input {
+  width: 12rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  outline: none;
+}
+
+.server-change {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.server-change:hover {
+  background: var(--line);
+  color: var(--text);
+}
+
+.server-note {
+  margin: -0.6rem 0 0;
+  color: var(--red);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 0.15rem;
+}
+
+.caps-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--yellow);
+  font-size: 0.78rem;
+  animation: rise 0.2s var(--ease) both;
+}
+
+.input {
+  position: relative;
+}
+
+.input input {
+  width: 100%;
+  height: 2.75rem;
+  padding: 0 0.9rem 0 2.6rem;
+}
+
+.input input:has(+ .input-action) {
+  padding-right: 2.9rem;
+}
+
+.input input::placeholder {
+  color: var(--gray);
+}
+
+.input-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.85rem;
+  color: var(--gray);
+  pointer-events: none;
+  translate: 0 -50%;
+  transition: color var(--quick) var(--ease);
+}
+
+.input:focus-within .input-icon {
+  color: var(--yellow);
+}
+
+.input-action {
+  position: absolute;
+  top: 50%;
+  right: 0.4rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: var(--gray);
+  cursor: pointer;
+  translate: 0 -50%;
+  transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.input-action:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.login-error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--corner);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: color-mix(in srgb, var(--red) 70%, var(--text));
+  font-size: 0.875rem;
+  font-weight: 600;
+  animation: rise 0.3s var(--ease) both;
+}
+
+.login-error svg {
+  flex: none;
+}
+
+.login-submit {
+  height: 2.9rem;
+  margin-top: 0.35rem;
+  font-size: 0.95rem;
+}
+
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-glow span,
+  .login-card,
+  .login-card > *,
+  .caps-hint {
+    animation: none;
+  }
+}
