@@ -3,6 +3,7 @@ import { Check, ChevronLeft, Lock, Settings, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
+import { failed } from "./controls";
 import { joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
 import { goToRoom } from "./nav";
 import { membersPane, PaneHandle } from "./panes";
@@ -102,11 +103,11 @@ function Invite(props: { roomId: string }) {
         <EmojiText text={room().name} />
       </h2>
       <div class="invite-actions">
-        <button class="button" onClick={() => leaveRoom(props.roomId)}>
+        <button class="button" onClick={() => leaveRoom(props.roomId).catch(failed("Couldn't decline the invite"))}>
           <X size={18} />
           Decline
         </button>
-        <button class="button primary" onClick={() => joinRoom(props.roomId)}>
+        <button class="button primary" onClick={() => joinRoom(props.roomId).catch(failed("Couldn't join the room"))}>
           <Check size={18} />
           Join
         </button>

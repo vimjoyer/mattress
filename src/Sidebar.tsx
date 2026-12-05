@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { AtSign, CheckCheck, ChevronDown, Code, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Pin, PinOff, Search, Settings, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { ask } from "./controls";
+import { ask, failed } from "./controls";
 import { openDevtools } from "./Devtools";
 import { EncryptionBanner } from "./EncryptionBanner";
 import { leaveRoom, markRead, markUnread, pinRoom, sortedRooms, state } from "./matrix/client";
@@ -63,7 +63,7 @@ async function leave(room: Room) {
     const answer = await ask({ title: `Leave ${room.name}?`, confirm: "Leave", danger: true });
     if (answer === undefined) return;
   }
-  leaveRoom(room.id);
+  leaveRoom(room.id).catch(failed(room.invite ? "Couldn't decline the invite" : "Couldn't leave the room"));
 }
 
 export function topSpaces() {

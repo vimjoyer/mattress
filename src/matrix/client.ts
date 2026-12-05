@@ -338,9 +338,9 @@ export const fetchAccountData = (roomId?: string) =>
     command({ type: "accountData", roomId });
   });
 
-export const joinRoom = (roomId: string) => command({ type: "join", roomId });
+export const joinRoom = (roomId: string) => call("membership", roomId, "join");
 
-export const leaveRoom = (roomId: string) => command({ type: "leave", roomId });
+export const leaveRoom = (roomId: string) => call("membership", roomId, "leave");
 
 export function pinRoom(roomId: string, order: number | undefined) {
   setState("rooms", roomId, "pinned", order);

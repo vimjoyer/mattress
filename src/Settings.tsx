@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { ask, isAsking, warm } from "./controls";
+import { ask, failed, isAsking, warm } from "./controls";
 import { EmojiSettings, RoomEmojiSettings } from "./EmojiSettings";
 import { ignoredUsers, pushRules, threePids } from "./matrix/actions";
 import { call, leaveRoom, state } from "./matrix/client";
@@ -212,7 +212,7 @@ export function Settings(props: { target: SettingsTarget; onSignOut: () => void 
       danger: true,
     });
     if (confirmed === undefined || !roomId) return;
-    leaveRoom(roomId);
+    leaveRoom(roomId).catch(failed("Couldn't leave the room"));
     closeSettings();
   };
 

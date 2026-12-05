@@ -170,6 +170,7 @@ export type Calls = {
   importKeys: (data: string, passphrase: string) => Promise<number>;
   recover: (secret: string) => Promise<void>;
   setPresence: (presence: Presence["presence"], status?: string) => Promise<void>;
+  membership: (roomId: string, action: "join" | "leave") => Promise<void>;
 };
 
 export type Snapshot = {
@@ -245,8 +246,6 @@ export type WorkerCommand =
   | { type: "preview"; url: string }
   | { type: "read"; roomId: string; eventId: string; private?: boolean }
   | { type: "members"; roomId: string }
-  | { type: "join"; roomId: string }
-  | { type: "leave"; roomId: string }
   | { type: "pin"; roomId: string; order?: number }
   | { type: "accountData"; roomId?: string }
   | { type: "verification"; action: VerificationAction }

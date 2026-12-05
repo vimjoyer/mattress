@@ -1353,7 +1353,10 @@ async function fetchJson(id: number, url: string) {
 
 async function membership(roomId: string, action: "join" | "leave") {
   const state = roomStates.get(roomId);
-  (action === "join" ? joining : leaving).add(roomId);
+  const before = rooms.get(roomId);
+  const invite = state?.invite;
+  const pending = action === "join" ? joining : leaving;
+  pending.add(roomId);
   if (action === "leave" && rooms.delete(roomId)) {
     post({ type: "rooms", rooms: [], removed: [roomId] });
   } else if (state) {
@@ -1362,10 +1365,19 @@ async function membership(roomId: string, action: "join" | "leave") {
     rooms.set(roomId, room);
     post({ type: "rooms", rooms: [room], removed: [] });
   }
-  await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" }).catch(
-    () => {},
-  );
-  controller?.abort();
+  try {
+    await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" });
+  } catch (error) {
+    pending.delete(roomId);
+    if (state && invite !== undefined) state.invite = invite;
+    if (before) {
+      rooms.set(roomId, before);
+      post({ type: "rooms", rooms: [before], removed: [] });
+    }
+    throw error;
+  } finally {
+    controller?.abort();
+  }
 }
 
 async function needOlm() {
@@ -1421,6 +1433,7 @@ function watchPresence(userIds: string[]) {
 }
 
 const calls: Calls = {
+  membership,
   async devices() {
     const [{ devices }, verified] = await Promise.all([
       api<{ devices: { device_id: string; display_name?: string; last_seen_ts?: number; last_seen_ip?: string }[] }>(
@@ -1558,8 +1571,6 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "dm") void openDirect(command.userId);
   if (command.type === "request") void request(command.id, command.method, command.path, command.body);
-  if (command.type === "join") void membership(command.roomId, "join");
-  if (command.type === "leave") void membership(command.roomId, "leave");
   if (command.type === "pin") void pin(command.roomId, command.order);
   if (command.type === "accountData") {
     const data = Object.fromEntries(accountData.get(command.roomId ?? "") ?? []);

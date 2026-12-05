@@ -13,6 +13,7 @@ import {
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { ArrowDown, ArrowRight, History } from "lucide-solid";
 import { editing, editPreview } from "./compose";
+import { failed } from "./controls";
 import { Lightbox } from "./Lightbox";
 import {
   joinRoom,
@@ -105,7 +106,7 @@ function flash(element: Element) {
 const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
 
 function openRoom(roomId: string) {
-  if (!state.rooms[roomId] || state.rooms[roomId].invite) joinRoom(roomId);
+  if (!state.rooms[roomId] || state.rooms[roomId].invite) joinRoom(roomId).catch(failed("Couldn't join the room"));
   goToRoom(roomId);
 }
 

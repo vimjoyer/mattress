@@ -230,6 +230,7 @@ type Ask = {
   placeholder?: string;
   confirm: string;
   danger?: boolean;
+  cancel?: boolean;
   resolve: (value: string | undefined) => void;
 };
 
@@ -242,6 +243,9 @@ export const ask = (options: Omit<Ask, "resolve">) =>
     asking()?.resolve(undefined);
     setAsking({ ...options, resolve });
   });
+
+export const failed = (title: string) => (error: unknown) =>
+  void ask({ title, message: errorText(error), confirm: "OK", cancel: false });
 
 export const askPassword = (title: string, confirm = "Continue", message?: string) =>
   ask({ title, message, confirm, input: "password", placeholder: "Password" });
@@ -290,9 +294,11 @@ function AskDialog(props: Ask) {
           />
         </Show>
         <div class="ask-actions">
-          <button type="button" class="button" onClick={() => finish(undefined)}>
-            Cancel
-          </button>
+          <Show when={props.cancel !== false}>
+            <button type="button" class="button" onClick={() => finish(undefined)}>
+              Cancel
+            </button>
+          </Show>
           <button type="submit" class="button" classList={{ primary: !props.danger, danger: props.danger }}>
             {props.confirm}
           </button>
