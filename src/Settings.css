@@ -320,7 +320,14 @@
   font-size: 0.95rem;
   outline: 2px solid transparent;
   transition: outline-color var(--quick) var(--ease);
-  resize: vertical;
+}
+
+.field textarea {
+  min-height: 5.5rem;
+  max-height: 14rem;
+  font-weight: 400;
+  resize: none;
+  field-sizing: content;
 }
 
 .field textarea:focus,
@@ -381,7 +388,9 @@
 }
 
 .inline-form .button {
+  align-self: stretch;
   min-width: 8rem;
+  margin-bottom: var(--lift);
 }
 
 .inline-form .row-hint,
@@ -501,6 +510,10 @@
   align-items: center;
   gap: 0.25rem;
   min-width: 0;
+}
+
+.row > .copyable {
+  margin-right: -0.5rem;
 }
 
 .copyable .selectable {
