@@ -62,15 +62,20 @@ function MemberList(props: { roomId: string }) {
 
   return (
     <aside class="members" aria-label="Members">
-      <h3>Members · {members().length}</h3>
-      <For each={members()}>
-        {(member) => (
-          <div class="member">
-            <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} />
-            <span>{member.name}</span>
-          </div>
-        )}
-      </For>
+      <header class="panel-header">
+        <h2>Members</h2>
+        <span class="panel-count">{members().length}</span>
+      </header>
+      <div class="members-list">
+        <For each={members()}>
+          {(member) => (
+            <div class="member">
+              <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} />
+              <span>{member.name}</span>
+            </div>
+          )}
+        </For>
+      </div>
     </aside>
   );
 }
@@ -100,49 +105,49 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
 
   return (
     <section class="room">
-      <header class="room-header">
-        <button class="icon-button room-back" onClick={() => goToRoom(undefined)} aria-label="Back">
-          <ChevronLeft size={22} />
-        </button>
-        <Avatar
-          id={room().dmUser ?? room().id}
-          name={room().name}
-          mxc={room().avatar}
-          size={28}
-          square={!room().dm}
-        />
-        <h2>{room().name}</h2>
-        <Show when={room().encrypted}>
-          <Lock size={14} class="room-lock" aria-label="Encrypted" />
-        </Show>
-        <Show when={room().topic}>
-          <span class="room-topic" title={room().topic}>
-            {room().topic}
-          </span>
-        </Show>
-        <div class="room-actions">
-          <button
-            class="icon-button"
-            classList={{ active: props.membersOpen }}
-            onClick={props.onToggleMembers}
-            aria-label="Members"
-            aria-pressed={props.membersOpen}
-            title="Members"
-          >
-            <Users size={20} />
+      <div class="room-column">
+        <header class="room-header">
+          <button class="icon-button room-back" onClick={() => goToRoom(undefined)} aria-label="Back">
+            <ChevronLeft size={22} />
           </button>
-        </div>
-      </header>
-      <Show when={!room().invite} fallback={<Invite roomId={props.roomId} />}>
-        <div class="room-body">
+          <Avatar
+            id={room().dmUser ?? room().id}
+            name={room().name}
+            mxc={room().avatar}
+            size={28}
+            square={!room().dm}
+          />
+          <h2>{room().name}</h2>
+          <Show when={room().encrypted}>
+            <Lock size={14} class="room-lock" aria-label="Encrypted" />
+          </Show>
+          <Show when={room().topic}>
+            <span class="room-topic" title={room().topic}>
+              {room().topic}
+            </span>
+          </Show>
+          <div class="room-actions">
+            <button
+              class="icon-button"
+              classList={{ active: props.membersOpen }}
+              onClick={props.onToggleMembers}
+              aria-label="Members"
+              aria-pressed={props.membersOpen}
+              title="Members"
+            >
+              <Users size={20} />
+            </button>
+          </div>
+        </header>
+        <Show when={!room().invite} fallback={<Invite roomId={props.roomId} />}>
           <div class="room-main">
             <Timeline roomId={props.roomId} name={room().name} />
             <Composer roomId={props.roomId} name={room().name} />
           </div>
-          <Show when={props.membersOpen}>
-            <MemberList roomId={props.roomId} />
-          </Show>
-        </div>
+        </Show>
+      </div>
+      <Show when={props.membersOpen && !room().invite}>
+        <MemberList roomId={props.roomId} />
       </Show>
     </section>
   );

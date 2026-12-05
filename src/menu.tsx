@@ -85,3 +85,18 @@ export function MenuHost() {
     </Show>
   );
 }
+
+export function dismissable(inside: HTMLElement[], close: () => void) {
+  const onPointer = (event: PointerEvent) => {
+    if (!inside.some((element) => element.contains(event.target as Node))) close();
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") close();
+  };
+  addEventListener("pointerdown", onPointer, true);
+  addEventListener("keydown", onKey);
+  onCleanup(() => {
+    removeEventListener("pointerdown", onPointer, true);
+    removeEventListener("keydown", onKey);
+  });
+}

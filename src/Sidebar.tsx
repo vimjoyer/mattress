@@ -1,12 +1,13 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { CheckCheck, ChevronDown, DoorOpen, House, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
+import { CheckCheck, ChevronDown, DoorOpen, House, Palette, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { leaveRoom, markRead, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
-import { openMenu } from "./menu";
+import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { sortable } from "./sortable";
+import { ThemePicker } from "./ThemePicker";
 
 const openOnPress = (id: string) => (event: PointerEvent) => {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -238,6 +239,8 @@ export function Sidebar(props: { onSignOut: () => void }) {
     return all.filter((room) => ids.has(room.id));
   });
 
+  const [themesOpen, setThemesOpen] = createSignal(false);
+  let themeButton!: HTMLButtonElement;
   const pinned = createMemo(() =>
     rooms()
       .filter((room) => room.pinned !== undefined && !room.invite)
@@ -300,10 +303,29 @@ export function Sidebar(props: { onSignOut: () => void }) {
           <span class="me-name">{state.profile.name ?? session()?.userId}</span>
           <span class="me-id">{session()?.userId}</span>
         </div>
+        <button
+          ref={themeButton}
+          class="icon-button"
+          classList={{ active: themesOpen() }}
+          onClick={() => setThemesOpen((open) => !open)}
+          aria-label="Theme"
+          aria-expanded={themesOpen()}
+          title="Theme"
+        >
+          <Palette size={18} />
+        </button>
         <button class="icon-button" onClick={props.onSignOut} aria-label="Sign out" title="Sign out">
           <LogOut size={18} />
         </button>
       </footer>
+      <Show when={themesOpen()}>
+        <div
+          class="popover theme-popover"
+          ref={(element) => dismissable([element, themeButton], () => setThemesOpen(false))}
+        >
+          <ThemePicker />
+        </div>
+      </Show>
     </aside>
   );
 }

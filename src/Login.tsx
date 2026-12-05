@@ -22,7 +22,7 @@ import {
   LogIn,
   Pencil,
 } from "lucide-solid";
-import { colors, createBackdrop } from "./backdrop";
+import { createBackdrop } from "./backdrop";
 import { login, MatrixError, resolveServer } from "./matrix/api";
 import { saveSession } from "./matrix/session";
 import "./Login.css";
@@ -93,7 +93,7 @@ export function Login() {
 
   const fail = (message: string) => {
     setError(message);
-    backdrop?.burst(colors.red, 6);
+    backdrop?.burst("red", 6);
     if (reducedMotion()) return;
     card.animate(
       [

@@ -1,0 +1,141 @@
+.theme-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.75rem;
+}
+
+.theme-option {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.4rem 0.4rem 0.55rem;
+  border: 0;
+  border-radius: var(--corner);
+  background: var(--surface);
+  color: var(--text-soft);
+  text-align: left;
+  cursor: pointer;
+  outline: 2px solid transparent;
+  transition: outline-color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.theme-option:hover {
+  background: var(--surface-raised);
+}
+
+.theme-option.active {
+  outline-color: var(--accent);
+}
+
+.theme-preview {
+  display: grid;
+  grid-template-columns: 0.9rem 2.6rem 1fr;
+  height: 4.5rem;
+  overflow: hidden;
+  border-radius: var(--corner-small);
+}
+
+.theme-preview i,
+.theme-preview b {
+  display: block;
+  border-radius: 999px;
+}
+
+.theme-rail {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 0.25rem;
+  padding-top: 0.3rem;
+  background: var(--p-rail);
+}
+
+.theme-rail i {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--p-accent);
+}
+
+.theme-rail i + i {
+  background: var(--p-b);
+}
+
+.theme-panel {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  padding: 0.4rem 0.3rem;
+  background: var(--p-panel);
+}
+
+.theme-panel i {
+  height: 0.3rem;
+  background: var(--p-text);
+  opacity: 0.45;
+}
+
+.theme-panel i:first-child {
+  background: var(--p-surface);
+  opacity: 1;
+  height: 0.55rem;
+}
+
+.theme-chat {
+  display: grid;
+  align-content: end;
+  gap: 0.35rem;
+  padding: 0.35rem;
+  background: var(--p-bg);
+}
+
+.theme-chat > span:not(.theme-input) {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.theme-chat i {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: none;
+  background: var(--p-a);
+}
+
+.theme-chat span + span i {
+  background: var(--p-c);
+}
+
+.theme-chat b {
+  height: 0.3rem;
+  width: 70%;
+  background: var(--p-text);
+  opacity: 0.6;
+}
+
+.theme-input {
+  height: 0.6rem;
+  border-radius: 0.2rem;
+  background: var(--p-surface);
+}
+
+.theme-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.2rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.theme-check {
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease);
+}
+
+.theme-option.active .theme-check {
+  opacity: 1;
+}
+
+.theme-option.active .theme-name {
+  color: var(--text);
+}

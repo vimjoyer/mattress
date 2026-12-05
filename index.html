@@ -13,6 +13,9 @@
         color-scheme: dark;
       }
     </style>
+    <script>
+      document.documentElement.style.background = localStorage.getItem("mattress.background") || "#181818";
+    </script>
   </head>
   <body>
     <div id="root"></div>

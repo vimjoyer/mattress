@@ -20,17 +20,18 @@ type Pulse = {
   hops: number;
 };
 
-export const colors = {
-  yellow: "#fabd2f",
-  orange: "#fe8019",
-  aqua: "#8ec07c",
-  green: "#b8bb26",
-  purple: "#d3869b",
-  blue: "#83a598",
-  red: "#fb4934",
-};
+const names = ["yellow", "orange", "aqua", "green", "purple", "blue", "red"] as const;
 
-const ambient = [colors.yellow, colors.orange, colors.aqua, colors.purple, colors.blue];
+export type ColorName = (typeof names)[number];
+
+const ambient: ColorName[] = ["yellow", "orange", "aqua", "purple", "blue"];
+
+const readPalette = () => {
+  const style = getComputedStyle(document.documentElement);
+  return Object.fromEntries(
+    names.map((name) => [name, style.getPropertyValue(`--${name}`).trim()]),
+  ) as Record<ColorName, string>;
+};
 const linkDistance = 165;
 const cell = 105;
 const pullRadius = 220;
@@ -58,7 +59,9 @@ const glow = (color: string) => {
 
 export function createBackdrop(canvas: HTMLCanvasElement) {
   const context = canvas.getContext("2d")!;
+  const colors = readPalette();
   const glows = new Map(Object.values(colors).map((color) => [color, glow(color)]));
+  const ambientColors = ambient.map((name) => colors[name]);
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pointer = { x: -1e4, y: -1e4 };
   let width = 0;
@@ -142,7 +145,7 @@ export function createBackdrop(canvas: HTMLCanvasElement) {
 
     spawnIn -= dt;
     if (spawnIn <= 0) {
-      send(origin(), pick(ambient), 2 + Math.floor(Math.random() * 4));
+      send(origin(), pick(ambientColors), 2 + Math.floor(Math.random() * 4));
       spawnIn = 180 + Math.random() * 360;
     }
 
@@ -259,12 +262,12 @@ export function createBackdrop(canvas: HTMLCanvasElement) {
   }
 
   return {
-    ping: (color = pick(ambient)) => {
-      if (!still && nodes.length) send(origin(), color, 3);
+    ping: () => {
+      if (!still && nodes.length) send(origin(), pick(ambientColors), 3);
     },
-    burst: (color: string, count: number) => {
+    burst: (name: ColorName, count: number) => {
       if (still) return;
-      for (let i = 0; i < count; i++) send(origin(), color, 4);
+      for (let i = 0; i < count; i++) send(origin(), colors[name], 4);
     },
     dispose: () => {
       cancelAnimationFrame(frame);

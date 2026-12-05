@@ -1,4 +1,4 @@
-const accents = ["#fabd2f", "#fe8019", "#8ec07c", "#b8bb26", "#d3869b", "#83a598", "#fb4934"];
+const accents = ["yellow", "orange", "aqua", "green", "purple", "blue", "red"].map((name) => `var(--${name})`);
 
 export function colorFor(id: string) {
   let hash = 0;

@@ -19,6 +19,14 @@
   --purple: #d3869b;
   --yellow: #fabd2f;
   --red: #fb4934;
+  --accent: var(--yellow);
+  --accent-ink: var(--bg);
+  --primary: var(--green);
+  --primary-ink: var(--bg);
+  --panel: #1c1c1c;
+  --footer: #161616;
+  --floating: #111111;
+  --hover: rgb(255 255 255 / 0.04);
   --corner: 12px;
   --corner-small: 8px;
   --lift: 3px;
@@ -78,8 +86,8 @@ textarea {
 }
 
 .button.primary {
-  --button-face: var(--green);
-  --button-ink: var(--bg);
+  --button-face: var(--primary);
+  --button-ink: var(--primary-ink);
 }
 
 .button:active:not(:disabled) {
@@ -112,12 +120,12 @@ textarea {
 }
 
 .field input:focus {
-  outline-color: color-mix(in srgb, var(--yellow) 55%, transparent);
+  outline-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 
 :focus-visible {
-  outline: 2px solid var(--yellow);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

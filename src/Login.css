@@ -121,9 +121,9 @@
   width: 3rem;
   height: 3rem;
   border-radius: 50%;
-  background: var(--yellow);
-  color: var(--bg);
-  box-shadow: 0 3px 0 color-mix(in srgb, var(--yellow) 45%, var(--bg));
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 45%, var(--bg));
 }
 
 .server {
@@ -241,7 +241,7 @@
 }
 
 .input:focus-within .input-icon {
-  color: var(--yellow);
+  color: var(--accent);
 }
 
 .input-action {
