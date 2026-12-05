@@ -140,13 +140,11 @@ function handle(event: WorkerEvent) {
     case "decrypted": {
       const fixed = new Map(event.events.map((item) => [item.id, item]));
       const swap = (item: TimelineEvent) => fixed.get(item.id) ?? item;
-      batch(() => {
-        if (state.history[event.roomId]?.events.some((item) => fixed.has(item.id)))
-          setState("history", event.roomId, "events", (events) => events.map(swap));
-        for (const [rootId, events] of Object.entries(state.threads))
-          if (events.some((item) => fixed.has(item.id))) setState("threads", rootId, events.map(swap));
-        for (const item of event.events) if (state.events[item.id]) setState("events", item.id, item);
-      });
+      if (state.history[event.roomId]?.events.some((item) => fixed.has(item.id)))
+        setState("history", event.roomId, "events", (events) => events.map(swap));
+      for (const [rootId, events] of Object.entries(state.threads))
+        if (events.some((item) => fixed.has(item.id))) setState("threads", rootId, events.map(swap));
+      for (const item of event.events) if (state.events[item.id]) setState("events", item.id, item);
       break;
     }
     case "preview":
@@ -232,7 +230,7 @@ function handle(event: WorkerEvent) {
 
 export function startClient(session: Session) {
   worker = new Worker(new URL("./sync.worker.ts", import.meta.url), { type: "module" });
-  worker.onmessage = (event: MessageEvent<WorkerEvent>) => handle(event.data);
+  worker.onmessage = (event: MessageEvent<WorkerEvent>) => batch(() => handle(event.data));
   command({ type: "start", session });
 }
 
