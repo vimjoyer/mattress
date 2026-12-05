@@ -32,7 +32,7 @@ import {
   isVisible,
   listFormat,
   nameOf,
-  Row,
+  Rows,
   sameDay,
   SeenByPopover,
   ViewContext,
@@ -405,9 +405,7 @@ export function Timeline(props: { roomId: string; name: string }) {
                 </Show>
               </div>
             </Show>
-            <For each={events()}>
-              {(event, index) => <Row event={event} previous={events()[index() - 1]} />}
-            </For>
+            <Rows events={events()} />
           </div>
         </div>
         <Show when={away() && !history()}>

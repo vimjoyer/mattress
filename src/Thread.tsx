@@ -4,7 +4,6 @@ import {
   createMemo,
   createSelector,
   createSignal,
-  For,
   onMount,
   Show,
 } from "solid-js";
@@ -14,7 +13,7 @@ import { replyTo, setReplyTo, setThreadRoot } from "./compose";
 import { fetchEvent, loadThread, markUnread, sendMessage, state } from "./matrix/client";
 import { relations, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
-import { eventPreview, isMessage, nameOf, Row, threadOf, ViewContext, type View } from "./Message";
+import { eventPreview, isMessage, nameOf, Rows, threadOf, ViewContext, type View } from "./Message";
 import { jumpToEvent } from "./Timeline";
 import "./Thread.css";
 
@@ -186,18 +185,15 @@ export function ThreadPanel(props: { roomId: string; rootId: string }) {
                 </div>
               }
             >
-              <For each={events()}>
-                {(event, index) => (
-                  <>
-                    <Row event={event} previous={events()[index() - 1]} />
-                    <Show when={index() === 0}>
-                      <div class="thread-count">
-                        {replies().length === 1 ? "1 reply" : `${replies().length} replies`}
-                      </div>
-                    </Show>
-                  </>
+              <Rows events={events()}>
+                {(index) => (
+                  <Show when={index() === 0}>
+                    <div class="thread-count">
+                      {replies().length === 1 ? "1 reply" : `${replies().length} replies`}
+                    </div>
+                  </Show>
                 )}
-              </For>
+              </Rows>
             </Show>
           </div>
         </div>

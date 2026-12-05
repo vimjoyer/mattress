@@ -9,6 +9,7 @@ import {
   For,
   Match,
   onCleanup,
+  onMount,
   Show,
   Switch,
   useContext,
@@ -40,13 +41,14 @@ import { colorFor } from "./colors";
 import { InlineEditor, insertMention } from "./Composer";
 import { openSource } from "./Devtools";
 import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./compose";
+import { findUnicode } from "./emoji";
 import { openEmojiPicker } from "./EmojiPicker";
 import { linkify, plainText, sanitize } from "./html";
 import { fetchEvent, memberOf, react, redact, setPinned, state } from "./matrix/client";
 import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
 import { emojiUrl, sourceOf } from "./matrix/media";
-import { latestContent, type Relations } from "./matrix/relations";
+import { latestContent, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { FileCard, Image, Video } from "./Media";
@@ -457,27 +459,104 @@ function pickReaction(anchor: HTMLElement, roomId: string, related: Relations, e
   });
 }
 
+function ReactionTooltip(props: { anchor: HTMLElement; reaction: Reaction; roomId: string }) {
+  let panel!: HTMLDivElement;
+  const [position, setPosition] = createSignal<{ left: number; top: number }>();
+  const names = () => props.reaction.senders.map((id) => nameOf(props.roomId, id));
+  const shown = () => names().slice(0, 3);
+  const others = () => names().length - shown().length;
+  const label = () =>
+    props.reaction.key.startsWith("mxc://")
+      ? undefined
+      : findUnicode(props.reaction.key)?.shortcodes[0];
+  onMount(() => {
+    const anchor = props.anchor.getBoundingClientRect();
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    const below = anchor.top - height - 8 < 8;
+    setPosition({
+      left: Math.max(8, Math.min(anchor.left + anchor.width / 2 - width / 2, innerWidth - width - 8)),
+      top: below ? anchor.bottom + 8 : anchor.top - height - 8,
+    });
+  });
+  return (
+    <Portal>
+      <div
+        ref={panel}
+        class="reaction-tooltip"
+        role="tooltip"
+        style={{
+          left: `${position()?.left ?? 0}px`,
+          top: `${position()?.top ?? 0}px`,
+          visibility: position() ? "visible" : "hidden",
+        }}
+      >
+        <span class="reaction-tooltip-emoji">
+          <ReactionKey value={props.reaction.key} />
+        </span>
+        <span class="reaction-tooltip-text">
+          <For each={shown()}>
+            {(name, index) => (
+              <>
+                <strong>{name}</strong>
+                {index() < shown().length - 2 || (index() === shown().length - 2 && others() > 0)
+                  ? ", "
+                  : index() === shown().length - 2
+                    ? " and "
+                    : ""}
+              </>
+            )}
+          </For>
+          {others() > 0 ? ` and ${others()} ${others() === 1 ? "other" : "others"}` : ""}
+          {label() ? ` reacted with :${label()}:` : " reacted"}
+        </span>
+      </div>
+    </Portal>
+  );
+}
+
+function ReactionPill(props: { event: TimelineEvent; reaction: Reaction }) {
+  const view = useView();
+  const [hinted, setHinted] = createSignal<HTMLElement>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const show = (anchor: HTMLElement) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => setHinted(anchor), 250);
+  };
+  const hide = () => {
+    clearTimeout(timer);
+    setHinted(undefined);
+  };
+  onCleanup(hide);
+  return (
+    <button
+      class="reaction"
+      classList={{ mine: props.reaction.mine !== undefined }}
+      type="button"
+      aria-pressed={props.reaction.mine !== undefined}
+      aria-label={`${listFormat.format(props.reaction.senders.map((id) => nameOf(view.roomId, id)))} reacted with ${props.reaction.key}`}
+      onPointerEnter={(event) => show(event.currentTarget)}
+      onPointerLeave={hide}
+      onFocus={(event) => show(event.currentTarget)}
+      onBlur={hide}
+      onClick={() => toggleReaction(view.roomId, view.related, props.event.id, props.reaction.key)}
+    >
+      <ReactionKey value={props.reaction.key} />
+      <span class="reaction-count">{props.reaction.senders.length}</span>
+      <Show when={hinted()}>
+        {(anchor) => <ReactionTooltip anchor={anchor()} reaction={props.reaction} roomId={view.roomId} />}
+      </Show>
+    </button>
+  );
+}
+
 function Reactions(props: { event: TimelineEvent }) {
   const view = useView();
   const reactions = () => view.related.reactions[props.event.id] ?? [];
   return (
     <Show when={reactions().length}>
       <div class="reactions">
-        <For each={reactions()}>
-          {(reaction) => (
-            <button
-              class="reaction"
-              classList={{ mine: reaction.mine !== undefined }}
-              type="button"
-              aria-pressed={reaction.mine !== undefined}
-              title={`${listFormat.format(reaction.senders.map((id) => nameOf(view.roomId, id)))} reacted with ${reaction.key}`}
-              onClick={() => toggleReaction(view.roomId, view.related, props.event.id, reaction.key)}
-            >
-              <ReactionKey value={reaction.key} />
-              <span class="reaction-count">{reaction.senders.length}</span>
-            </button>
-          )}
-        </For>
+        <For each={reactions()}>{(reaction) => <ReactionPill event={props.event} reaction={reaction} />}</For>
         <button
           class="reaction add"
           type="button"
@@ -512,7 +591,7 @@ const quickReactions = () =>
         : []),
       ...pinnedReactions(),
     ]),
-  ].slice(0, 3);
+  ].slice(0, Math.max(1, pinnedReactions().length));
 
 function countReaction(key: string) {
   const next = { ...usage(), [key]: (usage()[key] ?? 0) + 1 };
@@ -1020,5 +1099,29 @@ export function SeenByPopover() {
         );
       }}
     </Show>
+  );
+}
+
+const rowKey = (event: TimelineEvent) => event.txnId ?? event.id;
+
+export function Rows(props: { events: TimelineEvent[]; children?: (index: Accessor<number>) => JSX.Element }) {
+  const keys = createMemo(() => props.events.map(rowKey));
+  const positions = createMemo(() => new Map(keys().map((key, index) => [key, index])));
+  return (
+    <For each={keys()}>
+      {(key) => {
+        const index = createMemo((last: number) => positions().get(key) ?? last, positions().get(key) ?? 0);
+        const event = createMemo(
+          (last: TimelineEvent) => (positions().has(key) ? (props.events[index()] ?? last) : last),
+          props.events[index()]!,
+        );
+        return (
+          <>
+            <Row event={event()} previous={props.events[index() - 1]} />
+            {props.children?.(index)}
+          </>
+        );
+      }}
+    </For>
   );
 }
