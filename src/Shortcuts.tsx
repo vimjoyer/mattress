@@ -1,193 +1,30 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { AtSign, CornerDownLeft, Search, SquarePen, TextSearch, type LucideProps } from "lucide-solid";
-import { Avatar } from "./Avatar";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { AtSign, CheckCheck, Keyboard, Pin, Settings, SquarePen, TextSearch, Upload, Users } from "lucide-solid";
 import { openComposerPicker } from "./Composer";
 import { isAsking } from "./controls";
-import { fuzzy, splitMarks, type FuzzyMatch } from "./fuzzy";
 import { actionFor, bindingOf, comboOf, fixedKeys, hasModifier, keyActions, keyGroups, keyParts, type ActionId } from "./keymap";
-import { markRead, sortedRooms, state } from "./matrix/client";
+import { markRead, state } from "./matrix/client";
 import { session } from "./matrix/session";
-import type { Room } from "./matrix/types";
 import { goToRoom, openSearch, page, roomId, setSpaceId, spaceId } from "./nav";
 import { membersByDefault, setSetting } from "./settings";
 import { closeSettings, openSettings, settingsTarget } from "./SettingsHost";
 import { roomsInSpace, topSpaces } from "./Sidebar";
+import { recent, rememberRoom, Switcher, type SwitcherAction } from "./Switcher";
 import { jumpToEvent } from "./Timeline";
 import "./Dialog.css";
 import "./Shortcuts.css";
 
-const recentKey = "mattress.recent";
-const recentLimit = 40;
-
-type Action = { id: string; label: string; icon: (props: LucideProps) => JSX.Element; shortcut?: ActionId; run: () => void };
-type Match = FuzzyMatch & { key: string; room?: Room; action?: Action };
-
 const [switcherOpen, setSwitcherOpen] = createSignal(false);
 const [sheetOpen, setSheetOpen] = createSignal(false);
-const [recent, setRecent] = createSignal<string[]>(JSON.parse(localStorage.getItem(recentKey) ?? "[]"));
 
 export const openSwitcher = () => setSwitcherOpen(true);
 export const openShortcuts = () => setSheetOpen(true);
-
-const actions: Action[] = [
-  { id: "search", label: "Search", icon: TextSearch, shortcut: "searchAll", run: () => openSearch() },
-  { id: "mentions", label: "Mentions", icon: AtSign, shortcut: "mentions", run: () => goToRoom("mentions") },
-];
-
-const pinned = (room: Room) => ("pinned" in room && room.pinned !== undefined ? 1 : 0);
 
 export function Keys(props: { combo: string }) {
   return (
     <span class="key-combo">
       <For each={keyParts(props.combo)}>{(part) => <kbd>{part}</kbd>}</For>
     </span>
-  );
-}
-
-export function Highlighted(props: { text: string; marks: number[] }) {
-  return <For each={splitMarks(props.text, props.marks)}>{(part) => (part.mark ? <mark>{part.text}</mark> : part.text)}</For>;
-}
-
-function Switcher() {
-  let input!: HTMLInputElement;
-  let list!: HTMLDivElement;
-  const [query, setQuery] = createSignal("");
-  const [active, setActive] = createSignal(0);
-  const restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-
-  const results = createMemo<Match[]>(() => {
-    const order = new Map(recent().map((id, index) => [id, index]));
-    const rooms = sortedRooms().filter((room) => !room.space && room.id !== roomId());
-    const recency = (room: Room) => {
-      const index = order.get(room.id);
-      return index === undefined ? 0 : (recentLimit - index) / recentLimit;
-    };
-    if (!query().trim()) {
-      const recentRooms = rooms
-        .map((room) => ({ key: room.id, room, score: recency(room) * 10 + pinned(room) * 2 + (room.unread ? 1 : 0), marks: [] }))
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 48);
-      return [...recentRooms, ...actions.map((action) => ({ key: action.id, action, score: 0, marks: [] }))];
-    }
-    const roomMatches = rooms.flatMap((room) => {
-      const match = fuzzy(room.name, query()) ?? (room.alias ? fuzzy(room.alias, query()) : undefined);
-      if (!match) return [];
-      const marks = fuzzy(room.name, query())?.marks ?? [];
-      return [{ key: room.id, room, marks, score: match.score + recency(room) * 3 + pinned(room) * 2 }];
-    });
-    const actionMatches = actions.flatMap((action) => {
-      const match = fuzzy(action.label, query());
-      return match ? [{ key: action.id, action, ...match, score: match.score + 1 }] : [];
-    });
-    return [...roomMatches, ...actionMatches].sort((a, b) => b.score - a.score).slice(0, 50);
-  });
-
-  createEffect(() => {
-    results();
-    setActive(0);
-  });
-
-  const close = (focus = true) => {
-    setSwitcherOpen(false);
-    if (focus) restoreFocus?.focus();
-  };
-
-  const open = (match: Match | undefined) => {
-    if (!match) return;
-    close(false);
-    if (match.action) match.action.run();
-    else goToRoom(match.room!.id);
-  };
-
-  const move = (step: number) => {
-    const count = results().length;
-    if (!count) return;
-    setActive((index) => (index + step + count) % count);
-    list.querySelector(`[data-index="${active()}"]`)?.scrollIntoView({ block: "nearest" });
-  };
-
-  onMount(() => input.focus());
-
-  return (
-    <div class="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
-      <div class="switcher" role="dialog" aria-label="Quick switcher">
-        <div class="switcher-search">
-          <Search size={20} />
-          <input
-            ref={input}
-            value={query()}
-            placeholder="Jump to a room, person or action"
-            aria-label="Jump to a room, person or action"
-            aria-activedescendant={`switcher-${active()}`}
-            onInput={(event) => setQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || (event.key === "Tab" && !event.shiftKey)) {
-                event.preventDefault();
-                move(1);
-              } else if (event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey)) {
-                event.preventDefault();
-                move(-1);
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                open(results()[active()]);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                close();
-              }
-            }}
-          />
-        </div>
-        <div class="switcher-list" ref={list} role="listbox">
-          <For each={results()} fallback={<p class="switcher-empty">No rooms match "{query()}"</p>}>
-            {(match, index) => (
-              <button
-                type="button"
-                id={`switcher-${index()}`}
-                data-index={index()}
-                class="switcher-item"
-                classList={{ active: active() === index(), unread: (match.room?.unread ?? 0) > 0, action: !!match.action }}
-                role="option"
-                aria-selected={active() === index()}
-                tabIndex={-1}
-                onPointerMove={() => active() !== index() && setActive(index())}
-                onClick={() => open(match)}
-              >
-                <Show
-                  when={match.room}
-                  fallback={
-                    <span class="switcher-icon">{match.action!.icon({ size: 17 })}</span>
-                  }
-                >
-                  {(room) => <Avatar id={room().id} name={room().name} mxc={room().avatar} size={28} square={!room().dm} />}
-                </Show>
-                <span class="switcher-name">
-                  <Highlighted text={match.room?.name ?? match.action!.label} marks={match.marks} />
-                </span>
-                <Show when={match.room?.alias}>
-                  <span class="switcher-detail">{match.room!.alias}</span>
-                </Show>
-                <Show when={match.action?.shortcut}>
-                  {(shortcut) => (
-                    <span class="switcher-keys">
-                      <Keys combo={bindingOf(shortcut())} />
-                    </span>
-                  )}
-                </Show>
-                <Show when={(match.room?.unread ?? 0) > 0}>
-                  <span class="badge" classList={{ mention: match.room!.highlights > 0 }}>
-                    {match.room!.unread > 99 ? "99+" : match.room!.unread}
-                  </span>
-                </Show>
-                <Show when={active() === index()}>
-                  <CornerDownLeft size={16} class="switcher-enter" />
-                </Show>
-              </button>
-            )}
-          </For>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -349,6 +186,17 @@ const handlers: Record<ActionId, () => void> = {
   stickers: () => openComposerPicker("stickers"),
 };
 
+const switcherActions: SwitcherAction[] = [
+  { id: "searchAll", icon: TextSearch, run: handlers.searchAll },
+  { id: "mentions", icon: AtSign, run: handlers.mentions },
+  { id: "markAllRead", icon: CheckCheck, run: handlers.markAllRead },
+  { id: "members", icon: Users, room: true, run: handlers.members },
+  { id: "pins", icon: Pin, room: true, run: handlers.pins },
+  { id: "upload", icon: Upload, room: true, run: handlers.upload },
+  { id: "settings", icon: Settings, run: handlers.settings },
+  { id: "shortcuts", icon: Keyboard, run: handlers.shortcuts },
+];
+
 const typingTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
@@ -380,12 +228,7 @@ export function Shortcuts() {
   };
 
   createEffect(
-    on(roomId, (id) => {
-      if (!id) return;
-      const next = [id, ...recent().filter((entry) => entry !== id)].slice(0, recentLimit);
-      setRecent(next);
-      localStorage.setItem(recentKey, JSON.stringify(next));
-    }),
+    on(roomId, (id) => id && rememberRoom(id)),
   );
 
   addEventListener("keydown", onKey);
@@ -394,7 +237,7 @@ export function Shortcuts() {
   return (
     <>
       <Show when={switcherOpen()}>
-        <Switcher />
+        <Switcher actions={switcherActions} onClose={() => setSwitcherOpen(false)} />
       </Show>
       <Show when={sheetOpen()}>
         <Sheet />
