@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 import { render } from "solid-js/web";
 import { AtSign, Check, Copy, EyeOff, LoaderCircle, MessageCircle, Shield, ShieldCheck } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { openImage } from "./Lightbox";
 import { colorFor } from "./colors";
 import { insertMention } from "./Composer";
 import { setIgnored } from "./commands";
@@ -122,9 +123,29 @@ function ProfileCard() {
           tabIndex={-1}
         >
           <div class="profile-banner" />
-          <div class="profile-avatar">
-            <Avatar id={current.userId} name={name()} mxc={member().avatar} size={84} />
-          </div>
+          <Show
+            when={member().avatar}
+            fallback={
+              <div class="profile-avatar">
+                <Avatar id={current.userId} name={name()} mxc={member().avatar} size={84} />
+              </div>
+            }
+          >
+            {(mxc) => (
+              <button
+                class="profile-avatar zoomable"
+                type="button"
+                aria-label="View avatar"
+                title="View avatar"
+                onClick={() => {
+                  closeProfile();
+                  openImage(mxc(), name(), current.userId);
+                }}
+              >
+                <Avatar id={current.userId} name={name()} mxc={mxc()} size={84} />
+              </button>
+            )}
+          </Show>
           <div class="profile-body">
             <div class="profile-names">
               <h3>{name()}</h3>

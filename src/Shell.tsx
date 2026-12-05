@@ -3,6 +3,7 @@ import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
 import { AskHost } from "./controls";
 import { DevtoolsHost } from "./Devtools";
+import { Lightbox } from "./Lightbox";
 import { trackNotifications } from "./notify";
 import { trackPresence } from "./Presence";
 import { logout, type Session } from "./matrix/api";
@@ -97,6 +98,7 @@ export function Shell(props: { session: Session }) {
       </main>
       <MenuHost />
       <DevtoolsHost />
+      <Lightbox roomId="" />
       <AskHost />
       <SettingsHost onSignOut={signOut} />
       <Shortcuts />

@@ -24,6 +24,13 @@ const [viewing, setViewing] = createSignal<{ roomId: string; eventId: string; ev
 export const openLightbox = (roomId: string, eventId: string, events: TimelineEvent[]) =>
   setViewing({ roomId, eventId, events });
 
+export const openImage = (mxc: string, name: string, sender: string) =>
+  setViewing({
+    roomId: "",
+    eventId: mxc,
+    events: [{ id: mxc, type: "m.room.message", sender, ts: Date.now(), content: { msgtype: "m.image", url: mxc, body: name } }],
+  });
+
 export const isImage = (event: TimelineEvent) =>
   !event.redacted &&
   sourceOf(event.content) !== undefined &&
@@ -268,7 +275,9 @@ function Viewer(props: { roomId: string; eventId: string; events: TimelineEvent[
   });
 
   const sender = () => event()?.sender ?? "";
-  const name = () => memberOf(props.roomId, sender()).name || localpart(sender());
+  const member = () =>
+    props.roomId ? memberOf(props.roomId, sender()) : { name: String(content().body ?? ""), avatar: content().url };
+  const name = () => member().name || localpart(sender());
   const fade = () => Math.max(0, 1 - Math.abs(swipe()) / 400);
 
   return (
@@ -283,10 +292,12 @@ function Viewer(props: { roomId: string; eventId: string; events: TimelineEvent[
         <Show when={event()}>
           {(current) => (
             <div class="lightbox-meta">
-              <Avatar id={sender()} name={name()} mxc={memberOf(props.roomId, sender()).avatar} size={32} />
+              <Avatar id={sender()} name={name()} mxc={member().avatar} size={32} />
               <span>
                 <strong>{name()}</strong>
-                <time>{dateFormat.format(current().ts)}</time>
+                <Show when={props.roomId}>
+                  <time>{dateFormat.format(current().ts)}</time>
+                </Show>
               </span>
             </div>
           )}

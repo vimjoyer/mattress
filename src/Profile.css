@@ -29,6 +29,20 @@
   background: var(--bg-mid);
 }
 
+.profile-avatar.zoomable {
+  display: block;
+  border: 0;
+  cursor: zoom-in;
+}
+
+.profile-avatar.zoomable .avatar {
+  transition: filter var(--quick) var(--ease);
+}
+
+.profile-avatar.zoomable:hover .avatar {
+  filter: brightness(0.85);
+}
+
 .profile-body {
   display: grid;
   gap: 0.75rem;
