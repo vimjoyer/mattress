@@ -205,7 +205,7 @@ export type WorkerEvent =
   | { type: "event"; roomId: string; eventId: string; event: TimelineEvent | null }
   | { type: "receipts"; roomId: string; receipts: Record<string, Receipt> }
   | { type: "typing"; roomId: string; userIds: string[] }
-  | { type: "history"; roomId: string; op: HistoryOp }
+  | { type: "history"; roomId: string; generation: number; op: HistoryOp }
   | { type: "thread"; roomId: string; rootId: string; events: TimelineEvent[] }
   | { type: "decrypted"; roomId: string; events: TimelineEvent[] }
   | { type: "preview"; url: string; preview: LinkPreview | null }
@@ -242,8 +242,8 @@ export type WorkerCommand =
   | { type: "redact"; roomId: string; txnId: string; eventId: string }
   | { type: "fetch"; roomId: string; eventId: string }
   | { type: "markUnread"; roomId: string }
-  | { type: "context"; roomId: string; eventId: string }
-  | { type: "page"; roomId: string; from: string; dir: "b" | "f" }
+  | { type: "context"; roomId: string; eventId: string; generation: number }
+  | { type: "page"; roomId: string; from: string; dir: "b" | "f"; generation: number }
   | { type: "pinEvents"; roomId: string; pinned: string[] }
   | { type: "thread"; roomId: string; rootId: string }
   | { type: "preview"; url: string }

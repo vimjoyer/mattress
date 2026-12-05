@@ -829,7 +829,7 @@ async function loadOlder(roomId: string) {
 
 const paging = new Set<string>();
 
-async function loadContext(roomId: string, eventId: string) {
+async function loadContext(roomId: string, eventId: string, generation: number) {
   const query = new URLSearchParams({ limit: "40", filter: JSON.stringify({ lazy_load_members: true }) });
   const response = await api<{
     event: RawEvent;
@@ -845,6 +845,7 @@ async function loadContext(roomId: string, eventId: string) {
   post({
     type: "history",
     roomId,
+    generation,
     op: {
       mode: "reset",
       events: events.map(normalize),
@@ -854,8 +855,8 @@ async function loadContext(roomId: string, eventId: string) {
   });
 }
 
-async function page(roomId: string, from: string, dir: "b" | "f") {
-  const key = `${roomId}${dir}${from}`;
+async function page(roomId: string, from: string, dir: "b" | "f", generation: number) {
+  const key = `${roomId} ${dir} ${from} ${generation}`;
   if (paging.has(key)) return;
   paging.add(key);
   try {
@@ -865,6 +866,7 @@ async function page(roomId: string, from: string, dir: "b" | "f") {
     post({
       type: "history",
       roomId,
+      generation,
       op:
         dir === "b"
           ? { mode: "prepend", events: events.reverse(), before: done ? null : response.end }
@@ -1638,8 +1640,8 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   }
   if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId);
   if (command.type === "markUnread") void markUnread(command.roomId);
-  if (command.type === "context") void loadContext(command.roomId, command.eventId).catch(() => {});
-  if (command.type === "page") void page(command.roomId, command.from, command.dir).catch(() => {});
+  if (command.type === "context") void loadContext(command.roomId, command.eventId, command.generation).catch(() => {});
+  if (command.type === "page") void page(command.roomId, command.from, command.dir, command.generation).catch(() => {});
   if (command.type === "pinEvents") void pinEvents(command.roomId, command.pinned);
   if (command.type === "thread") void loadThread(command.roomId, command.rootId).catch(() => {});
   if (command.type === "preview") loadPreview(command.url);

@@ -132,7 +132,8 @@ function handle(event: WorkerEvent) {
       setState("receipts", event.roomId, (receipts) => ({ ...receipts, ...event.receipts }));
       break;
     case "history":
-      setState("history", event.roomId, (history) => applyHistory(history, event.op));
+      if (event.generation === (historyGenerations.get(event.roomId) ?? 0))
+        setState("history", event.roomId, (history) => applyHistory(history, event.op));
       break;
     case "thread":
       setState("threads", event.rootId, event.events);
@@ -270,11 +271,24 @@ export function markUnread(roomId: string) {
   command({ type: "markUnread", roomId });
 }
 
-export const loadContext = (roomId: string, eventId: string) => command({ type: "context", roomId, eventId });
+const historyGenerations = new Map<string, number>();
 
-export const loadPage = (roomId: string, from: string, dir: "b" | "f") => command({ type: "page", roomId, from, dir });
+const nextHistory = (roomId: string) => {
+  const generation = (historyGenerations.get(roomId) ?? 0) + 1;
+  historyGenerations.set(roomId, generation);
+  return generation;
+};
 
-export const leaveHistory = (roomId: string) => setState("history", roomId, undefined);
+export const loadContext = (roomId: string, eventId: string) =>
+  command({ type: "context", roomId, eventId, generation: nextHistory(roomId) });
+
+export const loadPage = (roomId: string, from: string, dir: "b" | "f") =>
+  command({ type: "page", roomId, from, dir, generation: historyGenerations.get(roomId) ?? 0 });
+
+export function leaveHistory(roomId: string) {
+  nextHistory(roomId);
+  setState("history", roomId, undefined);
+}
 
 export const setPinned = (roomId: string, pinned: string[]) => command({ type: "pinEvents", roomId, pinned });
 
