@@ -1,0 +1,18 @@
+.tab-lock {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+  min-height: 100%;
+  padding: 1.5rem;
+  background: var(--bg);
+  color: var(--gray);
+  text-align: center;
+}
+
+.tab-lock h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 600;
+}

@@ -2,6 +2,7 @@ import { createMemo, Show } from "solid-js";
 import { session } from "./matrix/session";
 import { Login } from "./Login";
 import { Shell } from "./Shell";
+import { TabLock } from "./TabLock";
 
 export function App() {
   const account = createMemo(() => {
@@ -10,7 +11,11 @@ export function App() {
   });
   return (
     <Show when={account()} keyed fallback={<Login />}>
-      {(_account) => <Shell session={session()!} />}
+      {(account) => (
+        <TabLock name={account}>
+          <Shell session={session()!} />
+        </TabLock>
+      )}
     </Show>
   );
 }
