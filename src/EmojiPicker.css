@@ -338,13 +338,13 @@
 }
 
 .picker-section {
-  --cell: 2.75rem;
+  --cell: 3rem;
   content-visibility: auto;
   contain-intrinsic-size: auto calc(var(--rows) * var(--cell) + 2.25rem);
 }
 
 .picker[data-mode="stickers"] .picker-section {
-  --cell: 6.25rem;
+  --cell: 6.75rem;
 }
 
 .picker-section-head {

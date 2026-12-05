@@ -48,6 +48,7 @@ export type { Picked } from "./emoji";
 
 export type EmojiPickerRequest = {
   anchor: HTMLElement;
+  frame?: HTMLElement;
   roomId?: string;
   side?: Side;
   media?: boolean;
@@ -492,7 +493,8 @@ function Picker() {
       } else {
         const width = Math.min(panelWidth, innerWidth - 16);
         const height = Math.min(panelHeight, innerHeight - 16);
-        setBox({ ...place(next.anchor.getBoundingClientRect(), width, height, next.side ?? "top"), width, height });
+        const frame = (next.frame ?? next.anchor).getBoundingClientRect();
+        setBox({ ...place(frame, width, height, next.side ?? "top"), width, height });
       }
       setQuery("");
       setActive(0);

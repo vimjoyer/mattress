@@ -380,6 +380,10 @@
   min-width: 0;
 }
 
+.inline-form .button {
+  min-width: 8rem;
+}
+
 .inline-form .row-hint,
 .inline-form .field-error {
   flex-basis: 100%;

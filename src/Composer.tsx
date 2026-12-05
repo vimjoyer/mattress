@@ -194,6 +194,7 @@ export function InlineEditor(props: { event: TimelineEvent }) {
 export function Composer(props: { roomId: string; name: string }) {
   let picker!: HTMLInputElement;
   let emojiButton!: HTMLButtonElement;
+  let box!: HTMLDivElement;
   let handle: EditorHandle | undefined;
   const initial = loadDraft(props.roomId);
   const [text, setText] = createSignal(initial.text);
@@ -348,7 +349,7 @@ export function Composer(props: { roomId: string; name: string }) {
       : handle?.insert(`:${picked.shortcode}:`, emoteMention(picked.url, picked.shortcode));
 
   const showPicker = (mode?: PickerMode) =>
-    openEmojiPicker({ anchor: emojiButton, roomId: props.roomId, media: true, mode, onPick: insertPicked });
+    openEmojiPicker({ anchor: emojiButton, frame: box, roomId: props.roomId, media: true, mode, onPick: insertPicked });
 
   const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
   const onDragOver = (event: DragEvent) => {
@@ -424,7 +425,7 @@ export function Composer(props: { roomId: string; name: string }) {
 
   return (
     <form class="composer" onSubmit={(event) => event.preventDefault()}>
-      <div class="composer-box">
+      <div class="composer-box" ref={box}>
         <Show when={replyTo()}>
           {(event) => (
             <div class="composer-context">
