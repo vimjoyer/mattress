@@ -5,6 +5,30 @@ export type MediaSource = string | EncryptedFile;
 
 const cache = new Map<string, Promise<string | undefined>>();
 
+const budget = 256 * 1024 * 1024;
+const sizes = new Map<string, number>();
+let total = 0;
+
+function touch(key: string) {
+  const size = sizes.get(key);
+  if (size === undefined) return;
+  sizes.delete(key);
+  sizes.set(key, size);
+}
+
+function remember(key: string, url: string, size: number) {
+  sizes.set(key, size);
+  total += size;
+  for (const [old, bytes] of sizes) {
+    if (total <= budget || old === key) break;
+    sizes.delete(old);
+    total -= bytes;
+    void cache.get(old)?.then((stale) => stale && URL.revokeObjectURL(stale));
+    cache.delete(old);
+  }
+  return url;
+}
+
 const parse = (mxc: string) => /^mxc:\/\/([^/]+)\/([^/?#]+)$/.exec(mxc);
 
 const isFile = (value: unknown): value is EncryptedFile =>
@@ -34,7 +58,10 @@ export function mediaUrl(
   const mxc = encrypted ? source.url : source;
   const key = encrypted ? `${mxc}@decrypted` : `${mxc}@${size ?? "full"}${method}${animated ?? ""}`;
   const cached = cache.get(key);
-  if (cached) return cached;
+  if (cached) {
+    touch(key);
+    return cached;
+  }
   const current = session();
   const parts = parse(mxc);
   if (!current || !parts) return Promise.resolve(undefined);
@@ -52,7 +79,7 @@ export function mediaUrl(
         ? new Blob([await decryptAttachment(await blob.arrayBuffer(), source)], { type: source.mimetype ?? "" })
         : blob,
     )
-    .then((blob) => (blob ? URL.createObjectURL(blob) : undefined))
+    .then((blob) => (blob ? remember(key, URL.createObjectURL(blob), blob.size) : undefined))
     .catch(() => undefined);
   cache.set(key, result);
   void result.then((url) => url ?? cache.delete(key));
