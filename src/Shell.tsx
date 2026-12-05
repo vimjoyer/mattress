@@ -1,5 +1,6 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { MessagesSquare } from "lucide-solid";
+import { trackUnread } from "./badge";
 import { logout, type Session } from "./matrix/api";
 import { clearCache } from "./matrix/cache";
 import { openRoom, startClient, state, stopClient } from "./matrix/client";
@@ -18,6 +19,9 @@ const typingTarget = (target: EventTarget | null) =>
 export function Shell(props: { session: Session }) {
   const [membersOpen, setMembersOpen] = createSignal(localStorage.getItem(membersKey) === "1");
   const room = () => (roomId() ? state.rooms[roomId()!] : undefined);
+  const narrow = matchMedia("(max-width: 767px)");
+  const [mobile, setMobile] = createSignal(narrow.matches);
+  const shown = createMemo<string | undefined>((previous) => room()?.id ?? (mobile() ? previous : undefined));
 
   const toggleMembers = () => {
     const next = !membersOpen();
@@ -39,18 +43,25 @@ export function Shell(props: { session: Session }) {
   };
 
   onMount(() => startClient(props.session));
-  onCleanup(stopClient);
+  trackUnread();
+  onCleanup(() => {
+    stopClient();
+    document.title = "Mattress";
+  });
   createEffect(() => openRoom(room() ? roomId() : undefined));
+  const onNarrow = () => setMobile(narrow.matches);
+  narrow.addEventListener("change", onNarrow);
+  onCleanup(() => narrow.removeEventListener("change", onNarrow));
   addEventListener("keydown", focusComposer);
   onCleanup(() => removeEventListener("keydown", focusComposer));
 
   return (
-    <div class="shell">
+    <div class="shell" classList={{ "has-room": !!room() }}>
       <SpaceRail />
       <Sidebar onSignOut={signOut} />
       <main class="main">
         <Show
-          when={room()?.id}
+          when={shown()}
           keyed
           fallback={
             <div class="main-empty">
