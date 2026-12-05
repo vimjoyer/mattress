@@ -280,6 +280,18 @@ export function Sidebar(props: { onSignOut: () => void }) {
           )
         }
       >
+        <Show when={!Object.keys(state.rooms).length && state.status !== "live"}>
+          <div class="room-skeleton" aria-hidden="true">
+            <For each={[62, 48, 70, 55, 40, 66, 52, 45]}>
+              {(width) => (
+                <div class="skeleton-row">
+                  <span class="skeleton-avatar" />
+                  <span class="skeleton-line" style={{ width: `${width}%` }} />
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
         <For each={visibleSections()}>
           {(id) => (
             <Section

@@ -92,6 +92,8 @@ const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
 const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
+const joining = new Set<string>();
+const leaving = new Set<string>();
 
 const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
@@ -216,7 +218,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     ...timeline.filter((event) => event.state_key !== undefined),
   ];
   for (const event of stateEvents) room.state.set(stateKey(event.type, event.state_key), event);
-  if (data.invite_state) room.invite = true;
+  if (data.invite_state && !joining.has(id)) room.invite = true;
   if (data.heroes) room.heroes = data.heroes;
   if (data.name !== undefined) room.name = data.name;
   if (data.avatar !== undefined) room.avatar = data.avatar;
@@ -227,7 +229,10 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   if (data.joined_count !== undefined) room.joined = data.joined_count;
 
   const membership = room.state.get(stateKey("m.room.member", session.userId))?.content?.membership;
-  if (membership === "join") room.invite = false;
+  if (membership === "join") {
+    room.invite = false;
+    joining.delete(id);
+  }
   if (membership === "leave" || membership === "ban") return undefined;
 
   updateMembers(id, stateEvents);
@@ -287,6 +292,8 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     seen.add(id);
     const room = applyRoom(id, data);
+    if (!room) leaving.delete(id);
+    if (room && leaving.has(id)) continue;
     if (room) {
       rooms.set(id, room);
       changed.push(room);
@@ -478,6 +485,16 @@ async function pin(roomId: string, order: number | undefined) {
 }
 
 async function membership(roomId: string, action: "join" | "leave") {
+  const state = roomStates.get(roomId);
+  (action === "join" ? joining : leaving).add(roomId);
+  if (action === "leave" && rooms.delete(roomId)) {
+    post({ type: "rooms", rooms: [], removed: [roomId] });
+  } else if (state) {
+    state.invite = false;
+    const room = buildRoom(roomId, state);
+    rooms.set(roomId, room);
+    post({ type: "rooms", rooms: [room], removed: [] });
+  }
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" }).catch(
     () => {},
   );
