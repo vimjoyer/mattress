@@ -40,7 +40,7 @@ import {
   type Run,
   type View,
 } from "./Message";
-import { goToRoom } from "./nav";
+import { goToRoom, roomId } from "./nav";
 import { markReadOnFocus, openAt, showTypingIndicators } from "./settings";
 import { EmojiText } from "./Twemoji";
 import "./Timeline.css";
@@ -238,7 +238,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   const readLatest = () => {
     const last = timeline()?.events.at(-1);
     const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
-    if (!last || history() || readPaused || unseen || scroller.scrollTop <= -80) return;
+    if (!last || roomId() !== props.roomId || history() || readPaused || unseen || scroller.scrollTop <= -80) return;
     reading = true;
     markRead(props.roomId, last.id);
   };
@@ -363,7 +363,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       if (offset < 0) scroller.scrollTop += offset;
     }),
   );
-  createEffect(on(() => timeline()?.events.at(-1)?.id, readLatest));
+  createEffect(on([() => timeline()?.events.at(-1)?.id, () => roomId() === props.roomId], readLatest));
   createEffect(
     on(
       () => editPreview()?.eventId ?? editing()?.id,

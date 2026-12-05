@@ -19,7 +19,18 @@ import "./Composer.css";
 type Attachment = { id: number; file: File; preview?: string; spoiler: boolean };
 type Draft = { text: string; mentions: Mention[] };
 
-const draftKey = (roomId: string) => `mattress.draft.${roomId}`;
+const draftPrefix = (userId: string) => `mattress.draft.${userId}.`;
+
+const draftKey = (roomId: string) => `${draftPrefix(session()?.userId ?? "")}${roomId}`;
+
+const forgetDraftsWith = (prefix: string) =>
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith(prefix))
+    .forEach((key) => localStorage.removeItem(key));
+
+export const forgetDrafts = (userId: string) => forgetDraftsWith(draftPrefix(userId));
+
+forgetDraftsWith("mattress.draft.!");
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 

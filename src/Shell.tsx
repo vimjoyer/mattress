@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
+import { forgetDrafts } from "./Composer";
 import { AskHost } from "./controls";
 import { DevtoolsHost } from "./Devtools";
 import { Lightbox } from "./Lightbox";
@@ -30,7 +31,9 @@ export function Shell(props: { session: Session }) {
   const room = () => (roomId() ? state.rooms[roomId()!] : undefined);
   const narrow = matchMedia("(max-width: 767px)");
   const [mobile, setMobile] = createSignal(narrow.matches);
-  const shown = createMemo<string | undefined>((previous) => room()?.id ?? (mobile() ? previous : undefined));
+  const shown = createMemo<string | undefined>(
+    (previous) => room()?.id ?? (mobile() && previous && state.rooms[previous] ? previous : undefined),
+  );
 
   const toggleMembers = () => setSetting("membersByDefault", !membersByDefault());
 
@@ -45,6 +48,7 @@ export function Shell(props: { session: Session }) {
     const current = session() ?? props.session;
     stopClient();
     forgetLastRoom();
+    forgetDrafts(current.userId);
     saveSession(undefined);
     await Promise.allSettled([logout(current), clearCache(), clearCryptoStore(current)]);
   };
