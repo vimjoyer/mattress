@@ -206,7 +206,7 @@ export function Login() {
 
         <label class="field">
           <span class="login-label">Username</span>
-          <div class="input">
+          <div class="login-input">
             <AtSign size={18} class="input-icon" />
             <input
               value={identityInput()}
@@ -234,7 +234,7 @@ export function Login() {
               </span>
             </Show>
           </span>
-          <div class="input">
+          <div class="login-input">
             <KeyRound size={18} class="input-icon" />
             <input
               type={passwordVisible() ? "text" : "password"}

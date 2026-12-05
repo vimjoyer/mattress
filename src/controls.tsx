@@ -264,10 +264,10 @@ function AskDialog(props: Ask) {
   });
   onCleanup(() => removeEventListener("keydown", onKey, true));
   return (
-    <div class="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && finish(undefined)}>
+    <div class="ask-backdrop" onPointerDown={(event) => event.target === event.currentTarget && finish(undefined)}>
       <form
         ref={form}
-        class="dialog"
+        class="ask"
         role="dialog"
         aria-label={props.title}
         onSubmit={(event) => {
@@ -283,13 +283,13 @@ function AskDialog(props: Ask) {
         <Show when={props.input}>
           <input
             ref={input}
-            class="dialog-input"
+            class="ask-input"
             type={props.input}
             placeholder={props.placeholder}
             autocomplete={props.input === "password" ? "current-password" : "off"}
           />
         </Show>
-        <div class="dialog-actions">
+        <div class="ask-actions">
           <button type="button" class="button" onClick={() => finish(undefined)}>
             Cancel
           </button>

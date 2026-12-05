@@ -429,7 +429,7 @@ function ReplyPreview(props: { eventId: string }) {
   );
 }
 
-function ReactionKey(props: { value: string }) {
+export function ReactionKey(props: { value: string }) {
   const [url] = createResource(
     () => (props.value.startsWith("mxc://") ? { mxc: props.value, animated: animatedEmoji() } : undefined),
     ({ mxc, animated }) => emojiUrl(mxc, animated),

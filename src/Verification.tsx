@@ -24,8 +24,8 @@ export function Verification() {
 
   return (
     <Portal>
-      <div class="dialog-backdrop verify-backdrop">
-        <div class="dialog verify" role="dialog" aria-label="Verify session">
+      <div class="ask-backdrop verify-backdrop">
+        <div class="ask verify" role="dialog" aria-label="Verify session">
           <Switch>
             <Match when={current().phase === "requested" && current().incoming}>
               <span class="verify-icon">
@@ -36,7 +36,7 @@ export function Verification() {
                 Session <span class="mono">{current().device}</span> asks to verify with this one. Accept only if you
                 started it.
               </p>
-              <div class="dialog-actions">
+              <div class="ask-actions">
                 <button class="button" onClick={() => verify("cancel")}>
                   Decline
                 </button>
@@ -52,7 +52,7 @@ export function Verification() {
               <h2>Accept on your other session</h2>
               <p>Open a session where you are already signed in and accept the request.</p>
               {waiting("Waiting for your other session")}
-              <div class="dialog-actions">
+              <div class="ask-actions">
                 <button class="button" onClick={() => verify("cancel")}>
                   Cancel
                 </button>
@@ -61,7 +61,7 @@ export function Verification() {
             <Match when={current().phase === "ready"}>
               <h2>Verify session</h2>
               {waiting("Exchanging keys")}
-              <div class="dialog-actions">
+              <div class="ask-actions">
                 <button class="button" onClick={() => verify("cancel")}>
                   Cancel
                 </button>
@@ -84,7 +84,7 @@ export function Verification() {
                 when={current().phase === "emoji"}
                 fallback={waiting("Waiting for your other session to confirm")}
               >
-                <div class="dialog-actions">
+                <div class="ask-actions">
                   <button class="button danger" onClick={() => verify("mismatch")}>
                     They don't match
                   </button>
@@ -100,7 +100,7 @@ export function Verification() {
               </span>
               <h2>Session verified</h2>
               <p>Your sessions now trust each other and share message keys.</p>
-              <div class="dialog-actions">
+              <div class="ask-actions">
                 <button class="button primary" onClick={() => verify("close")}>
                   Done
                 </button>
@@ -114,7 +114,7 @@ export function Verification() {
               <Show when={current().reason}>
                 <p>{current().reason}</p>
               </Show>
-              <div class="dialog-actions">
+              <div class="ask-actions">
                 <button class="button" onClick={() => verify("close")}>
                   Close
                 </button>

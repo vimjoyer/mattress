@@ -310,7 +310,7 @@
 .field textarea,
 .input,
 .select,
-.dialog-input {
+.ask-input {
   width: 100%;
   padding: 0.6rem 0.8rem;
   border: 0;
@@ -326,7 +326,7 @@
 .field textarea:focus,
 .input:focus,
 .select:focus,
-.dialog-input:focus {
+.ask-input:focus {
   outline-color: color-mix(in srgb, var(--settings-accent) 55%, transparent);
 }
 
@@ -811,7 +811,7 @@
   color: var(--bg);
 }
 
-.dialog-backdrop {
+.ask-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
@@ -828,7 +828,7 @@
   }
 }
 
-.dialog {
+.ask {
   display: grid;
   gap: 0.9rem;
   width: min(26rem, 100%);
@@ -846,19 +846,19 @@
   }
 }
 
-.dialog h2 {
+.ask h2 {
   margin: 0;
   color: var(--text);
   font-size: 1.15rem;
 }
 
-.dialog p {
+.ask p {
   margin: 0;
   color: var(--text-faint);
   font-size: 0.92rem;
 }
 
-.dialog-actions {
+.ask-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.6rem;
@@ -1077,52 +1077,82 @@
   text-align: right;
 }
 
-.reactions-editor {
-  display: grid;
-  justify-items: end;
-  gap: 0.5rem;
-}
-
-.reaction-slots {
+.quick-reactions {
   display: flex;
   gap: 0.4rem;
 }
 
-.reaction-slot {
+.quick-reaction {
+  position: relative;
+  display: flex;
+}
+
+.quick-reaction-pick {
   display: grid;
   place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  border: 2px solid transparent;
-  border-radius: var(--corner-small);
-  background: var(--surface);
-  font-size: 1.25rem;
-  cursor: pointer;
-}
-
-.reaction-slot.active {
-  border-color: var(--settings-accent);
-}
-
-.reaction-choices {
-  display: grid;
-  grid-template-columns: repeat(8, 2rem);
-  gap: 0.2rem;
-  padding: 0.4rem;
-  border-radius: var(--corner-small);
-  background: var(--bg-deep);
-}
-
-.reaction-choices button {
-  height: 2rem;
+  width: 2.5rem;
+  height: 2.5rem;
   padding: 0;
   border: 0;
-  border-radius: 6px;
-  background: none;
-  font-size: 1.1rem;
+  border-radius: var(--corner-small);
+  background: var(--surface);
+  color: var(--text-faint);
+  font-size: 1.35rem;
+  line-height: 1;
   cursor: pointer;
+  transition:
+    background var(--quick) var(--ease),
+    box-shadow var(--quick) var(--ease);
 }
 
-.reaction-choices button:hover {
-  background: var(--surface);
+.quick-reaction-pick:hover {
+  background: var(--surface-raised);
 }
+
+.quick-reaction-pick.editing {
+  box-shadow: inset 0 0 0 2px var(--settings-accent);
+}
+
+.quick-reaction-pick.add {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.quick-reaction-pick.add:hover {
+  color: var(--text);
+  box-shadow: inset 0 0 0 1.5px var(--text-faint);
+}
+
+.quick-reaction-pick .reaction-image {
+  width: 1.5rem;
+  height: 1.5rem;
+  object-fit: contain;
+}
+
+.quick-reaction-remove {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
+  display: grid;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  padding: 0;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--text-faint);
+  color: var(--bg);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--quick) var(--ease);
+}
+
+.quick-reaction:hover .quick-reaction-remove,
+.quick-reaction-remove:focus-visible {
+  opacity: 1;
+}
+
+.quick-reaction-remove:hover {
+  background: var(--red);
+}
+

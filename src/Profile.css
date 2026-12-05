@@ -1,6 +1,6 @@
 .profile-card {
   position: fixed;
-  z-index: 50;
+  z-index: 95;
   overflow: hidden;
   border-radius: 14px;
   background: var(--bg-mid);

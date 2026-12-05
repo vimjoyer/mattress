@@ -294,16 +294,16 @@
   gap: 0.15rem;
 }
 
-.icon-button.on {
+.emote-row .icon-button.on {
   color: var(--yellow);
 }
 
-.icon-button.danger:hover {
+.emote-row .icon-button.danger:hover {
   background: color-mix(in srgb, var(--red) 18%, transparent);
   color: var(--red);
 }
 
-.icon-button:disabled {
+.emote-row .icon-button:disabled {
   opacity: 0.4;
   cursor: default;
 }

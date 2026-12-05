@@ -1,5 +1,8 @@
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { Plus, X } from "lucide-solid";
 import { Field, Group, Row, Segmented, Toggle } from "../controls";
+import { openEmojiPicker } from "../EmojiPicker";
+import { ReactionKey } from "../Message";
 import { playSound } from "../notify";
 import { gifSearch, setSetting, settings, type Settings } from "../settings";
 
@@ -33,7 +36,7 @@ export const entries: Entry[] = [
   { key: "spellcheck", section: "behavior", group: "Composer", label: "Spellcheck", control: toggle },
   { key: "markdown", section: "behavior", group: "Composer", label: "Markdown", hint: "Format **bold**, _italic_ and `code` by default.", control: toggle },
   { key: "replaceEmoticons", section: "behavior", group: "Composer", label: "Replace emoticons", hint: "Turn :) into 🙂 as you type.", control: toggle },
-  { key: "quickReactions", section: "behavior", group: "Composer", label: "Quick reactions", control: { kind: "reactions" } },
+  { key: "quickReactions", section: "behavior", group: "Composer", label: "Quick reactions", hint: "Shown when you hover a message", control: { kind: "reactions" } },
   { key: "learnReactions", section: "behavior", group: "Composer", label: "Learn quick reactions", hint: "Use the reactions you pick most.", control: toggle },
   { key: "showTypingIndicators", section: "behavior", group: "Timeline", label: "Typing indicators", control: toggle },
   { key: "showReadReceipts", section: "behavior", group: "Timeline", label: "Read receipts", control: toggle },
@@ -104,40 +107,74 @@ function KlipyKey() {
   );
 }
 
-const reactionChoices = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🔥", "👀", "🙏", "✅", "💯", "🤔", "👏", "😍", "🙌", "😅"];
+const maxReactions = 6;
 
 function Reactions() {
-  const [slot, setSlot] = createSignal<number>();
-  const pick = (emoji: string) => {
-    const index = slot();
-    if (index === undefined) return;
-    setSetting("quickReactions", settings.quickReactions.with(index, emoji));
-    setSlot(undefined);
+  const [editing, setEditing] = createSignal<number>();
+  const choose = (anchor: HTMLElement, index: number) => {
+    setEditing(index);
+    openEmojiPicker({
+      anchor,
+      side: "bottom",
+      onPick: (picked) => {
+        const key = picked.kind === "unicode" ? picked.unicode : picked.url;
+        const current = settings.quickReactions;
+        const next = current.includes(key) ? current : index < current.length ? current.with(index, key) : [...current, key];
+        setSetting("quickReactions", next);
+        setEditing(undefined);
+      },
+    });
   };
+  const remove = (index: number) =>
+    setSetting(
+      "quickReactions",
+      settings.quickReactions.filter((_, position) => position !== index),
+    );
   return (
-    <div class="reactions-editor">
-      <div class="reaction-slots">
-        <For each={settings.quickReactions}>
-          {(emoji, index) => (
+    <div class="quick-reactions">
+      <For each={settings.quickReactions}>
+        {(key, index) => (
+          <span class="quick-reaction">
             <button
-              class="reaction-slot"
-              classList={{ active: slot() === index() }}
-              onClick={() => setSlot(slot() === index() ? undefined : index())}
-              aria-label={`Quick reaction ${index() + 1}`}
+              class="quick-reaction-pick"
+              classList={{ editing: editing() === index() }}
+              type="button"
+              title="Change"
+              aria-label={`Change quick reaction ${index() + 1}`}
+              onClick={(event) => choose(event.currentTarget, index())}
             >
-              {emoji}
+              <ReactionKey value={key} />
             </button>
-          )}
-        </For>
-      </div>
-      <Show when={slot() !== undefined}>
-        <div class="reaction-choices">
-          <For each={reactionChoices}>{(emoji) => <button onClick={() => pick(emoji)}>{emoji}</button>}</For>
-        </div>
+            <Show when={settings.quickReactions.length > 1}>
+              <button
+                class="quick-reaction-remove"
+                type="button"
+                title="Remove"
+                aria-label={`Remove quick reaction ${index() + 1}`}
+                onClick={() => remove(index())}
+              >
+                <X size={10} strokeWidth={3} />
+              </button>
+            </Show>
+          </span>
+        )}
+      </For>
+      <Show when={settings.quickReactions.length < maxReactions}>
+        <button
+          class="quick-reaction-pick add"
+          classList={{ editing: editing() === settings.quickReactions.length }}
+          type="button"
+          title="Add"
+          aria-label="Add quick reaction"
+          onClick={(event) => choose(event.currentTarget, settings.quickReactions.length)}
+        >
+          <Plus size={18} />
+        </button>
       </Show>
     </div>
   );
 }
+
 
 function Setting(props: { entry: Entry }) {
   const value = () => settings[props.entry.key];

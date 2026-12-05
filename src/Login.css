@@ -212,21 +212,21 @@
   animation: rise 0.2s var(--ease) both;
 }
 
-.input {
+.login-input {
   position: relative;
 }
 
-.input input {
+.login-input input {
   width: 100%;
   height: 2.75rem;
   padding: 0 0.9rem 0 2.6rem;
 }
 
-.input input:has(+ .input-action) {
+.login-input input:has(+ .input-action) {
   padding-right: 2.9rem;
 }
 
-.input input::placeholder {
+.login-input input::placeholder {
   color: var(--gray);
 }
 
@@ -240,7 +240,7 @@
   transition: color var(--quick) var(--ease);
 }
 
-.input:focus-within .input-icon {
+.login-input:focus-within .input-icon {
   color: var(--accent);
 }
 
