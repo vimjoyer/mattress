@@ -129,6 +129,16 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
     (previous) => (membersPane.dragging() ? previous : bodyWidth() - membersPane.width() < roomMin),
     false,
   );
+  createEffect(() => {
+    if (!overlay() || !props.membersOpen) return;
+    const close = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (!target.closest(".shell") || target.closest(".members, .room-actions [aria-label='Members']")) return;
+      props.onToggleMembers();
+    };
+    addEventListener("pointerdown", close, true);
+    onCleanup(() => removeEventListener("pointerdown", close, true));
+  });
   const measure = (element: HTMLDivElement) => {
     const observer = new ResizeObserver(([entry]) => setBodyWidth(entry!.contentRect.width));
     observer.observe(element);
