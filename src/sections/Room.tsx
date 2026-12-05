@@ -192,7 +192,7 @@ export function RoomGeneral(props: { roomId: string }) {
   const published = useOptimistic(() => directory() === "public");
   return (
     <>
-      <div class="profile-card">
+      <div class="account-card">
         <RoomAvatar roomId={props.roomId} room={room} />
         <div class="profile-fields">
           <Field

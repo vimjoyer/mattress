@@ -9,7 +9,7 @@ import { Editor, type EditorHandle } from "./Editor";
 import type { Picked } from "./emoji";
 import { openEmojiPicker, preloadEmojis } from "./EmojiPicker";
 import { toHtml } from "./markdown";
-import { callApi, cancelUpload, memberOf, sendMessage, state, uploadFile } from "./matrix/client";
+import { callApi, memberOf, sendMessage, state, uploadFile } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
 import { roomId as currentRoom } from "./nav";
@@ -547,35 +547,5 @@ export function Composer(props: { roomId: string; name: string }) {
         </Portal>
       </Show>
     </form>
-  );
-}
-
-export function UploadProgress(props: { event: TimelineEvent }) {
-  const progress = () => props.event.progress ?? 0;
-  return (
-    <Show when={props.event.status === "sending" && props.event.txnId && props.event.progress !== undefined}>
-      <button
-        type="button"
-        class="upload-progress"
-        classList={{ done: progress() >= 1 }}
-        aria-label="Cancel upload"
-        title="Cancel upload"
-        disabled={progress() >= 1}
-        onClick={() => cancelUpload(props.event.txnId!)}
-      >
-        <svg class="upload-ring" viewBox="0 0 36 36" aria-hidden="true">
-          <circle class="upload-track" cx="18" cy="18" r="16" pathLength="100" />
-          <circle
-            class="upload-bar"
-            cx="18"
-            cy="18"
-            r="16"
-            pathLength="100"
-            style={{ "stroke-dashoffset": progress() >= 1 ? 75 : 100 - Math.min(0.97, Math.max(0.03, progress())) * 100 }}
-          />
-        </svg>
-        <X size={16} />
-      </button>
-    </Show>
   );
 }

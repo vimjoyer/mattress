@@ -181,6 +181,7 @@ function Setting(props: { entry: Entry }) {
                   max={range().max}
                   step={range().step}
                   value={value() as number}
+                  style={{ "--fill": `${(((value() as number) - range().min) / (range().max - range().min)) * 100}%` }}
                   aria-label={props.entry.label}
                   onInput={(event) => set(Number(event.currentTarget.value))}
                   onChange={() => props.entry.key === "soundVolume" && playSound()}

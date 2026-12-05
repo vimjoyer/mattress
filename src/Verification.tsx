@@ -70,12 +70,12 @@ export function Verification() {
             <Match when={current().phase === "emoji" || current().phase === "confirmed"}>
               <h2>Compare emoji</h2>
               <p>Check that your other session shows the same emoji in the same order.</p>
-              <div class="emoji-grid" classList={{ dim: current().phase === "confirmed" }}>
+              <div class="sas-grid" classList={{ dim: current().phase === "confirmed" }}>
                 <For each={current().emoji}>
                   {(emoji) => (
-                    <div class="emoji-cell">
-                      <span class="emoji-symbol">{emoji.symbol}</span>
-                      <span class="emoji-name">{emoji.description}</span>
+                    <div class="sas-cell">
+                      <span class="sas-symbol">{emoji.symbol}</span>
+                      <span class="sas-name">{emoji.description}</span>
                     </div>
                   )}
                 </For>

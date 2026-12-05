@@ -6,6 +6,7 @@
   --field: 2.75rem;
   display: grid;
   grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   overflow: hidden;
 }

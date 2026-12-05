@@ -205,7 +205,7 @@ export function Login() {
         </Switch>
 
         <label class="field">
-          <span class="field-label">Username</span>
+          <span class="login-label">Username</span>
           <div class="input">
             <AtSign size={18} class="input-icon" />
             <input
@@ -225,7 +225,7 @@ export function Login() {
         </label>
 
         <label class="field">
-          <span class="field-label">
+          <span class="login-label">
             Password
             <Show when={capsLock()}>
               <span class="caps-hint">

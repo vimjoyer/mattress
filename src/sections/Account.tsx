@@ -26,7 +26,7 @@ function Profile() {
     if (file) void saving.run(() => call("setAvatar", file));
   };
   return (
-    <div class="profile-card" data-setting="profile">
+    <div class="account-card" data-setting="profile">
       <button class="avatar-picker" onClick={() => picker.click()} aria-label="Change avatar" title="Change avatar">
         <Avatar id={userId()} name={state.profile.name ?? userId()} mxc={state.profile.avatar} size={88} />
         <span class="avatar-picker-overlay" classList={{ busy: saving.status() === "saving" }}>

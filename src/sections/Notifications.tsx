@@ -83,10 +83,10 @@ function Keywords(props: { rules: Ruleset; onChange: () => void }) {
   };
   return (
     <Group title="Keywords" anchor="keywords" hint="Get notified when a message contains these words.">
-      <div class="chips">
+      <div class="keyword-chips">
         <For each={keywords()}>
           {(rule) => (
-            <span class="chip">
+            <span class="keyword-chip">
               {rule.pattern ?? rule.rule_id}
               <button onClick={() => run(removeKeyword(rule.rule_id))} aria-label={`Remove ${rule.pattern}`}>
                 <X size={14} />

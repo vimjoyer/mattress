@@ -38,7 +38,7 @@
   color: var(--green);
 }
 
-.segmented {
+.devtools-tabs {
   display: flex;
   justify-self: start;
   gap: 0.25rem;
@@ -50,7 +50,7 @@
   scrollbar-width: none;
 }
 
-.segmented button {
+.devtools-tabs button {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -66,11 +66,11 @@
   transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
 }
 
-.segmented button:hover {
+.devtools-tabs button:hover {
   color: var(--text-soft);
 }
 
-.segmented button.active {
+.devtools-tabs button.active {
   background: var(--surface-raised);
   color: var(--text);
 }

@@ -155,7 +155,7 @@ function Tabs<T extends string>(props: {
   options: { value: T; label: JSX.Element }[];
 }) {
   return (
-    <div class="segmented" role="tablist">
+    <div class="devtools-tabs" role="tablist">
       <For each={props.options}>
         {(option) => (
           <button
