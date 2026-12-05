@@ -98,6 +98,8 @@ let since: string | undefined;
 let queue = Promise.resolve();
 let backupQueue = Promise.resolve();
 let backupScheduled = false;
+let backupDownloads = Promise.resolve();
+const backupAttempts = new Set<string>();
 let request: VerificationRequest | undefined;
 let sas: Sas | undefined;
 let startingSas = false;
@@ -205,8 +207,38 @@ export async function decrypt(roomId: string, event: RawEvent): Promise<RawEvent
     const clear = JSON.parse(result.event) as { type: string; content: Record<string, any> };
     return { ...event, type: clear.type, content: clear.content };
   } catch (error) {
-    return { ...event, unsigned: { ...event.unsigned, undecryptable: undecryptable(error) } };
+    const reason = undecryptable(error);
+    if ((reason === "missing" || reason === "partial") && typeof event.content.session_id === "string")
+      restoreFromBackup(roomId, event.content.session_id);
+    return { ...event, unsigned: { ...event.unsigned, undecryptable: reason } };
   }
+}
+
+function restoreFromBackup(roomId: string, sessionId: string) {
+  const key = `${roomId} ${sessionId}`;
+  if (backupAttempts.has(key)) return;
+  backupAttempts.add(key);
+  void (async () => {
+    for (const delay of [1000, 5000, 30000, 120000]) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      const attempt = backupDownloads.then(() => downloadSession(roomId, sessionId));
+      backupDownloads = attempt.then(() => {}, () => {});
+      const result = await attempt.catch(() => "retry" as const);
+      if (result !== "retry") return;
+    }
+  })();
+}
+
+async function downloadSession(roomId: string, sessionId: string) {
+  const keys = await machine.getBackupKeys();
+  const version = keys.backupVersion;
+  if (!keys.decryptionKey || !version) return "unavailable";
+  const { session_data: data } = await api<{ session_data: SessionData }>(
+    `/_matrix/client/v3/room_keys/keys/${encode(roomId)}/${encode(sessionId)}?version=${encode(version)}`,
+  );
+  const session = JSON.parse(keys.decryptionKey.decryptV1(data.ephemeral, data.mac, data.ciphertext));
+  await machine.importBackedUpRoomKeys(new Map([[new RoomId(roomId), new Map([[sessionId, session]])]]), () => {}, version);
+  return "restored";
 }
 
 const withheldReasons: [RegExp, Undecryptable][] = [
@@ -341,7 +373,9 @@ function backupLater() {
   backupQueue = backupQueue
     .then(async () => {
       backupScheduled = false;
-      await backupKeys().catch(() => {});
+      await backupKeys().catch(async (error) => {
+        if (error instanceof MatrixError && error.errcode === "M_WRONG_ROOM_KEYS_VERSION") await machine.disableBackup();
+      });
       await refreshStatus();
     })
     .catch(() => {});
