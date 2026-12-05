@@ -125,7 +125,6 @@ const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread
 const accountData = new Map<string, Map<string, Record<string, any>>>();
 let syncedOnce: () => void;
 const firstSync = new Promise<void>((resolve) => (syncedOnce = resolve));
-const uploadQueues = new Map<string, Promise<unknown>>();
 const uploadEchoes = new Map<string, Promise<unknown>>();
 const uploads = new Map<string, XMLHttpRequest>();
 const cancelled = new Set<string>();
@@ -155,10 +154,10 @@ function renew() {
   return renewing;
 }
 
-const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+async function withSession<T>(run: () => Promise<T>): Promise<T> {
   const used = session.accessToken;
   try {
-    return await authed(session)<T>(path, init);
+    return await run();
   } catch (error) {
     if (!expired(error)) throw error;
     if (session.accessToken === used) {
@@ -166,11 +165,39 @@ const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
       const failure = await renew();
       if (failure) throw expired(failure) ? failure : error;
     }
-    return authed(session)<T>(path, init);
+    return run();
   }
+}
+
+const api = <T>(path: string, init: RequestInit = {}) => withSession(() => authed(session)<T>(path, init));
+
+let status: Status | undefined;
+let wake = () => {};
+let woken = new Promise<void>((resolve) => (wake = resolve));
+
+const setStatus = (next: Status) => {
+  if (next === "live" && status !== "live") {
+    wake();
+    woken = new Promise<void>((resolve) => (wake = resolve));
+  }
+  status = next;
+  post({ type: "status", status: next });
 };
 
-const setStatus = (status: Status) => post({ type: "status", status });
+const transient = (error: unknown) =>
+  error instanceof TypeError || (error instanceof MatrixError && (error.status === 429 || error.status >= 500));
+
+async function retrying<T>(attempt: () => Promise<T>): Promise<T> {
+  for (let delay = 1000; ; delay = Math.min(delay * 2, 30000)) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!transient(error)) throw error;
+      const wait = (error instanceof MatrixError && error.retryAfterMs) || delay;
+      await Promise.race([sleep(wait), woken]);
+    }
+  }
+}
 
 const normalize = (event: RawEvent): TimelineEvent => ({
   id: event.event_id ?? crypto.randomUUID(),
@@ -203,7 +230,7 @@ function scheduleCache() {
       receipts: Object.fromEntries([...receipts].map(([id, map]) => [id, Object.fromEntries(map)])),
       timelines: Object.fromEntries(
         [...timelines].map(([id, timeline]) => {
-          const events = timeline.events.filter((event) => !event.status);
+          const events = timeline.events.filter((event) => !event.status || durable.has(event.txnId!));
           const trimmed = events.length > cachedEvents;
           return [
             id,
@@ -835,21 +862,42 @@ const roomEncryption = (roomId: string) => {
   };
 };
 
+const encryptionChecks = new Map<string, Promise<Record<string, unknown> | undefined>>();
+
+function encryptionOf(roomId: string) {
+  const known = roomStates.get(roomId)?.state.get(stateKey("m.room.encryption"))?.content;
+  if (known) return Promise.resolve(known as Record<string, unknown>);
+  const pending = encryptionChecks.get(roomId);
+  if (pending) return pending;
+  const check = api<Record<string, unknown>>(`/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.encryption/`).then(
+    (content) => content,
+    (error) => {
+      if (error instanceof MatrixError && error.status === 404 && !rooms.get(roomId)?.encrypted) return undefined;
+      encryptionChecks.delete(roomId);
+      throw error;
+    },
+  );
+  encryptionChecks.set(roomId, check);
+  return check;
+}
+
 async function encryptFor(
   roomId: string,
   type: string,
   content: Record<string, unknown>,
 ): Promise<[string, Record<string, unknown>]> {
-  if (!rooms.get(roomId)?.encrypted) return [type, content];
+  const encryption = await encryptionOf(roomId);
+  if (!encryption) return [type, content];
   await olmReady;
   if (!olm) throw new Error("Encryption is unavailable");
-  return ["m.room.encrypted", await olm.encrypt(roomId, type, content, roomEncryption(roomId))];
+  return ["m.room.encrypted", await olm.encrypt(roomId, type, content, { ...roomEncryption(roomId), encryption })];
 }
 
 async function prepareEncryption(roomId: string) {
-  if (!rooms.get(roomId)?.encrypted) return;
+  const encryption = await encryptionOf(roomId);
+  if (!encryption) return;
   await olmReady;
-  await olm?.prepare(roomId, roomEncryption(roomId));
+  await olm?.prepare(roomId, { ...roomEncryption(roomId), encryption });
 }
 
 const setTyping = (roomId: string, typing: boolean) =>
@@ -858,33 +906,68 @@ const setTyping = (roomId: string, typing: boolean) =>
     body: JSON.stringify(typing ? { typing, timeout: 30000 } : { typing }),
   });
 
-async function send(roomId: string, txnId: string, type: string, content: Record<string, unknown>, path: string) {
-  const echo: TimelineEvent = {
-    id: txnId,
-    txnId,
-    type,
-    sender: session.userId,
-    ts: Date.now(),
-    content,
-    status: "sending",
-  };
-  applyOp(roomId, { mode: "append", events: [echo] });
-  const pending = () =>
-    timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "sending");
-  try {
-    const redaction = path.startsWith("redact/");
-    const [sentType, body] = redaction ? [type, {}] : await encryptFor(roomId, type, content);
-    const target = redaction ? path : `send/${encode(sentType)}/${encode(txnId)}`;
-    const { event_id } = await api<{ event_id: string }>(`/_matrix/client/v3/rooms/${encode(roomId)}/${target}`, {
+const sendQueues = new Map<string, Promise<unknown>>();
+const retries = new Map<string, () => void>();
+const durable = new Set<string>();
+const unordered = new Set(["m.reaction", "m.room.redaction"]);
+
+function queued<T>(roomId: string, task: () => Promise<T>) {
+  const run = (sendQueues.get(roomId) ?? Promise.resolve()).catch(() => {}).then(task);
+  sendQueues.set(roomId, run);
+  return run;
+}
+
+function settle(roomId: string, txnId: string, change: Partial<TimelineEvent>) {
+  const events = timelines.get(roomId)?.events ?? [];
+  const echo = events.find((event) => event.txnId === txnId && event.status);
+  if (!echo) return;
+  const delivered = change.id ? events.find((event) => event.id === change.id) : undefined;
+  applyOp(roomId, { mode: "append", events: [{ ...echo, ...delivered, ...change, txnId }] });
+}
+
+const putEvent = (roomId: string, txnId: string, type: string, content: Record<string, unknown>) =>
+  retrying(async () => {
+    const redacts = type === "m.room.redaction" ? String(content.redacts) : undefined;
+    const [sentType, body] = redacts ? [type, {}] : await encryptFor(roomId, type, content);
+    const target = redacts ? `redact/${encode(redacts)}` : `send/${encode(sentType)}`;
+    return api<{ event_id: string }>(`/_matrix/client/v3/rooms/${encode(roomId)}/${target}/${encode(txnId)}`, {
       method: "PUT",
       body: JSON.stringify(body),
     });
-    const current = pending();
-    if (current) applyOp(roomId, { mode: "append", events: [{ ...current, id: event_id, status: undefined }] });
+  });
+
+function remember(roomId: string, echo: TimelineEvent) {
+  durable.add(echo.txnId!);
+  retries.set(echo.txnId!, () => {
+    applyOp(roomId, { mode: "remove", events: [echo] });
+    void deliver(roomId, { ...echo, ts: Date.now() });
+  });
+}
+
+async function deliver(roomId: string, echo: TimelineEvent) {
+  const txnId = echo.txnId!;
+  remember(roomId, echo);
+  applyOp(roomId, { mode: "append", events: [{ ...echo, status: "sending" }] });
+  const attempt = () => putEvent(roomId, txnId, echo.type, echo.content);
+  try {
+    const { event_id } = await (unordered.has(echo.type) ? attempt() : queued(roomId, attempt));
+    retries.delete(txnId);
+    durable.delete(txnId);
+    settle(roomId, txnId, { id: event_id, status: undefined });
   } catch {
-    const current = pending();
-    if (current) applyOp(roomId, { mode: "append", events: [{ ...current, status: "failed" }] });
+    settle(roomId, txnId, { status: "failed" });
   }
+}
+
+const send = (roomId: string, txnId: string, type: string, content: Record<string, unknown>) =>
+  deliver(roomId, { id: txnId, txnId, type, sender: session.userId, ts: Date.now(), content, status: "sending" });
+
+function discard(roomId: string, txnId: string) {
+  const echo = timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "failed");
+  if (!echo) return;
+  retries.delete(txnId);
+  durable.delete(txnId);
+  applyOp(roomId, { mode: "remove", events: [echo] });
 }
 
 const msgtypeFor = (mime: string) =>
@@ -909,7 +992,7 @@ async function download(source: RemoteFile) {
 
 function uploadMedia(txnId: string, file: File, onProgress: (progress: number) => void) {
   return new Promise<string>((resolve, reject) => {
-    if (cancelled.delete(txnId)) return reject(cancelledError());
+    if (cancelled.has(txnId)) return reject(cancelledError());
     const request = new XMLHttpRequest();
     uploads.set(txnId, request);
     const query = file.name ? `?${new URLSearchParams({ filename: file.name })}` : "";
@@ -918,11 +1001,12 @@ function uploadMedia(txnId: string, file: File, onProgress: (progress: number) =
     request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     request.responseType = "json";
     request.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
-    request.onload = () =>
-      request.status < 300 && request.response?.content_uri
-        ? resolve(request.response.content_uri)
-        : reject(new Error(request.response?.error ?? "Upload failed"));
-    request.onerror = () => reject(new Error("Upload failed"));
+    request.onload = () => {
+      const body = request.response ?? {};
+      if (request.status < 300 && body.content_uri) return resolve(body.content_uri);
+      reject(new MatrixError(request.status, body.errcode ?? "", body.error ?? "Upload failed", body.retry_after_ms, body.soft_logout === true));
+    };
+    request.onerror = () => reject(new TypeError("Upload failed"));
     request.onabort = () => reject(cancelledError());
     request.send(file);
   }).finally(() => uploads.delete(txnId));
@@ -954,39 +1038,46 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
     status: "sending",
     progress: 0,
   };
+  retries.set(txnId, () => {
+    applyOp(roomId, { mode: "remove", events: [echo] });
+    void upload(roomId, txnId, source, extra);
+  });
   applyOp(roomId, { mode: "append", events: [echo] });
-  const update = (change: Partial<TimelineEvent>) => {
-    const current = timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "sending");
-    if (current) applyOp(roomId, { mode: "append", events: [{ ...current, ...change }] });
-  };
-  const previous = uploadQueues.get(roomId);
-  const sent = (async () => {
+  const uploaded = (async () => {
     let shown = 0;
-    const file = local ?? (await download(source as RemoteFile));
-    const sealed = rooms.get(roomId)?.encrypted ? await encryptAttachment(await file.arrayBuffer()) : undefined;
+    const file = local ?? (await retrying(() => download(source as RemoteFile)));
+    const sealed = (await retrying(() => encryptionOf(roomId)))
+      ? await encryptAttachment(await file.arrayBuffer())
+      : undefined;
     const payload = sealed ? new File([sealed.data], "", { type: "application/octet-stream" }) : file;
-    const url = await uploadMedia(txnId, payload, (progress) => {
-      if (progress - shown < 0.02 && progress < 1) return;
-      shown = progress;
-      update({ progress });
-    });
-    await previous?.catch(() => {});
-    const final = sealed ? { ...content, file: { ...sealed.file, url } } : { ...content, url };
-    const [sentType, body] = await encryptFor(roomId, "m.room.message", final);
-    const { event_id } = await api<{ event_id: string }>(
-      `/_matrix/client/v3/rooms/${encode(roomId)}/send/${encode(sentType)}/${encode(txnId)}`,
-      { method: "PUT", body: JSON.stringify(body) },
+    const url = await retrying(() =>
+      withSession(() =>
+        uploadMedia(txnId, payload, (progress) => {
+          if (progress - shown < 0.02 && progress < 1) return;
+          shown = progress;
+          settle(roomId, txnId, { progress });
+        }),
+      ),
     );
-    update({ id: event_id, content: final, status: undefined, progress: undefined });
+    return sealed ? { ...content, file: { ...sealed.file, url } } : { ...content, url };
   })();
-  uploadQueues.set(roomId, sent);
-  await sent.catch((error) =>
-    error instanceof DOMException && error.name === "AbortError"
-      ? timelines.get(roomId)?.events.some((event) => event.id === echo.id) &&
-        applyOp(roomId, { mode: "remove", events: [echo] })
-      : update({ status: "failed", progress: undefined }),
-  );
-  cancelled.delete(txnId);
+  try {
+    const [final, { event_id }] = await queued(roomId, async () => {
+      const final = await uploaded;
+      if (cancelled.has(txnId)) throw cancelledError();
+      return [final, await putEvent(roomId, txnId, "m.room.message", final)] as const;
+    });
+    retries.delete(txnId);
+    settle(roomId, txnId, { id: event_id, content: final, status: undefined, progress: undefined });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      retries.delete(txnId);
+      const current = timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status);
+      if (current) applyOp(roomId, { mode: "remove", events: [current] });
+    } else settle(roomId, txnId, { status: "failed", progress: undefined });
+  } finally {
+    cancelled.delete(txnId);
+  }
 }
 
 async function fetchEvent(roomId: string, eventId: string) {
@@ -1344,6 +1435,10 @@ async function start(next: Session) {
     post({ type: "snapshot", ...cached });
   }
   olmReady = loadOlm();
+  for (const [roomId, timeline] of timelines)
+    for (const event of timeline.events)
+      if (event.status === "sending") void deliver(roomId, event);
+      else if (event.status === "failed") remember(roomId, event);
   void api<{ displayname?: string; avatar_url?: string }>(
     `/_matrix/client/v3/profile/${encode(session.userId)}`,
   )
@@ -1367,11 +1462,11 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "prepare") void prepareEncryption(command.roomId).catch(() => {});
   if (command.type === "send") {
     const { roomId, txnId, eventType, content } = command;
-    void send(roomId, txnId, eventType, content, `send/${encode(eventType)}/${encode(txnId)}`);
+    void send(roomId, txnId, eventType, content);
   }
   if (command.type === "redact") {
     const { roomId, txnId, eventId } = command;
-    void send(roomId, txnId, "m.room.redaction", { redacts: eventId }, `redact/${encode(eventId)}/${encode(txnId)}`);
+    void send(roomId, txnId, "m.room.redaction", { redacts: eventId });
   }
   if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId);
   if (command.type === "markUnread") void markUnread(command.roomId);
@@ -1383,10 +1478,11 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "read") void markRead(command.roomId, command.eventId, command.private);
   if (command.type === "upload") void upload(command.roomId, command.txnId, command.file, command.content);
   if (command.type === "cancel") {
-    const request = uploads.get(command.txnId);
-    if (request) request.abort();
-    else cancelled.add(command.txnId);
+    cancelled.add(command.txnId);
+    uploads.get(command.txnId)?.abort();
   }
+  if (command.type === "retry") retries.get(command.txnId)?.();
+  if (command.type === "discard") discard(command.roomId, command.txnId);
   if (command.type === "download") void fetchJson(command.id, command.url);
   if (command.type === "media") void uploadOnly(command.id, command.file);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});

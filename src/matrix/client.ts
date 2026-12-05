@@ -293,6 +293,8 @@ export function sendRemoteFile(roomId: string, file: RemoteFile, preview: string
 }
 
 export const cancelUpload = (id: string) => command({ type: "cancel", txnId: id });
+export const retrySend = (id: string) => command({ type: "retry", txnId: id });
+export const discardSend = (roomId: string, id: string) => command({ type: "discard", roomId, txnId: id });
 
 export const previewFor = (id?: string) => (id ? uploadPreviews.get(id)?.url : undefined);
 

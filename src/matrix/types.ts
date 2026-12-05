@@ -231,6 +231,8 @@ export type WorkerCommand =
   | { type: "download"; id: number; url: string }
   | { type: "media"; id: number; file: File }
   | { type: "cancel"; txnId: string }
+  | { type: "retry"; txnId: string }
+  | { type: "discard"; roomId: string; txnId: string }
   | { type: "redact"; roomId: string; txnId: string; eventId: string }
   | { type: "fetch"; roomId: string; eventId: string }
   | { type: "markUnread"; roomId: string }

@@ -1,18 +1,23 @@
 import type { History, HistoryOp, Timeline, TimelineEvent, TimelineOp } from "./types";
 
+const matches = (existing: TimelineEvent, event: TimelineEvent) =>
+  existing.id === event.id || (event.txnId !== undefined && existing.txnId === event.txnId);
+
 const merge = (events: TimelineEvent[], incoming: TimelineEvent[]) =>
   incoming.reduce((next, event) => {
-    const index = next.findLastIndex(
-      (existing) =>
-        existing.id === event.id || (event.txnId !== undefined && existing.txnId === event.txnId),
-    );
-    return index < 0 ? [...next, event] : next.with(index, event);
+    const delivered = next.findIndex((existing) => existing.id === event.id);
+    const index = delivered < 0 ? next.findLastIndex((existing) => matches(existing, event)) : delivered;
+    if (index < 0) return [...next, event];
+    return next.with(index, event).filter((existing, position) => position === index || !matches(existing, event));
   }, events);
+
+const unsent = (events: TimelineEvent[], incoming: TimelineEvent[]) =>
+  events.filter((event) => event.status && !incoming.some((other) => matches(event, other)));
 
 export function applyTimeline(timeline: Timeline | undefined, op: TimelineOp): Timeline {
   const events = timeline?.events ?? [];
   if (op.mode === "reset") {
-    return { events: merge([], op.events), prevBatch: op.prevBatch ?? undefined, start: op.prevBatch === null };
+    return { events: [...merge([], op.events), ...unsent(events, op.events)], prevBatch: op.prevBatch ?? undefined, start: op.prevBatch === null };
   }
   if (op.mode === "remove") {
     const removed = new Set(op.events.map((event) => event.id));

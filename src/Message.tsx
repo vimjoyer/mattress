@@ -31,6 +31,7 @@ import {
   Pin,
   PinOff,
   Reply,
+  RotateCw,
   SmilePlus,
   Trash2,
   TriangleAlert,
@@ -45,7 +46,7 @@ import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./c
 import { findUnicode } from "./emoji";
 import { openEmojiPicker } from "./EmojiPicker";
 import { linkify, plainText, sanitize } from "./html";
-import { fetchEvent, memberOf, react, redact, setPinned, state } from "./matrix/client";
+import { discardSend, fetchEvent, memberOf, react, redact, retrySend, setPinned, state } from "./matrix/client";
 import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
 import { emojiUrl, sourceOf } from "./matrix/media";
@@ -1036,6 +1037,14 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
               <div class="send-error">
                 <TriangleAlert size={14} />
                 Not sent
+                <button type="button" onClick={() => retrySend(props.event.txnId!)}>
+                  <RotateCw size={13} />
+                  Retry
+                </button>
+                <button type="button" onClick={() => discardSend(view.roomId, props.event.txnId!)}>
+                  <Trash2 size={13} />
+                  Delete
+                </button>
               </div>
             </Show>
           </div>
