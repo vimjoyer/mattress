@@ -306,7 +306,13 @@
   padding-top: 1.25rem;
 }
 
+.member-skeleton .skeleton-line {
+  flex-shrink: 1;
+  max-width: calc(100% - 1rem);
+}
+
 .member-skeleton > .skeleton-line {
+  display: block;
   margin: 0 0.5rem 0.75rem;
 }
 

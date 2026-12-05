@@ -16,7 +16,8 @@ export function applyTimeline(timeline: Timeline | undefined, op: TimelineOp): T
   }
   if (op.mode === "remove") {
     const removed = new Set(op.events.map((event) => event.id));
-    return { ...(timeline ?? { start: false }), events: events.filter((event) => !removed.has(event.id)) };
+    if (!timeline || !events.some((event) => removed.has(event.id))) return timeline ?? { events, start: false };
+    return { ...timeline, events: events.filter((event) => !removed.has(event.id)) };
   }
   if (op.mode === "prepend") {
     const known = new Set(events.map((event) => event.id));

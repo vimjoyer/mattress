@@ -1,8 +1,8 @@
-import { createEffect, createMemo, createResource, For, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { File, Lock, LoaderCircle, Trash2, TriangleAlert } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
-import { loadOlder, markRead, memberOf, state } from "./matrix/client";
+import { loadOlder, markRead, memberOf, previewFor, releasePreview, state } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { openProfile } from "./Profile";
@@ -79,12 +79,28 @@ function Image(props: { event: TimelineEvent }) {
     () => props.event.content.url as string | undefined,
     (mxc) => mediaUrl(mxc, 800, "scale"),
   );
+  const [decoded, setDecoded] = createSignal<string>();
+  createEffect(() => {
+    const remote = url();
+    const txnId = props.event.txnId;
+    if (!remote || !previewFor(txnId)) return;
+    const image = document.createElement("img");
+    image.src = remote;
+    void image
+      .decode()
+      .catch(() => {})
+      .then(() => {
+        setDecoded(remote);
+        releasePreview(txnId);
+      });
+  });
+  const src = () => decoded() ?? previewFor(props.event.txnId) ?? url();
   return (
     <div
       class="media"
       style={{ width: `${size().width}px`, "aspect-ratio": `${size().width} / ${size().height}` }}
     >
-      <Show when={props.event.preview ?? url()}>{(src) => <img src={src()} alt={props.event.content.body ?? ""} />}</Show>
+      <Show when={src()}>{(source) => <img src={source()} alt={props.event.content.body ?? ""} />}</Show>
       <UploadProgress event={props.event} />
     </div>
   );

@@ -21,7 +21,7 @@ const readUpTo = new Map<string, string>();
 const directWaiters = new Map<string, (roomId?: string) => void>();
 const calls = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
 let nextCall = 0;
-const previews = new Map<string, { roomId: string; url: string; shown: boolean }>();
+const previews = new Map<string, { roomId: string; url: string }>();
 
 export { state };
 
@@ -46,11 +46,12 @@ function handle(event: WorkerEvent) {
           for (const id of event.removed) delete rooms[id];
         }),
       );
+      releasePreviews((preview) => event.removed.includes(preview.roomId));
       for (const room of event.rooms) setState("rooms", room.id, reconcile(room));
       break;
     case "timeline":
       setState("timelines", event.roomId, (timeline) => applyTimeline(timeline, event.op));
-      releasePreviews(event.roomId);
+      if (event.op.mode === "remove") for (const removed of event.op.events) releasePreview(removed.txnId);
       break;
     case "members":
       setState("members", event.roomId, (members) => ({ ...members, ...event.members }));
@@ -91,6 +92,7 @@ export function stopClient() {
   worker?.terminate();
   worker = undefined;
   readUpTo.clear();
+  releasePreviews(() => true);
   setState(reconcile(empty()));
 }
 
@@ -108,21 +110,23 @@ export const sendMessage = (roomId: string, content: Record<string, unknown>) =>
 export function uploadFile(roomId: string, file: File, content: Record<string, unknown> = {}) {
   const txnId = newTxnId();
   const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
-  if (preview) previews.set(txnId, { roomId, url: preview, shown: false });
-  command({ type: "upload", roomId, txnId, file, content, preview });
+  if (preview) previews.set(txnId, { roomId, url: preview });
+  command({ type: "upload", roomId, txnId, file, content });
 }
 
 export const cancelUpload = (txnId: string) => command({ type: "cancel", txnId });
 
-function releasePreviews(roomId: string) {
-  for (const [txnId, preview] of previews) {
-    if (preview.roomId !== roomId) continue;
-    const shown = state.timelines[roomId]?.events.some((event) => event.preview === preview.url) ?? false;
-    if (shown) preview.shown = true;
-    if (shown || !preview.shown) continue;
-    URL.revokeObjectURL(preview.url);
-    previews.delete(txnId);
-  }
+export const previewFor = (txnId?: string) => (txnId ? previews.get(txnId)?.url : undefined);
+
+export function releasePreview(txnId?: string) {
+  const preview = txnId ? previews.get(txnId) : undefined;
+  if (!preview) return;
+  URL.revokeObjectURL(preview.url);
+  previews.delete(txnId!);
+}
+
+function releasePreviews(matches: (preview: { roomId: string; url: string }) => boolean) {
+  for (const [txnId, preview] of previews) if (matches(preview)) releasePreview(txnId);
 }
 
 export function markRead(roomId: string, eventId: string) {

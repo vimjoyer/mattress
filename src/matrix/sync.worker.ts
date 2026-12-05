@@ -491,7 +491,7 @@ function uploadMedia(txnId: string, file: File, onProgress: (progress: number) =
   }).finally(() => uploads.delete(txnId));
 }
 
-async function upload(roomId: string, txnId: string, file: File, extra: Record<string, unknown>, preview?: string) {
+async function upload(roomId: string, txnId: string, file: File, extra: Record<string, unknown>) {
   const msgtype = msgtypeFor(file.type);
   const measured = Promise.all([uploadEchoes.get(roomId), msgtype === "m.image" ? dimensions(file) : {}]);
   uploadEchoes.set(roomId, measured);
@@ -511,7 +511,6 @@ async function upload(roomId: string, txnId: string, file: File, extra: Record<s
     ts: Date.now(),
     content,
     status: "sending",
-    preview,
     progress: 0,
   };
   applyOp(roomId, { mode: "append", events: [echo] });
@@ -538,7 +537,8 @@ async function upload(roomId: string, txnId: string, file: File, extra: Record<s
   uploadQueues.set(roomId, sent);
   await sent.catch((error) =>
     error instanceof DOMException && error.name === "AbortError"
-      ? applyOp(roomId, { mode: "remove", events: [echo] })
+      ? timelines.get(roomId)?.events.some((event) => event.id === echo.id) &&
+        applyOp(roomId, { mode: "remove", events: [echo] })
       : update({ status: "failed", progress: undefined }),
   );
 }
@@ -642,9 +642,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});
   if (command.type === "send") void send(command.roomId, command.txnId, command.content);
-  if (command.type === "upload") {
-    void upload(command.roomId, command.txnId, command.file, command.content, command.preview);
-  }
+  if (command.type === "upload") void upload(command.roomId, command.txnId, command.file, command.content);
   if (command.type === "cancel") uploads.get(command.txnId)?.abort();
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
