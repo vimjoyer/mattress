@@ -1,6 +1,7 @@
 .audio {
   display: grid;
   gap: 0.35rem;
+  grid-template-columns: minmax(0, 1fr);
   width: min(100%, 24rem);
   margin: 0.25rem 0;
   padding: 0.5rem 0.6rem;
@@ -74,7 +75,7 @@
   display: flex;
   flex: 1;
   align-items: center;
-  min-width: 4rem;
+  min-width: 0;
   height: 2rem;
   cursor: pointer;
   touch-action: none;

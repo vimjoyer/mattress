@@ -45,7 +45,7 @@ import { linkify, plainText, sanitize } from "./html";
 import { fetchEvent, memberOf, react, redact, setPinned, state } from "./matrix/client";
 import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
-import { mediaUrl } from "./matrix/media";
+import { emojiUrl, sourceOf } from "./matrix/media";
 import { latestContent, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
@@ -54,11 +54,29 @@ import { openMenu, type MenuItem } from "./menu";
 import { Poll, pollOf, pollText } from "./Poll";
 import { LinkPreviews } from "./Preview";
 import { openProfile, powerLevel, roleOf } from "./Profile";
-import { fullTimeFormat, showHiddenEvents, showUsernames, timeFormat, viewSource } from "./settings";
+import { openSettings } from "./SettingsHost";
+import {
+  animatedEmoji,
+  bigEmoji,
+  density,
+  encryptedImages,
+  encryptedUrlPreviews,
+  fullTimeFormat,
+  groupMinutes,
+  learnReactions,
+  quickReactions as pinnedReactions,
+  relativeTimes,
+  showHiddenEvents,
+  showJoinLeave,
+  showProfileChanges,
+  showReadReceipts,
+  showUsernames,
+  timeFormat,
+  urlPreviews,
+  viewSource,
+} from "./settings";
 import "./Message.css";
 
-const groupGap = 7 * 60 * 1000;
-const defaultReactions = ["👍", "❤️", "😂"];
 const undecryptableText: Record<Undecryptable, string> = {
   missing: "Waiting for the key",
   partial: "This session got the key after this message",
@@ -90,10 +108,20 @@ export const isVisible = (event: TimelineEvent) => {
   if (showHiddenEvents()) return true;
   if (!noticeTypes.has(event.type)) return false;
   if (event.type === "m.room.member") {
-    return event.content.membership !== "join" || event.prev?.membership !== "join";
+    if (isProfileChange(event)) return showProfileChanges();
+    return showJoinLeave() || !isJoinOrLeave(event);
   }
   return true;
 };
+
+const isProfileChange = (event: TimelineEvent) =>
+  event.type === "m.room.member" &&
+  event.content.membership === "join" &&
+  event.prev?.membership === "join";
+
+const isJoinOrLeave = (event: TimelineEvent) =>
+  event.content.membership === "join" ||
+  (event.content.membership === "leave" && event.sender === event.stateKey);
 
 const replyId = (event: TimelineEvent): string | undefined => {
   const relation = event.content["m.relates_to"];
@@ -105,8 +133,33 @@ export const sameDay = (a: number, b: number) => new Date(a).toDateString() === 
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
 const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: "auto", style: "short" });
 
+const [now, setNow] = createSignal(Date.now());
+
+createRoot(() =>
+  createEffect(() => {
+    if (!relativeTimes()) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 20000);
+    onCleanup(() => clearInterval(timer));
+  }),
+);
+
+const [fontsReady, setFontsReady] = createSignal(false);
+void document.fonts.ready.then(() => setFontsReady(true));
+
+createRoot(() =>
+  createEffect(() => {
+    fontsReady();
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.font = `100px ${getComputedStyle(document.body).fontFamily}`;
+    const sample = timeFormat().format(new Date(2000, 0, 1, 22, 22, 22)).replace(/\d/g, "0");
+    document.documentElement.style.setProperty("--stamp", `${context.measureText(sample).width / 100 + 0.15}em`);
+  }),
+);
+
 const ago = (ts: number) => {
-  const minutes = Math.round((ts - Date.now()) / 60000);
+  const minutes = Math.round((ts - now()) / 60000);
+  if (minutes === 0) return relativeFormat.format(0, "second");
   if (minutes > -60) return relativeFormat.format(minutes, "minute");
   const hours = Math.round(minutes / 60);
   return hours > -24
@@ -114,6 +167,8 @@ const ago = (ts: number) => {
     : relativeFormat.format(Math.round(hours / 24), "day");
 };
 export const listFormat = new Intl.ListFormat(undefined);
+
+const stamp = (ts: number) => (relativeTimes() && now() - ts < 864e5 ? ago(ts) : timeFormat().format(ts));
 
 const dayLabel = (ts: number) => {
   const today = new Date();
@@ -243,13 +298,14 @@ function Body(props: { event: TimelineEvent; name: string }) {
   const content = createMemo(() => latestContent(props.event, view.related));
   const text = () => stripReplyFallback(String(content().body ?? ""));
   const deleted = () => props.event.redacted || view.related.redacted[props.event.id];
+  const blocked = () => !!state.rooms[view.roomId]?.encrypted && !encryptedImages();
   return (
     <Switch
       fallback={
         <div
           class="body"
           classList={{
-            jumbo: emojiOnly.test(text()),
+            jumbo: bigEmoji() && emojiOnly.test(text()),
             notice: content().msgtype === "m.notice",
             "server-notice": content().msgtype === "m.server_notice",
             html: isHtml(content()),
@@ -283,10 +339,25 @@ function Body(props: { event: TimelineEvent; name: string }) {
         </div>
       </Match>
       <Match when={props.event.type === "m.room.encrypted"}>
-        <div class="body muted">
-          <Lock size={14} />
-          {undecryptableText[props.event.undecryptable ?? "missing"]}
-        </div>
+        <Show
+          when={!state.crypto.verified || !state.crypto.backup}
+          fallback={
+            <div class="body muted">
+              <Lock size={14} />
+              {undecryptableText[props.event.undecryptable ?? "missing"]}
+            </div>
+          }
+        >
+          <button
+            class="body muted key-help"
+            type="button"
+            title="Verify this session or enter your recovery key to read this"
+            onClick={() => openSettings("encryption")}
+          >
+            <Lock size={14} />
+            {undecryptableText[props.event.undecryptable ?? "missing"]}
+          </button>
+        </Show>
       </Match>
       <Match when={pollOf(content())}>
         <Poll roomId={view.roomId} event={props.event} content={content()} related={view.related} />
@@ -295,16 +366,17 @@ function Body(props: { event: TimelineEvent; name: string }) {
         <Image
           event={props.event}
           content={content()}
+          blocked={blocked()}
           onOpen={() => openLightbox(view.roomId, props.event.id, [...view.byId().values()])}
         />
       </Match>
-      <Match when={content().msgtype === "m.video" && content().url}>
+      <Match when={content().msgtype === "m.video" && sourceOf(content())}>
         <Video event={props.event} content={content()} />
       </Match>
       <Match when={content().msgtype === "m.location" && locationOf(content())}>
         <LocationCard content={content()} />
       </Match>
-      <Match when={content().msgtype === "m.audio" && content().url}>
+      <Match when={content().msgtype === "m.audio" && sourceOf(content())}>
         <AudioPlayer event={props.event} content={content()} />
       </Match>
       <Match when={["m.file", "m.video", "m.audio"].includes(content().msgtype)}>
@@ -359,8 +431,8 @@ function ReplyPreview(props: { eventId: string }) {
 
 function ReactionKey(props: { value: string }) {
   const [url] = createResource(
-    () => (props.value.startsWith("mxc://") ? props.value : undefined),
-    (mxc) => mediaUrl(mxc, 64, "scale"),
+    () => (props.value.startsWith("mxc://") ? { mxc: props.value, animated: animatedEmoji() } : undefined),
+    ({ mxc, animated }) => emojiUrl(mxc, animated),
   );
   return (
     <Show when={props.value.startsWith("mxc://")} fallback={<span class="reaction-key">{props.value}</span>}>
@@ -433,10 +505,12 @@ addEventListener("blur", () => setShiftHeld(false));
 const quickReactions = () =>
   [
     ...new Set([
-      ...Object.entries(usage())
-        .sort((a, b) => b[1] - a[1])
-        .map(([key]) => key),
-      ...defaultReactions,
+      ...(learnReactions()
+        ? Object.entries(usage())
+            .sort((a, b) => b[1] - a[1])
+            .map(([key]) => key)
+        : []),
+      ...pinnedReactions(),
     ]),
   ].slice(0, 3);
 
@@ -581,6 +655,7 @@ function noticeText(event: TimelineEvent, name: string) {
   if (event.type === "m.room.topic") return `${name} changed the topic`;
   if (event.type !== "m.room.member") return `${name} sent ${event.type}`;
   const target = content.displayname || localpart(event.stateKey ?? "");
+  if (isProfileChange(event)) return profileText(event, target);
   switch (content.membership) {
     case "join":
       return `${target} joined`;
@@ -597,6 +672,19 @@ function noticeText(event: TimelineEvent, name: string) {
   }
 }
 
+function profileText(event: TimelineEvent, target: string) {
+  const before = event.prev?.displayname || localpart(event.stateKey ?? "");
+  if (event.content.displayname !== event.prev?.displayname) {
+    if (!event.content.displayname) return `${before} removed their display name`;
+    return event.prev?.displayname
+      ? `${before} changed their name to ${target}`
+      : `${before} set their name to ${target}`;
+  }
+  if (event.content.avatar_url !== event.prev?.avatar_url)
+    return event.content.avatar_url ? `${target} changed their avatar` : `${target} removed their avatar`;
+  return `${target} updated their profile`;
+}
+
 const names = (roomId: string, userIds: string[]) => {
   const unique = [...new Set(userIds)].map((id) => nameOf(roomId, id));
   return unique.length > 3
@@ -606,7 +694,8 @@ const names = (roomId: string, userIds: string[]) => {
 
 function runSummary(roomId: string, events: TimelineEvent[]) {
   const target = (event: TimelineEvent) => event.stateKey ?? event.sender;
-  const members = events.filter((event) => event.type === "m.room.member");
+  const profiles = events.filter(isProfileChange);
+  const members = events.filter((event) => event.type === "m.room.member" && !isProfileChange(event));
   const by = (membership: string) =>
     members.filter((event) => event.content.membership === membership).map(target);
   const left = members.filter(
@@ -615,7 +704,7 @@ function runSummary(roomId: string, events: TimelineEvent[]) {
   const removed = members.filter(
     (event) => event.content.membership === "leave" && event.sender !== event.stateKey,
   );
-  const changes = events.length - members.length;
+  const changes = events.length - members.length - profiles.length;
   return [
     by("join").length ? `${names(roomId, by("join"))} joined` : "",
     by("invite").length
@@ -626,6 +715,7 @@ function runSummary(roomId: string, events: TimelineEvent[]) {
       ? `${names(roomId, removed.map(target))} ${removed.length > 1 ? "were" : "was"} removed`
       : "",
     by("ban").length ? `${names(roomId, by("ban"))} ${by("ban").length > 1 ? "were" : "was"} banned` : "",
+    profiles.length ? `${names(roomId, profiles.map(target))} updated their profile` : "",
     changes ? `${changes} room ${changes > 1 ? "changes" : "change"}` : "",
   ]
     .filter(Boolean)
@@ -638,7 +728,7 @@ function Notice(props: { event: TimelineEvent; name: string }) {
   const notice = () => (
     <div class="notice-row" classList={{ nested: run() !== undefined }}>
       <span>{noticeText(props.event, props.name)}</span>
-      <time title={fullTimeFormat().format(props.event.ts)}>{timeFormat().format(props.event.ts)}</time>
+      <time title={fullTimeFormat().format(props.event.ts)}>{stamp(props.event.ts)}</time>
     </div>
   );
   return (
@@ -654,7 +744,7 @@ function Notice(props: { event: TimelineEvent; name: string }) {
             >
               <ChevronRight size={14} class="notice-chevron" />
               <span>{runSummary(view.roomId, run().events)}</span>
-              <time>{timeFormat().format(run().events.at(-1)!.ts)}</time>
+              <time>{stamp(run().events.at(-1)!.ts)}</time>
             </button>
           </Show>
           <Show when={view.expanded(run().start)}>{notice()}</Show>
@@ -676,6 +766,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
   const head = createMemo(() => {
     const before = previous();
     return (
+      density() === "irc" ||
       newDay() ||
       view.isDivider(props.event.id) ||
       !before ||
@@ -683,7 +774,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
       !isMessage(before) ||
       before.id === view.thread ||
       before.sender !== props.event.sender ||
-      props.event.ts - before.ts > groupGap
+      props.event.ts - before.ts > groupMinutes() * 60000
     );
   });
   const profile = (event: MouseEvent & { currentTarget: HTMLElement }) =>
@@ -693,7 +784,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
   const previewable = () =>
     !props.event.redacted &&
     !view.related.redacted[props.event.id] &&
-    !state.rooms[view.roomId]?.encrypted &&
+    (state.rooms[view.roomId]?.encrypted ? encryptedUrlPreviews() : urlPreviews()) &&
     ["m.text", "m.notice", "m.emote"].includes(latestContent(props.event, view.related).msgtype);
   const role = () => roleOf(powerLevel(state.rooms[view.roomId], props.event.sender));
   const mentioned = createMemo(() => {
@@ -738,7 +829,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
         >
           <Show when={reply()}>{(id) => <ReplyPreview eventId={id()} />}</Show>
           <Show
-            when={head()}
+            when={head() && density() === "cozy"}
             fallback={
               <time class="gutter-time" title={fullTimeFormat().format(props.event.ts)}>
                 {timeFormat().format(props.event.ts)}
@@ -764,7 +855,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
                 <Show when={role()}>
                   <span class="role">{role()}</span>
                 </Show>
-                <time title={fullTimeFormat().format(props.event.ts)}>{timeFormat().format(props.event.ts)}</time>
+                <time title={fullTimeFormat().format(props.event.ts)}>{stamp(props.event.ts)}</time>
               </header>
             </Show>
             <Body event={props.event} name={name()} />
@@ -784,7 +875,9 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
               </div>
             </Show>
           </div>
-          <ReadBy eventId={props.event.id} />
+          <Show when={showReadReceipts()}>
+            <ReadBy eventId={props.event.id} />
+          </Show>
           <Show when={actionable() && view.hovered(props.event.id)}>
             <Toolbar event={props.event} />
           </Show>

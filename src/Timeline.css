@@ -12,6 +12,7 @@
   flex-direction: column-reverse;
   overflow-y: auto;
   overscroll-behavior: contain;
+  container-type: inline-size;
 }
 
 .timeline-content {
@@ -305,4 +306,33 @@
 
 .edit-added {
   color: var(--green);
+}
+
+:root:not([data-density="cozy"]) :is(.notice-row, .notice-summary) {
+  gap: 0.6rem;
+  padding-left: 1rem;
+  contain-intrinsic-size: auto var(--body-line);
+}
+
+:root:not([data-density="cozy"]) :is(.notice-row, .notice-summary) time {
+  flex: none;
+  order: -1;
+  width: var(--stamp);
+  text-align: right;
+}
+
+:root:not([data-density="cozy"]) .notice-chevron {
+  margin-right: 0;
+}
+
+:root[data-density="compact"] .notice-row.nested > span {
+  margin-left: calc(0.875rem + 0.6rem);
+}
+
+:root[data-density="irc"] .notice-row > span {
+  margin-left: calc(var(--nick) + 0.6rem);
+}
+
+:root[data-density="irc"] .notice-chevron {
+  margin-left: calc(var(--nick) - 0.875rem);
 }

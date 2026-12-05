@@ -701,3 +701,126 @@
 .hljs-strong {
   font-weight: 700;
 }
+
+.key-help {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.key-help:hover {
+  color: var(--text-soft);
+  text-decoration: underline;
+}
+
+:root {
+  --body-line: calc(0.97rem * 1.45);
+  --nick: clamp(4.5rem, 18cqi, 9rem);
+}
+
+:root:not([data-density="cozy"]) .message {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.6rem;
+  padding-block: 0.08rem;
+  contain-intrinsic-size: auto var(--body-line);
+}
+
+:root:not([data-density="cozy"]) .gutter-time {
+  grid-column: 1;
+  align-self: start;
+  width: var(--stamp);
+  font-size: 0.72rem !important;
+  line-height: var(--body-line);
+  text-align: right;
+  translate: 0 0.06rem;
+}
+
+:root:not([data-density="cozy"]) .message header {
+  line-height: var(--body-line);
+}
+
+:root:not([data-density="cozy"]) .message header > time {
+  display: none;
+}
+
+:root:not([data-density="cozy"]) .message .reply {
+  grid-column: -2;
+}
+
+:root:not([data-density="cozy"]) .reply::before {
+  display: none;
+}
+
+:root:not([data-density="cozy"]) .body.jumbo {
+  font-size: 1.35rem;
+  line-height: var(--body-line);
+}
+
+:root:not([data-density="cozy"]) .body.jumbo .inline-image {
+  height: 1.5em;
+}
+
+:root[data-density="compact"] .message.head {
+  margin-top: 0.45rem;
+  padding-top: 0.08rem;
+  contain-intrinsic-size: auto var(--body-line);
+}
+
+:root[data-density="compact"] .message.head .gutter-time {
+  opacity: 1;
+}
+
+:root[data-density="compact"] .message header {
+  float: left;
+  max-width: 100%;
+  margin-right: 0.45rem;
+}
+
+:root[data-density="compact"] .message-main > :not(header, .body),
+:root[data-density="compact"] .body > :is(pre, table, blockquote, ul, ol, details, hr, h1, h2, h3, h4, h5, h6) {
+  clear: left;
+}
+
+:root[data-density="irc"] .message {
+  grid-template-columns: auto var(--nick) minmax(0, 1fr);
+}
+
+:root[data-density="irc"] .message.head {
+  margin-top: 0;
+  padding-top: 0.08rem;
+}
+
+:root[data-density="irc"] .gutter-time {
+  opacity: 1;
+}
+
+:root[data-density="irc"] :is(.message-main, .message header) {
+  display: contents;
+}
+
+:root[data-density="irc"] .message header > .sender {
+  align-self: start;
+  grid-column: 2;
+  justify-self: end;
+  max-width: 100%;
+  text-align: right;
+}
+
+:root[data-density="irc"] .message header > :not(.sender) {
+  display: none;
+}
+
+:root[data-density="irc"] .message-main > :not(header) {
+  grid-column: 3;
+  min-width: 0;
+}
+
+@container (max-width: 600px) {
+  .message {
+    padding-right: 2rem;
+  }
+}

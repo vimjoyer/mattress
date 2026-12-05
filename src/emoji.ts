@@ -26,19 +26,6 @@ type Raw = {
   skins?: { hexcode: string; unicode: string }[];
 };
 
-export const groups = [
-  "Smileys & emotion",
-  "People & body",
-  "Components",
-  "Animals & nature",
-  "Food & drink",
-  "Travel & places",
-  "Activities",
-  "Objects",
-  "Symbols",
-  "Flags",
-];
-
 type Use = { count: number; last: number };
 
 const frequentKey = "mattress.emoji.frequent";

@@ -269,4 +269,13 @@
   font-weight: 700;
   white-space: nowrap;
   translate: -50% -50%;
+  transition: background var(--quick) var(--ease);
+}
+
+.media.image:has(.media-reveal) {
+  cursor: pointer;
+}
+
+.media.image:hover .media-reveal {
+  background: var(--bg-deep);
 }

@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, Show, type JSX } from "solid-js";
 import {
   Download,
-  Eye,
   EyeOff,
   File,
   FileArchive,
@@ -10,15 +9,16 @@ import {
   FileImage,
   FileText,
   FileVideo,
+  ImageIcon,
   LoaderCircle,
   Play,
   X,
 } from "lucide-solid";
 import { blurhashUrl } from "./blurhash";
 import { cancelUpload, previewFor, releasePreview } from "./matrix/client";
-import { isEncrypted, mediaUrl, sourceOf, thumbnailSourceOf, type MediaSource } from "./matrix/media";
+import { mediaUrl, sourceOf, thumbnailSourceOf, type MediaSource } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
-import { autoplayMedia, encryptedImages } from "./settings";
+import { autoplayMedia, imageSize } from "./settings";
 import { observeVisible } from "./visible";
 import "./Media.css";
 
@@ -56,8 +56,10 @@ const placeholder = (info: Content) => {
   return url ? `url(${url})` : undefined;
 };
 
+export const mediaBounds = () => ({ width: Math.round(imageSize() * 1.3), height: imageSize() });
+
 const boxStyle = (info: Content) => {
-  const size = fit(info, 420, 340);
+  const size = fit(info, mediaBounds().width, mediaBounds().height);
   return {
     width: `${size.width}px`,
     "aspect-ratio": `${size.width} / ${size.height}`,
@@ -131,16 +133,21 @@ function Spoiler(props: { content: Content; children: (revealed: () => boolean) 
   );
 }
 
-export function Image(props: { event: TimelineEvent; content: Content; onOpen: () => void }) {
+export function Image(props: {
+  event: TimelineEvent;
+  content: Content;
+  blocked?: boolean;
+  onOpen: () => void;
+}) {
   const [near, setNear] = createSignal(false);
   const [loaded, setLoaded] = createSignal(false);
   const [shown, setShown] = createSignal(false);
-  const allowed = () => shown() || encryptedImages() || !isEncrypted(sourceOf(props.content));
+  const hidden = () => props.blocked && !shown();
   const info = () => (props.content.info ?? {}) as Content;
   const animated = () =>
     info().mimetype === "image/gif" && autoplayMedia() && (info().size ?? 0) < autoplayLimit;
   const [remote] = createResource(
-    () => (near() && allowed() ? sourceOf(props.content) : undefined),
+    () => (near() && !hidden() ? sourceOf(props.content) : undefined),
     async (source) => {
       const url = await (animated() ? mediaUrl(source) : thumbnailUrl(source));
       if (!url) return undefined;
@@ -151,19 +158,28 @@ export function Image(props: { event: TimelineEvent; content: Content; onOpen: (
     },
   );
   createEffect(() => remote() && releasePreview(props.event.txnId));
-  const src = () => remote() ?? previewFor(props.event.txnId);
+  const src = () => (hidden() ? undefined : remote()) ?? previewFor(props.event.txnId);
   return (
     <Spoiler content={props.content}>
       {() => (
         <button
           ref={(element) => observeVisible(element, (visible) => visible && setNear(true), preload)}
           class="media image"
-          classList={{ loaded: loaded() }}
+          classList={{ loaded: loaded() || hidden() }}
           type="button"
           style={boxStyle(info())}
-          aria-label={String(props.content.body || "Image")}
-          onClick={() => (allowed() ? props.event.progress === undefined && props.onOpen() : setShown(true))}
+          aria-label={hidden() ? "Show image" : String(props.content.body || "Image")}
+          onClick={() => {
+            if (hidden()) setShown(true);
+            else if (props.event.progress === undefined) props.onOpen();
+          }}
         >
+          <Show when={hidden()}>
+            <span class="media-reveal">
+              <ImageIcon size={16} />
+              Show image
+            </span>
+          </Show>
           <Show when={src()}>
             {(url) => (
               <img
@@ -173,12 +189,6 @@ export function Image(props: { event: TimelineEvent; content: Content; onOpen: (
                 onLoad={() => setLoaded(true)}
               />
             )}
-          </Show>
-          <Show when={!allowed()}>
-            <span class="media-reveal">
-              <Eye size={16} />
-              Show image
-            </span>
           </Show>
           <Show when={info().mimetype === "image/gif" && !animated()}>
             <span class="media-badge">GIF</span>

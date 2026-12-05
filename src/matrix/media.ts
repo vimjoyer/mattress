@@ -24,16 +24,15 @@ export const thumbnailSourceOf = (info: Record<string, any> = {}): MediaSource |
       ? info.thumbnail_url
       : undefined;
 
-export const isEncrypted = (source: MediaSource | undefined) => typeof source === "object";
-
 export function mediaUrl(
   source: MediaSource,
   size?: number,
   method: "crop" | "scale" = "crop",
+  animated?: boolean,
 ): Promise<string | undefined> {
   const encrypted = isFile(source);
   const mxc = encrypted ? source.url : source;
-  const key = encrypted ? `${mxc}@decrypted` : `${mxc}@${size ?? "full"}${method}`;
+  const key = encrypted ? `${mxc}@decrypted` : `${mxc}@${size ?? "full"}${method}${animated ?? ""}`;
   const cached = cache.get(key);
   if (cached) return cached;
   const current = session();
@@ -41,9 +40,10 @@ export function mediaUrl(
   if (!current || !parts) return Promise.resolve(undefined);
   const [, server, id] = parts;
   const base = `${current.homeserver}/_matrix/client/v1/media`;
+  const flag = animated === undefined ? "" : `&animated=${animated}`;
   const url =
     size && !encrypted
-      ? `${base}/thumbnail/${server}/${id}?width=${size}&height=${size}&method=${method}`
+      ? `${base}/thumbnail/${server}/${id}?width=${size}&height=${size}&method=${method}${flag}`
       : `${base}/download/${server}/${id}`;
   const result = fetch(url, { headers: { Authorization: `Bearer ${current.accessToken}` } })
     .then((response) => (response.ok ? response.blob() : undefined))
@@ -57,3 +57,6 @@ export function mediaUrl(
   cache.set(key, result);
   return result;
 }
+
+export const emojiUrl = (mxc: string, animated: boolean) =>
+  animated ? mediaUrl(mxc) : mediaUrl(mxc, 64, "scale", false);
