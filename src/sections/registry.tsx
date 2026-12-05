@@ -1,7 +1,7 @@
-import { createSignal, For, Match, Show, Switch } from "solid-js";
-import { Group, Row, Segmented, Toggle } from "../controls";
+import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { Field, Group, Row, Segmented, Toggle } from "../controls";
 import { playSound } from "../notify";
-import { setSetting, settings, type Settings } from "../settings";
+import { gifSearch, setSetting, settings, type Settings } from "../settings";
 
 type Choice = { value: string | number; label: string };
 
@@ -18,6 +18,7 @@ export type Entry = {
   label: string;
   hint?: string;
   control: Control;
+  after?: () => JSX.Element;
 };
 
 const toggle: Control = { kind: "toggle" };
@@ -65,6 +66,7 @@ export const entries: Entry[] = [
   { key: "animatedEmoji", section: "media", group: "Playback", label: "Animated emoji and avatars", control: toggle },
   { key: "imageSize", section: "media", group: "Images", label: "Image size", control: choice([200, "Small"], [320, "Medium"], [480, "Large"]) },
   { key: "encryptedImages", section: "media", group: "Images", label: "Show images in encrypted rooms", control: toggle },
+  { key: "gifSearch", section: "media", group: "GIFs", label: "GIF search", hint: "Search GIFs with Klipy in the picker.", control: toggle, after: () => <KlipyKey /> },
   { key: "urlPreviews", section: "media", group: "Link previews", label: "In rooms", control: toggle },
   { key: "encryptedUrlPreviews", section: "media", group: "Link previews", label: "In encrypted rooms", hint: "The server sees the links it previews.", control: toggle },
 
@@ -79,6 +81,27 @@ export const entries: Entry[] = [
   { key: "viewSource", section: "advanced", group: "Developer", label: "View source", hint: "Add View source to message menus.", control: toggle },
   { key: "showHiddenEvents", section: "advanced", group: "Developer", label: "Show hidden events", control: toggle },
 ];
+
+const klipyStorage = "mattress.klipyKey";
+
+function KlipyKey() {
+  const [key, setKey] = createSignal(localStorage.getItem(klipyStorage) ?? "");
+  return (
+    <div data-setting="klipyKey">
+      <Field
+        label="Klipy API key"
+        value={key()}
+        placeholder="Paste your key"
+        disabled={!gifSearch()}
+        onSave={async (next) => {
+          if (next) localStorage.setItem(klipyStorage, next);
+          else localStorage.removeItem(klipyStorage);
+          setKey(next);
+        }}
+      />
+    </div>
+  );
+}
 
 const reactionChoices = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🔥", "👀", "🙏", "✅", "💯", "🤔", "👏", "😍", "🙌", "😅"];
 
@@ -171,6 +194,7 @@ function Setting(props: { entry: Entry }) {
           </Row>
         </Match>
       </Switch>
+      {props.entry.after?.()}
     </div>
   );
 }

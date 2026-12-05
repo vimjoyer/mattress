@@ -7,9 +7,11 @@ import type {
   Calls,
   CryptoStatus,
   Member,
+  Presence,
   Room,
   Status,
   Timeline,
+  Trust,
   Verification,
   VerificationAction,
   WorkerCommand,
@@ -24,6 +26,9 @@ type State = {
   status: Status;
   crypto: CryptoStatus;
   verification?: Verification;
+  trust: Record<string, Trust>;
+  presence: Record<string, Presence>;
+  presenceSupported: boolean;
 };
 
 const empty = (): State => ({
@@ -33,6 +38,9 @@ const empty = (): State => ({
   profile: {},
   status: "connecting",
   crypto: { ready: false, identity: false, verified: false, recovery: false, backup: false, keys: { total: 0, backedUp: 0 } },
+  trust: {},
+  presence: {},
+  presenceSupported: true,
 });
 
 const [state, setState] = createStore<State>(empty());
@@ -83,6 +91,13 @@ function handle(event: WorkerEvent) {
       break;
     case "verification":
       setState({ verification: event.verification });
+      break;
+    case "trust":
+      setState("trust", event.trust);
+      break;
+    case "presence":
+      setState("presence", event.presence);
+      setState("presenceSupported", event.supported);
       break;
     case "reply": {
       const reply = replies.get(event.id);
@@ -139,6 +154,10 @@ export function pinRoom(roomId: string, order: number | undefined) {
 }
 
 export const verify = (action: VerificationAction) => command({ type: "verification", action });
+
+export const watchTrust = (userIds: string[]) => command({ type: "trust", userIds });
+
+export const watchPresence = (userIds: string[]) => command({ type: "presence", userIds });
 
 export function call<K extends keyof Calls>(name: K, ...args: Parameters<Calls[K]>) {
   return new Promise<unknown>((resolve, reject) => {

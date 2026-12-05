@@ -1,6 +1,7 @@
 import { createResource, Show } from "solid-js";
 import { colorFor } from "./colors";
 import { mediaUrl } from "./matrix/media";
+import { PresenceDot } from "./Presence";
 import "./Avatar.css";
 
 const initial = (name: string) =>
@@ -12,13 +13,14 @@ export function Avatar(props: {
   mxc?: string;
   size: number;
   square?: boolean;
+  presence?: string;
 }) {
   const [url] = createResource(
     () => (props.mxc ? { mxc: props.mxc, size: props.size } : undefined),
     ({ mxc, size }) => mediaUrl(mxc, Math.min(size * 2, 512)),
   );
 
-  return (
+  const avatar = () => (
     <span
       class="avatar"
       classList={{ square: props.square }}
@@ -29,5 +31,14 @@ export function Avatar(props: {
         {(src) => <img src={src()} alt="" draggable={false} />}
       </Show>
     </span>
+  );
+
+  return (
+    <Show when={props.presence} fallback={avatar()}>
+      <span class="avatar-presence" style={{ "--size": `${props.size}px` }}>
+        {avatar()}
+        <PresenceDot userId={props.presence!} />
+      </span>
+    </Show>
   );
 }

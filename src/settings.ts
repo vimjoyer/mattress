@@ -51,7 +51,9 @@ export type Settings = {
   sendReadReceipts: boolean;
   sendTyping: boolean;
   viewSource: boolean;
+  gifSearch: boolean;
   developerMode: boolean;
+  presence: "online" | "unavailable" | "offline";
 };
 
 const storageKey = "mattress.settings";
@@ -102,7 +104,9 @@ export const defaults = (): Settings => ({
   sendReadReceipts: true,
   sendTyping: true,
   viewSource: false,
+  gifSearch: true,
   developerMode: false,
+  presence: "online",
 });
 
 const load = (): Settings => {
@@ -172,7 +176,9 @@ export const soundVolume = () => settings.soundVolume;
 export const sendReadReceipts = () => settings.sendReadReceipts;
 export const sendTyping = () => settings.sendTyping;
 export const viewSource = () => settings.viewSource;
+export const gifSearch = () => settings.gifSearch;
 export const developerMode = () => settings.developerMode;
+export const myPresence = () => settings.presence;
 
 export const { timeFormat, fullTimeFormat } = createRoot(() => {
   createEffect(() => {

@@ -1,0 +1,96 @@
+.presence-dot {
+  --dot: max(10px, calc(var(--size, 32px) * 0.3));
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: var(--dot);
+  height: var(--dot);
+  border: 2.5px solid var(--presence-ring, var(--bg-mid));
+  border-radius: 50%;
+  background: var(--gray);
+}
+
+.presence-dot.static {
+  position: static;
+  --dot: 10px;
+  border: 0;
+}
+
+.presence-dot.online {
+  background: var(--green);
+}
+
+.presence-dot.unavailable {
+  background: var(--yellow);
+}
+
+.presence-dot.offline {
+  background: none;
+  box-shadow: inset 0 0 0 2.5px var(--gray);
+}
+
+.trust-shield {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--gray);
+}
+
+.trust-shield.verified {
+  color: var(--aqua);
+}
+
+.trust-shield.warning {
+  color: var(--red);
+}
+
+.status-panel {
+  display: grid;
+  gap: 2px;
+  width: 15rem;
+  padding: 0.4rem;
+}
+
+.status-form {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.3rem;
+  padding-right: 0.25rem;
+  border-radius: var(--corner-small);
+  background: var(--bg-deep);
+}
+
+.status-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  outline: none;
+}
+
+.status-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.65rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.status-choice:hover,
+.status-choice.active {
+  background: var(--hover, var(--surface));
+  color: var(--text);
+}

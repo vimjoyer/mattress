@@ -6,6 +6,7 @@ import { applyTimeline } from "./timeline";
 import type {
   Calls,
   Member,
+  Presence,
   RawEvent,
   Room,
   Snapshot,
@@ -96,6 +97,10 @@ const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
 const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
+const presences = new Map<string, Presence>();
+let presenceUsers: string[] = [];
+let presenceSupported = true;
+let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const joining = new Set<string>();
 const leaving = new Set<string>();
 
@@ -324,6 +329,7 @@ async function loadOlm() {
       keys: (roomId, sessions) => void retryDecryption(roomId, sessions),
       status: (status) => post({ type: "crypto", status }),
       verification: (verification) => post({ type: "verification", verification }),
+      trust: (trust) => post({ type: "trust", trust }),
     });
     olm = module;
     for (const roomId of timelines.keys()) void retryDecryption(roomId);
@@ -585,6 +591,44 @@ function setProfile(next: Member) {
 
 const profilePath = (field: string) => `/_matrix/client/v3/profile/${encode(session.userId)}/${field}`;
 
+type PresenceStatus = { presence: Presence["presence"]; status_msg?: string; currently_active?: boolean };
+
+async function fetchPresence(userIds: string[]) {
+  const changed: Record<string, Presence> = {};
+  for (let index = 0; index < userIds.length && presenceSupported; index += 8) {
+    await Promise.all(
+      userIds.slice(index, index + 8).map(async (userId) => {
+        const result = await api<PresenceStatus>(`/_matrix/client/v3/presence/${encode(userId)}/status`).catch(
+          (error) => {
+            if (error instanceof MatrixError && ["M_FORBIDDEN", "M_UNRECOGNIZED"].includes(error.errcode) && userId === session.userId)
+              presenceSupported = false;
+            return undefined;
+          },
+        );
+        if (!result) return;
+        const next: Presence = { presence: result.presence, status: result.status_msg || undefined, active: result.currently_active };
+        if (JSON.stringify(next) !== JSON.stringify(presences.get(userId))) changed[userId] = next;
+        presences.set(userId, next);
+      }),
+    );
+  }
+  post({ type: "presence", presence: changed, supported: presenceSupported });
+}
+
+function pollPresence() {
+  clearTimeout(presenceTimer);
+  if (!presenceSupported) return;
+  presenceTimer = setTimeout(pollPresence, 60_000);
+  void fetchPresence(presenceUsers);
+}
+
+function watchPresence(userIds: string[]) {
+  const fresh = userIds.filter((userId) => !presences.has(userId));
+  presenceUsers = [...new Set([session.userId, ...userIds])].slice(0, 300);
+  if (!presenceTimer) pollPresence();
+  else if (fresh.length) void fetchPresence(fresh);
+}
+
 const calls: Calls = {
   async devices() {
     const [{ devices }, verified] = await Promise.all([
@@ -639,6 +683,14 @@ const calls: Calls = {
   exportKeys: async (passphrase) => (await needOlm()).exportKeys(passphrase),
   importKeys: async (data, passphrase) => (await needOlm()).importKeys(data, passphrase),
   recover: async (secret) => (await needOlm()).recover(secret),
+  setPresence: async (presence, status) => {
+    if (status === undefined && !presences.has(session.userId)) await fetchPresence([session.userId]);
+    await api(`/_matrix/client/v3/presence/${encode(session.userId)}/status`, {
+      method: "PUT",
+      body: JSON.stringify({ presence, status_msg: status ?? presences.get(session.userId)?.status ?? "" }),
+    });
+    void fetchPresence([session.userId]);
+  },
 };
 
 async function call(id: number, name: keyof Calls, args: unknown[]) {
@@ -688,5 +740,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "leave") void membership(command.roomId, "leave");
   if (command.type === "pin") void pin(command.roomId, command.order);
   if (command.type === "verification") void olm?.verification(command.action).catch((error) => console.error(error));
+  if (command.type === "trust") void olmReady.then(() => olm?.trust(command.userIds)).catch(() => {});
+  if (command.type === "presence") watchPresence(command.userIds);
   if (command.type === "call") void call(command.id, command.name, command.args);
 };

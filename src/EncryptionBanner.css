@@ -55,3 +55,12 @@
 .key-banner-main:hover strong {
   text-decoration: underline;
 }
+
+.key-banner.warning {
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+}
+
+.key-banner.warning .key-banner-icon {
+  background: color-mix(in srgb, var(--red) 18%, transparent);
+  color: var(--red);
+}

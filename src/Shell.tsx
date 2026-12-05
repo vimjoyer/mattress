@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from
 import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
 import { trackNotifications } from "./notify";
+import { trackPresence } from "./Presence";
 import { logout, type Session } from "./matrix/api";
 import { clearCache, clearCryptoStore } from "./matrix/cache";
 import { openRoom, startClient, state, stopClient } from "./matrix/client";
@@ -49,6 +50,7 @@ export function Shell(props: { session: Session }) {
   onMount(() => startClient(props.session));
   trackUnread();
   trackNotifications();
+  trackPresence();
   onCleanup(() => {
     stopClient();
     document.title = "Mattress";

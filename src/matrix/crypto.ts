@@ -12,6 +12,7 @@ import {
   KeysQueryRequest,
   KeysUploadRequest,
   OlmMachine,
+  OtherUserIdentity,
   OwnUserIdentity,
   RoomId,
   RoomMessageRequest,
@@ -38,7 +39,7 @@ import {
   type EncryptedSecret,
   type SecretKeyInfo,
 } from "./secrets";
-import type { CryptoStatus, RawEvent, Verification, VerificationAction } from "./types";
+import type { CryptoStatus, RawEvent, Trust, Verification, VerificationAction } from "./types";
 
 type Api = ReturnType<typeof authed>;
 
@@ -55,6 +56,7 @@ type Hooks = {
   keys: (roomId: string, sessions: Set<string>) => void;
   status: (status: CryptoStatus) => void;
   verification: (verification?: Verification) => void;
+  trust: (trust: Record<string, Trust>) => void;
 };
 
 export type E2ee = {
@@ -97,12 +99,15 @@ let sas: Sas | undefined;
 let startingSas = false;
 let accepted = false;
 let lastStatus = "";
+let knownSince: number | undefined;
+const watched = new Set<string>();
 const roomQueues = new Map<string, Promise<unknown>>();
 const roomUsers = new Map<string, string[]>();
 const accountData = new Map<string, Record<string, any>>();
 
 const me = () => new UserId(session.userId);
 const sinceKey = () => `todevice:${session.userId}:${session.deviceId}`;
+const knownKey = () => `devices:${session.userId}:${session.deviceId}`;
 const decryption = () => new DecryptionSettings(TrustRequirement.Untrusted);
 const accountPath = (type: string) => `/_matrix/client/v3/user/${encode(session.userId)}/account_data/${encode(type)}`;
 
@@ -113,6 +118,7 @@ export async function start(next: Session, nextApi: Api, nextHooks: Hooks) {
   await initAsync();
   machine = await OlmMachine.initialize(me(), new DeviceId(session.deviceId), cryptoStoreName(session));
   since = await readCache<string>(sinceKey()).catch(() => undefined);
+  knownSince = await readCache<number>(knownKey()).catch(() => undefined);
   machine.registerRoomKeyUpdatedCallback(async (infos) => {
     const rooms = new Map<string, Set<string>>();
     for (const info of infos) {
@@ -122,10 +128,22 @@ export async function start(next: Session, nextApi: Api, nextHooks: Hooks) {
     for (const [roomId, sessions] of rooms) hooks.keys(roomId, sessions);
   });
   machine.registerUserIdentityUpdatedCallback(async (userId) => {
-    if (userId.toString() === session.userId) void refreshStatus();
+    const id = userId.toString();
+    if (id === session.userId) {
+      void refreshStatus();
+      void pushTrust([...watched]);
+    } else if (watched.has(id)) void pushTrust([id]);
   });
   machine.registerDevicesUpdatedCallback(async (userIds) => {
-    if (userIds.includes(session.userId)) void refreshStatus();
+    if (userIds.includes(session.userId)) {
+      if (knownSince === undefined) {
+        knownSince = Date.now();
+        void writeCache(knownKey(), knownSince);
+      }
+      void refreshStatus();
+    }
+    const changed = userIds.filter((id) => watched.has(id));
+    if (changed.length) void pushTrust(changed);
   });
   machine.registerReceiveSecretCallback(async (name, value) => {
     if (name === secretNames.backup) await useBackupKey(value).catch(() => {});
@@ -269,9 +287,10 @@ export function flush() {
 }
 
 export async function refreshStatus() {
-  const [identity, device, counts, backup] = await Promise.all([
+  const [identity, device, devices, counts, backup] = await Promise.all([
     machine.getIdentity(me()),
     machine.getDevice(me(), new DeviceId(session.deviceId)),
+    machine.getUserDevices(me()),
     machine.roomKeyCounts(),
     machine.isBackupEnabled(),
   ]);
@@ -284,11 +303,48 @@ export async function refreshStatus() {
     keys: { total: counts.total, backedUp: counts.backedUp },
     sessionKey: machine.identityKeys.ed25519.toBase64(),
     version: getVersions().matrix_sdk_crypto,
+    newDevices: devices
+      .devices()
+      .filter(
+        (other) =>
+          knownSince !== undefined &&
+          other.deviceId.toString() !== session.deviceId &&
+          !other.isDeleted() &&
+          !other.isVerified() &&
+          Number(other.firstTimeSeen()) > knownSince,
+      )
+      .map((other) => ({ id: other.deviceId.toString(), name: other.displayName })),
   };
   const serialized = JSON.stringify(status);
   if (serialized === lastStatus) return;
   lastStatus = serialized;
   hooks.status(status);
+}
+
+async function trustOf(userId: string): Promise<Trust> {
+  const user = new UserId(userId);
+  const [identity, devices] = await Promise.all([machine.getIdentity(user), machine.getUserDevices(user)]);
+  if (!identity) return "unverified";
+  if (identity instanceof OtherUserIdentity && identity.hasVerificationViolation()) return "warning";
+  if (!identity.isVerified()) return "unverified";
+  const unsigned = devices.devices().some((device) => !device.isDeleted() && !device.isCrossSignedByOwner());
+  return unsigned ? "warning" : "verified";
+}
+
+async function pushTrust(userIds: string[]) {
+  if (!userIds.length) return;
+  const entries = await Promise.all(userIds.map(async (userId) => [userId, await trustOf(userId)] as const));
+  hooks.trust(Object.fromEntries(entries));
+}
+
+export async function trust(userIds: string[]) {
+  const fresh = userIds.filter((userId) => !watched.has(userId));
+  for (const userId of fresh) watched.add(userId);
+  if (fresh.length) {
+    await machine.updateTrackedUsers(fresh.map((userId) => new UserId(userId)));
+    void flush();
+  }
+  await pushTrust(userIds);
 }
 
 export async function verifiedDevices() {

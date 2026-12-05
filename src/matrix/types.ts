@@ -69,7 +69,12 @@ export type CryptoStatus = {
   keys: { total: number; backedUp: number };
   sessionKey?: string;
   version?: string;
+  newDevices?: { id: string; name?: string }[];
 };
+
+export type Trust = "verified" | "unverified" | "warning";
+
+export type Presence = { presence: "online" | "unavailable" | "offline"; status?: string; active?: boolean };
 
 export type Verification = {
   flowId: string;
@@ -102,6 +107,7 @@ export type Calls = {
   exportKeys: (passphrase: string) => Promise<string>;
   importKeys: (data: string, passphrase: string) => Promise<number>;
   recover: (secret: string) => Promise<void>;
+  setPresence: (presence: Presence["presence"], status?: string) => Promise<void>;
 };
 
 export type Snapshot = {
@@ -120,6 +126,8 @@ export type WorkerEvent =
   | { type: "status"; status: Status }
   | { type: "crypto"; status: CryptoStatus }
   | { type: "verification"; verification?: Verification }
+  | { type: "trust"; trust: Record<string, Trust> }
+  | { type: "presence"; presence: Record<string, Presence>; supported: boolean }
   | { type: "reply"; id: number; value?: unknown; error?: string }
   | { type: "signedOut" };
 
@@ -134,4 +142,6 @@ export type WorkerCommand =
   | { type: "leave"; roomId: string }
   | { type: "pin"; roomId: string; order?: number }
   | { type: "verification"; action: VerificationAction }
+  | { type: "trust"; userIds: string[] }
+  | { type: "presence"; userIds: string[] }
   | { type: "call"; id: number; name: keyof Calls; args: unknown[] };

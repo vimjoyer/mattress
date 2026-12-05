@@ -1,8 +1,9 @@
-import { createMemo, For, onMount, Show } from "solid-js";
+import { createEffect, createMemo, For, onMount, Show } from "solid-js";
 import { Check, ChevronLeft, Lock, Settings, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { joinRoom, leaveRoom, loadMembers, sendMessage, state } from "./matrix/client";
+import { joinRoom, leaveRoom, loadMembers, sendMessage, state, watchTrust } from "./matrix/client";
 import { goToRoom } from "./nav";
+import { TrustShield } from "./Presence";
 import { openRoomSettings } from "./SettingsHost";
 import { Timeline } from "./Timeline";
 
@@ -60,6 +61,9 @@ function MemberList(props: { roomId: string }) {
       .map(([id, member]) => ({ id, name: member.name || localpart(id), avatar: member.avatar }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
+  createEffect(() => {
+    if (state.rooms[props.roomId]?.encrypted) watchTrust(members().map((member) => member.id));
+  });
 
   return (
     <aside class="members" aria-label="Members">
@@ -70,8 +74,9 @@ function MemberList(props: { roomId: string }) {
       <For each={members()}>
         {(member) => (
           <div class="member">
-            <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} />
-            <span>{member.name}</span>
+            <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} presence={member.id} />
+            <span class="member-name">{member.name}</span>
+            <TrustShield roomId={props.roomId} userId={member.id} />
           </div>
         )}
       </For>

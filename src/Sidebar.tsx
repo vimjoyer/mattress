@@ -7,6 +7,7 @@ import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
+import { StatusPanel } from "./Presence";
 import { openRoomSettings, openSettings } from "./SettingsHost";
 import { sortable } from "./sortable";
 import { ThemePicker } from "./ThemePicker";
@@ -63,6 +64,7 @@ function RoomItem(props: { room: Room }) {
         mxc={props.room.avatar}
         size={32}
         square={!props.room.dm}
+        presence={props.room.dm && !props.room.invite ? props.room.dmUser : undefined}
       />
       <span class="room-item-name">{props.room.name}</span>
       <Show when={props.room.unread > 0}>
@@ -244,6 +246,8 @@ export function Sidebar() {
 
   const [themesOpen, setThemesOpen] = createSignal(false);
   let themeButton!: HTMLButtonElement;
+  const [statusOpen, setStatusOpen] = createSignal(false);
+  let statusButton!: HTMLButtonElement;
   const pinned = createMemo(() =>
     rooms()
       .filter((room) => room.pinned !== undefined && !room.invite)
@@ -309,16 +313,27 @@ export function Sidebar() {
       </div>
       <EncryptionBanner />
       <footer class="me">
-        <Avatar
-          id={session()?.userId ?? ""}
-          name={state.profile.name ?? session()?.userId ?? ""}
-          mxc={state.profile.avatar}
-          size={36}
-        />
-        <div class="me-names">
-          <span class="me-name">{state.profile.name ?? session()?.userId}</span>
-          <span class="me-id">{session()?.userId}</span>
-        </div>
+        <button
+          ref={statusButton}
+          class="me-button"
+          classList={{ active: statusOpen() }}
+          onClick={() => (state.presenceSupported ? setStatusOpen((open) => !open) : openSettings("account"))}
+          aria-label="Status"
+          aria-expanded={statusOpen()}
+          title="Set status"
+        >
+          <Avatar
+            id={session()?.userId ?? ""}
+            name={state.profile.name ?? session()?.userId ?? ""}
+            mxc={state.profile.avatar}
+            size={36}
+            presence={session()?.userId}
+          />
+          <span class="me-names">
+            <span class="me-name">{state.profile.name ?? session()?.userId}</span>
+            <span class="me-id">{state.presence[session()?.userId ?? ""]?.status ?? session()?.userId}</span>
+          </span>
+        </button>
         <button
           ref={themeButton}
           class="icon-button"
@@ -334,6 +349,14 @@ export function Sidebar() {
           <Settings size={18} />
         </button>
       </footer>
+      <Show when={statusOpen()}>
+        <div
+          class="popover status-popover"
+          ref={(element) => dismissable([element, statusButton], () => setStatusOpen(false))}
+        >
+          <StatusPanel />
+        </div>
+      </Show>
       <Show when={themesOpen()}>
         <div
           class="popover theme-popover"

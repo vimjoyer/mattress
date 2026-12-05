@@ -89,6 +89,7 @@ const statics: Hit[] = [
   { label: "Room notification levels", section: "notifications", anchor: "roomlevels" },
   { label: "Ignored users", section: "privacy", anchor: "ignored", hint: "Block" },
   { label: "Theme", section: "appearance", anchor: "theme", hint: "Colors" },
+  { label: "Klipy API key", section: "media", anchor: "klipyKey", hint: "GIF" },
   { label: "Emoji packs", section: "emoji" },
   { label: "Keyboard shortcuts", section: "keyboard", anchor: "shortcuts" },
   { label: "Clear cache and reload", section: "advanced", anchor: "cache" },
