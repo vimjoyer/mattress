@@ -24,7 +24,7 @@ import {
   type VerificationRequest,
 } from "@matrix-org/matrix-sdk-crypto-wasm";
 import { type authed, passwordAuth, type Session } from "./api";
-import { readCache, writeCache } from "./cache";
+import { cryptoStoreName, readCache, writeCache } from "./cache";
 import {
   decodeRecoveryKey,
   decryptSecret,
@@ -95,6 +95,7 @@ let queue = Promise.resolve();
 let request: VerificationRequest | undefined;
 let sas: Sas | undefined;
 let startingSas = false;
+let accepted = false;
 let lastStatus = "";
 const roomQueues = new Map<string, Promise<unknown>>();
 const roomUsers = new Map<string, string[]>();
@@ -105,14 +106,12 @@ const sinceKey = () => `todevice:${session.userId}:${session.deviceId}`;
 const decryption = () => new DecryptionSettings(TrustRequirement.Untrusted);
 const accountPath = (type: string) => `/_matrix/client/v3/user/${encode(session.userId)}/account_data/${encode(type)}`;
 
-export const storeName = (current: Session) => `mattress:${current.userId}:${current.deviceId}`;
-
 export async function start(next: Session, nextApi: Api, nextHooks: Hooks) {
   session = next;
   api = nextApi;
   hooks = nextHooks;
   await initAsync();
-  machine = await OlmMachine.initialize(me(), new DeviceId(session.deviceId), storeName(session));
+  machine = await OlmMachine.initialize(me(), new DeviceId(session.deviceId), cryptoStoreName(session));
   since = await readCache<string>(sinceKey()).catch(() => undefined);
   machine.registerRoomKeyUpdatedCallback(async (infos) => {
     const rooms = new Map<string, Set<string>>();
@@ -367,9 +366,9 @@ async function useBackupKey(base64: string) {
   await machine.importBackedUpRoomKeys(keys, () => {}, info.version);
 }
 
-export async function setupRecovery(password: string) {
+export async function setupRecovery(password: string, reset = false) {
   const crossSigning = await machine.crossSigningStatus();
-  if (!crossSigning.hasMaster || !crossSigning.hasSelfSigning || !crossSigning.hasUserSigning) {
+  if (reset || !crossSigning.hasMaster || !crossSigning.hasSelfSigning || !crossSigning.hasUserSigning) {
     const bootstrap = await machine.bootstrapCrossSigning(true);
     await send(bootstrap.uploadKeysRequest as KeysUploadRequest | undefined);
     await api("/_matrix/client/v3/keys/device_signing/upload", {
@@ -413,7 +412,8 @@ export async function setupRecovery(password: string) {
 
 function noticeRequest(event: RawEvent) {
   if (event.type !== "m.key.verification.request" || event.sender !== session.userId) return;
-  if (event.content.from_device === session.deviceId || request) return;
+  if (event.content.from_device === session.deviceId) return;
+  if (request && (accepted || request.weStarted()) && !request.isCancelled() && !request.isDone()) return;
   const incoming = machine.getVerificationRequest(me(), event.content.transaction_id);
   if (incoming) track(incoming);
 }
@@ -421,6 +421,7 @@ function noticeRequest(event: RawEvent) {
 function track(next: VerificationRequest) {
   request = next;
   sas = undefined;
+  accepted = false;
   next.registerChangesCallback(async () => {
     if (request === next) await update();
   });
@@ -442,7 +443,7 @@ async function update() {
     return;
   }
   const verification = describe(request);
-  if (verification.phase === "cancelled" && request.cancelInfo?.cancelCode() === "m.accepted") {
+  if (verification.phase === "cancelled" && (verification.incoming ? !accepted : request.cancelInfo?.cancelCode() === "m.accepted")) {
     request = undefined;
     return hooks.verification(undefined);
   }
@@ -483,7 +484,10 @@ export async function verification(action: VerificationAction) {
     return;
   }
   if (!request) return;
-  if (action === "accept") await send(request.acceptWithMethods([VerificationMethod.SasV1]));
+  if (action === "accept") {
+    accepted = true;
+    await send(request.acceptWithMethods([VerificationMethod.SasV1]));
+  }
   if (action === "confirm" && sas) for (const outgoing of await sas.confirm()) await send(outgoing);
   if (action === "mismatch") await send(sas?.cancelWithCode("m.mismatched_sas") ?? request.cancel());
   if (action === "cancel") await send(request.cancel());
@@ -494,4 +498,15 @@ export async function verification(action: VerificationAction) {
   }
   await update();
   await refreshStatus();
+}
+
+export async function exportKeys(passphrase: string) {
+  return OlmMachine.encryptExportedRoomKeys(await machine.exportRoomKeys(() => true), passphrase, 500000);
+}
+
+export async function importKeys(data: string, passphrase: string) {
+  const keys = OlmMachine.decryptExportedRoomKeys(data, passphrase);
+  const result = await machine.importExportedRoomKeys(keys, () => {});
+  await flush();
+  return result.importedCount;
 }

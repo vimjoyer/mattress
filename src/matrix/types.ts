@@ -96,7 +96,11 @@ export type Calls = {
   signOutDevices: (deviceIds: string[], password: string) => Promise<void>;
   setDisplayName: (name: string) => Promise<void>;
   setAvatar: (file: Blob) => Promise<void>;
-  setupRecovery: (password: string) => Promise<string>;
+  api: (path: string, method?: string, body?: unknown) => Promise<any>;
+  upload: (file: Blob) => Promise<string>;
+  setupRecovery: (password: string, reset?: boolean) => Promise<string>;
+  exportKeys: (passphrase: string) => Promise<string>;
+  importKeys: (data: string, passphrase: string) => Promise<number>;
   recover: (secret: string) => Promise<void>;
 };
 
@@ -124,7 +128,7 @@ export type WorkerCommand =
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }
   | { type: "send"; roomId: string; txnId: string; content: Record<string, unknown> }
-  | { type: "read"; roomId: string; eventId: string }
+  | { type: "read"; roomId: string; eventId: string; private?: boolean }
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }
   | { type: "leave"; roomId: string }

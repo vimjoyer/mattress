@@ -1,11 +1,13 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { CheckCheck, ChevronDown, DoorOpen, House, Palette, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
+import { CheckCheck, ChevronDown, DoorOpen, House, Link, LoaderCircle, Palette, Pin, PinOff, Settings, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { EncryptionBanner } from "./EncryptionBanner";
 import { leaveRoom, markRead, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
+import { openRoomSettings, openSettings } from "./SettingsHost";
 import { sortable } from "./sortable";
 import { ThemePicker } from "./ThemePicker";
 
@@ -31,6 +33,7 @@ function roomMenu(room: Room, x: number, y: number) {
         icon: Link,
         action: () => void navigator.clipboard.writeText(`https://matrix.to/#/${room.id}`),
       },
+      ...(room.invite ? [] : [{ label: "Settings", icon: Settings, action: () => openRoomSettings(room.id) }]),
       {
         label: room.invite ? "Decline" : "Leave",
         icon: DoorOpen,
@@ -225,7 +228,7 @@ export function SpaceRail() {
   );
 }
 
-export function Sidebar(props: { onSignOut: () => void }) {
+export function Sidebar() {
   const space = () => (spaceId() ? state.rooms[spaceId()!] : undefined);
 
   const rooms = createMemo(() => {
@@ -304,6 +307,7 @@ export function Sidebar(props: { onSignOut: () => void }) {
           )}
         </For>
       </div>
+      <EncryptionBanner />
       <footer class="me">
         <Avatar
           id={session()?.userId ?? ""}
@@ -326,8 +330,8 @@ export function Sidebar(props: { onSignOut: () => void }) {
         >
           <Palette size={18} />
         </button>
-        <button class="icon-button" onClick={props.onSignOut} aria-label="Sign out" title="Sign out">
-          <LogOut size={18} />
+        <button class="icon-button" onClick={() => openSettings()} aria-label="Settings" title="Settings">
+          <Settings size={18} />
         </button>
       </footer>
       <Show when={themesOpen()}>

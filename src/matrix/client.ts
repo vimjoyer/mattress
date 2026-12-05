@@ -1,5 +1,6 @@
 import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
+import { sendReadReceipts } from "../settings";
 import { saveSession } from "./session";
 import { applyTimeline } from "./timeline";
 import type {
@@ -122,7 +123,7 @@ export const sendMessage = (roomId: string, content: Record<string, unknown>) =>
 export function markRead(roomId: string, eventId: string) {
   if (!eventId.startsWith("$") || readUpTo.get(roomId) === eventId) return;
   readUpTo.set(roomId, eventId);
-  command({ type: "read", roomId, eventId });
+  command({ type: "read", roomId, eventId, private: !sendReadReceipts() });
 }
 
 export const memberOf = (roomId: string, userId: string): Member =>

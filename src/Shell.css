@@ -81,7 +81,7 @@
 
 .sidebar {
   display: grid;
-  grid-template-rows: var(--header) minmax(0, 1fr) auto;
+  grid-template-rows: var(--header) minmax(0, 1fr) auto auto;
   min-width: 0;
   background: var(--panel);
 }

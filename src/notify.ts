@@ -1,0 +1,61 @@
+import { createEffect, onCleanup } from "solid-js";
+import { memberOf, state } from "./matrix/client";
+import { goToRoom, roomId } from "./nav";
+import { desktopNotifications, notificationPreview, notificationSound, soundVolume } from "./settings";
+
+const tones: Record<string, [number, number, number, OscillatorType][]> = {
+  ping: [[880, 0, 0.18, "sine"], [1320, 0.07, 0.2, "sine"]],
+  pop: [[520, 0, 0.09, "triangle"]],
+  chime: [[660, 0, 0.35, "triangle"], [990, 0.12, 0.4, "triangle"]],
+};
+
+let audio: AudioContext | undefined;
+
+export function playSound(name = notificationSound(), volume = soundVolume()) {
+  const notes = tones[name];
+  if (!notes || volume <= 0) return;
+  audio ??= new AudioContext();
+  const start = audio.currentTime;
+  for (const [frequency, offset, length, type] of notes) {
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = type;
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0, start + offset);
+    gain.gain.linearRampToValueAtTime(volume * 0.25, start + offset + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + length);
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start(start + offset);
+    oscillator.stop(start + offset + length);
+  }
+}
+
+function preview(id: string) {
+  const event = state.timelines[id]?.events.at(-1);
+  if (!event || !notificationPreview()) return undefined;
+  const name = memberOf(id, event.sender).name ?? event.sender;
+  if (event.type === "m.room.encrypted") return `${name}: Encrypted message`;
+  const body = typeof event.content.body === "string" ? event.content.body : "";
+  return body ? `${name}: ${body.slice(0, 200)}` : undefined;
+}
+
+export function trackNotifications() {
+  const counts = new Map<string, number>();
+  createEffect(() => {
+    if (state.status !== "live") return;
+    for (const room of Object.values(state.rooms)) {
+      const previous = counts.get(room.id);
+      counts.set(room.id, room.unread);
+      if (previous === undefined || room.unread <= previous) continue;
+      if (document.hasFocus() && roomId() === room.id) continue;
+      playSound();
+      if (!desktopNotifications() || Notification.permission !== "granted") continue;
+      const notification = new Notification(room.name, { body: preview(room.id), tag: room.id });
+      notification.onclick = () => {
+        focus();
+        goToRoom(room.id);
+      };
+    }
+  });
+  onCleanup(() => counts.clear());
+}

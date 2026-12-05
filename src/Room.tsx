@@ -1,8 +1,9 @@
 import { createMemo, For, onMount, Show } from "solid-js";
-import { Check, ChevronLeft, Lock, Users, X } from "lucide-solid";
+import { Check, ChevronLeft, Lock, Settings, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { joinRoom, leaveRoom, loadMembers, sendMessage, state } from "./matrix/client";
 import { goToRoom } from "./nav";
+import { openRoomSettings } from "./SettingsHost";
 import { Timeline } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
@@ -133,6 +134,14 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
             title="Members"
           >
             <Users size={20} />
+          </button>
+          <button
+            class="icon-button"
+            onClick={() => openRoomSettings(props.roomId)}
+            aria-label="Room settings"
+            title="Room settings"
+          >
+            <Settings size={20} />
           </button>
         </div>
       </header>

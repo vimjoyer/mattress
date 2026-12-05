@@ -507,7 +507,7 @@ async function send(roomId: string, txnId: string, content: Record<string, unkno
   }
 }
 
-async function markRead(roomId: string, eventId: string) {
+async function markRead(roomId: string, eventId: string, hidden = false) {
   const state = roomStates.get(roomId);
   if (state) {
     state.unread = 0;
@@ -518,7 +518,7 @@ async function markRead(roomId: string, eventId: string) {
   }
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/read_markers`, {
     method: "POST",
-    body: JSON.stringify({ "m.fully_read": eventId, "m.read": eventId }),
+    body: JSON.stringify({ "m.fully_read": eventId, [hidden ? "m.read.private" : "m.read"]: eventId }),
   }).catch(() => {});
 }
 
@@ -619,16 +619,25 @@ const calls: Calls = {
     await api(profilePath("displayname"), { method: "PUT", body: JSON.stringify({ displayname: name }) });
     setProfile({ ...profile, name });
   },
-  async setAvatar(file) {
+  async api(path, method = "GET", body) {
+    return api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  },
+  async upload(file) {
     const { content_uri } = await api<{ content_uri: string }>("/_matrix/media/v3/upload", {
       method: "POST",
       headers: { "Content-Type": file.type || "application/octet-stream" },
       body: file,
     });
+    return content_uri;
+  },
+  async setAvatar(file) {
+    const content_uri = await calls.upload(file);
     await api(profilePath("avatar_url"), { method: "PUT", body: JSON.stringify({ avatar_url: content_uri }) });
     setProfile({ ...profile, avatar: content_uri });
   },
-  setupRecovery: async (password) => (await needOlm()).setupRecovery(password),
+  setupRecovery: async (password, reset) => (await needOlm()).setupRecovery(password, reset),
+  exportKeys: async (passphrase) => (await needOlm()).exportKeys(passphrase),
+  importKeys: async (data, passphrase) => (await needOlm()).importKeys(data, passphrase),
   recover: async (secret) => (await needOlm()).recover(secret),
 };
 
@@ -673,7 +682,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});
   if (command.type === "send") void send(command.roomId, command.txnId, command.content);
-  if (command.type === "read") void markRead(command.roomId, command.eventId);
+  if (command.type === "read") void markRead(command.roomId, command.eventId, command.private);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");

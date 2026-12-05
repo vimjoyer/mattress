@@ -1,3 +1,5 @@
+import type { Session } from "./api";
+
 let database: Promise<IDBDatabase> | undefined;
 
 const done = <T>(request: IDBRequest<T>) =>
@@ -25,3 +27,12 @@ export const writeCache = async (key: string, value: unknown) => {
 export const clearCache = async () => {
   await done((await store("readwrite")).clear());
 };
+
+export const cryptoStoreName = (session: Session) => `mattress:${session.userId}:${session.deviceId}`;
+
+export const clearCryptoStore = (session: Session) =>
+  Promise.all(
+    ["", "-meta"].map((suffix) =>
+      done(indexedDB.deleteDatabase(`${cryptoStoreName(session)}::matrix-sdk-crypto${suffix}`)),
+    ),
+  );

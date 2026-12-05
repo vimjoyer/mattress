@@ -5,6 +5,7 @@ import { colorFor } from "./colors";
 import { loadOlder, markRead, memberOf, state } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
+import { fullTimeFormat, timeFormat } from "./settings";
 import "./Timeline.css";
 
 const groupGap = 7 * 60 * 1000;
@@ -25,9 +26,7 @@ const isVisible = (event: TimelineEvent) => {
 
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
-const fullFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
 
 const dayLabel = (ts: number) => {
   const today = new Date();
@@ -109,7 +108,7 @@ function Body(props: { event: TimelineEvent; name: string }) {
       <Match when={props.event.type === "m.room.encrypted"}>
         <div class="body muted">
           <Lock size={14} />
-          Encrypted message
+          Waiting for the key
         </div>
       </Match>
       <Match when={props.event.type === "m.sticker" || content().msgtype === "m.image"}>
@@ -168,7 +167,7 @@ function Row(props: { roomId: string; event: TimelineEvent; previous?: TimelineE
         fallback={
           <div class="notice-row">
             <span>{noticeText(props.event, name())}</span>
-            <time title={fullFormat.format(props.event.ts)}>{timeFormat.format(props.event.ts)}</time>
+            <time title={fullTimeFormat().format(props.event.ts)}>{timeFormat().format(props.event.ts)}</time>
           </div>
         }
       >
@@ -183,8 +182,8 @@ function Row(props: { roomId: string; event: TimelineEvent; previous?: TimelineE
           <Show
             when={head()}
             fallback={
-              <time class="gutter-time" title={fullFormat.format(props.event.ts)}>
-                {timeFormat.format(props.event.ts)}
+              <time class="gutter-time" title={fullTimeFormat().format(props.event.ts)}>
+                {timeFormat().format(props.event.ts)}
               </time>
             }
           >
@@ -196,7 +195,7 @@ function Row(props: { roomId: string; event: TimelineEvent; previous?: TimelineE
                 <span class="sender" style={{ color: colorFor(props.event.sender) }}>
                   {name()}
                 </span>
-                <time title={fullFormat.format(props.event.ts)}>{timeFormat.format(props.event.ts)}</time>
+                <time title={fullTimeFormat().format(props.event.ts)}>{timeFormat().format(props.event.ts)}</time>
               </header>
             </Show>
             <Body event={props.event} name={name()} />
