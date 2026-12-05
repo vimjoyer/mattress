@@ -4,23 +4,16 @@
   grid-template-columns: 2.5rem minmax(0, 1fr);
   column-gap: 1rem;
   padding: 0.1rem 4.5rem 0.1rem 1rem;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 1.5rem;
 }
 
 .message.head {
   margin-top: 1rem;
   padding-top: 0.2rem;
-  contain-intrinsic-size: auto 2.9rem;
 }
 
 .message:hover,
 .message.hovered {
   background: color-mix(in srgb, var(--text) 2.5%, transparent);
-}
-
-.message.hovered {
-  content-visibility: visible;
 }
 
 .message.sending .body {
