@@ -2,7 +2,18 @@ import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { saveSession } from "./session";
 import { applyTimeline } from "./timeline";
-import type { Member, Room, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
+import type {
+  Calls,
+  CryptoStatus,
+  Member,
+  Room,
+  Status,
+  Timeline,
+  Verification,
+  VerificationAction,
+  WorkerCommand,
+  WorkerEvent,
+} from "./types";
 
 type State = {
   rooms: Record<string, Room>;
@@ -10,13 +21,24 @@ type State = {
   members: Record<string, Record<string, Member>>;
   profile: Member;
   status: Status;
+  crypto: CryptoStatus;
+  verification?: Verification;
 };
 
-const empty = (): State => ({ rooms: {}, timelines: {}, members: {}, profile: {}, status: "connecting" });
+const empty = (): State => ({
+  rooms: {},
+  timelines: {},
+  members: {},
+  profile: {},
+  status: "connecting",
+  crypto: { ready: false, identity: false, verified: false, recovery: false, backup: false, keys: { total: 0, backedUp: 0 } },
+});
 
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
 const readUpTo = new Map<string, string>();
+const replies = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+let lastCall = 0;
 
 export { state };
 
@@ -55,6 +77,19 @@ function handle(event: WorkerEvent) {
     case "status":
       setState("status", event.status);
       break;
+    case "crypto":
+      setState("crypto", reconcile(event.status));
+      break;
+    case "verification":
+      setState({ verification: event.verification });
+      break;
+    case "reply": {
+      const reply = replies.get(event.id);
+      replies.delete(event.id);
+      if (event.error === undefined) reply?.resolve(event.value);
+      else reply?.reject(new Error(event.error));
+      break;
+    }
     case "signedOut":
       saveSession(undefined);
       break;
@@ -71,6 +106,7 @@ export function stopClient() {
   worker?.terminate();
   worker = undefined;
   readUpTo.clear();
+  replies.clear();
   setState(reconcile(empty()));
 }
 
@@ -99,4 +135,15 @@ export const leaveRoom = (roomId: string) => command({ type: "leave", roomId });
 export function pinRoom(roomId: string, order: number | undefined) {
   setState("rooms", roomId, "pinned", order);
   command({ type: "pin", roomId, order });
+}
+
+export const verify = (action: VerificationAction) => command({ type: "verification", action });
+
+export function call<K extends keyof Calls>(name: K, ...args: Parameters<Calls[K]>) {
+  return new Promise<unknown>((resolve, reject) => {
+    if (!worker) return reject(new Error("Not connected"));
+    const id = ++lastCall;
+    replies.set(id, { resolve, reject });
+    command({ type: "call", id, name, args });
+  }) as ReturnType<Calls[K]>;
 }
