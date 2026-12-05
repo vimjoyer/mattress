@@ -48,7 +48,7 @@ import { LocationCard, locationOf } from "./Location";
 import { mediaUrl } from "./matrix/media";
 import { latestContent, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
-import type { TimelineEvent } from "./matrix/types";
+import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { FileCard, Image, Video } from "./Media";
 import { openMenu, type MenuItem } from "./menu";
 import { Poll, pollOf, pollText } from "./Poll";
@@ -59,6 +59,14 @@ import "./Message.css";
 
 const groupGap = 7 * 60 * 1000;
 const defaultReactions = ["👍", "❤️", "😂"];
+const undecryptableText: Record<Undecryptable, string> = {
+  missing: "Waiting for the key",
+  partial: "This session got the key after this message",
+  unverified: "Sender shares keys only with verified sessions",
+  blocked: "Sender blocked this session",
+  unauthorised: "Sender didn't share this message with you",
+  unavailable: "Can't decrypt this message",
+};
 const messageTypes = new Set([
   "m.room.message",
   "m.sticker",
@@ -277,7 +285,7 @@ function Body(props: { event: TimelineEvent; name: string }) {
       <Match when={props.event.type === "m.room.encrypted"}>
         <div class="body muted">
           <Lock size={14} />
-          Waiting for the key
+          {undecryptableText[props.event.undecryptable ?? "missing"]}
         </div>
       </Match>
       <Match when={pollOf(content())}>

@@ -36,6 +36,7 @@ export type TimelineEvent = {
   status?: "sending" | "failed";
   progress?: number;
   thread?: { count: number; latest?: TimelineEvent };
+  undecryptable?: Undecryptable;
 };
 
 export type Timeline = {
@@ -114,8 +115,11 @@ export type RawEvent = {
     redacted_because?: unknown;
     prev_content?: Record<string, any>;
     "m.relations"?: { "m.thread"?: { count?: number; latest_event?: RawEvent } };
+    undecryptable?: Undecryptable;
   };
 };
+
+export type Undecryptable = "missing" | "partial" | "unverified" | "blocked" | "unauthorised" | "unavailable";
 
 export type CryptoStatus = {
   ready: boolean;

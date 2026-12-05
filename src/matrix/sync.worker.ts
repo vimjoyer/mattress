@@ -148,6 +148,7 @@ const normalize = (event: RawEvent): TimelineEvent => ({
   prev: event.unsigned?.prev_content,
   redacted: event.unsigned?.redacted_because !== undefined || undefined,
   thread: threadSummary(event),
+  undecryptable: event.unsigned?.undecryptable,
 });
 
 const threadSummary = (event: RawEvent) => {
@@ -514,8 +515,9 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
     (event) => event.type === "m.room.encrypted" && (!sessions || sessions.has(event.content.session_id)),
   );
   if (!olm || !pending.length) return;
+  const before = new Map(pending.map((event) => [event.id, event.undecryptable]));
   const events = (await olm.decryptAll(roomId, pending.map(toRaw)))
-    .filter((event) => event.type !== "m.room.encrypted")
+    .filter((event) => event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!))
     .map(normalize);
   if (events.length) applyOp(roomId, { mode: "append", events });
 }

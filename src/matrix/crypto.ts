@@ -1,5 +1,6 @@
 import {
   BackupDecryptionKey,
+  DecryptionErrorCode,
   DecryptionSettings,
   DeviceId,
   DeviceLists,
@@ -11,6 +12,7 @@ import {
   KeysClaimRequest,
   KeysQueryRequest,
   KeysUploadRequest,
+  MegolmDecryptionError,
   OlmMachine,
   OtherUserIdentity,
   OwnUserIdentity,
@@ -39,7 +41,7 @@ import {
   type EncryptedSecret,
   type SecretKeyInfo,
 } from "./secrets";
-import type { CryptoStatus, RawEvent, Trust, Verification, VerificationAction } from "./types";
+import type { CryptoStatus, RawEvent, Trust, Undecryptable, Verification, VerificationAction } from "./types";
 
 type Api = ReturnType<typeof authed>;
 
@@ -111,6 +113,15 @@ const knownKey = () => `devices:${session.userId}:${session.deviceId}`;
 const decryption = () => new DecryptionSettings(TrustRequirement.Untrusted);
 const accountPath = (type: string) => `/_matrix/client/v3/user/${encode(session.userId)}/account_data/${encode(type)}`;
 
+async function keysChanged(infos: { roomId: RoomId; sessionId: string }[]) {
+  const rooms = new Map<string, Set<string>>();
+  for (const info of infos) {
+    const roomId = info.roomId.toString();
+    rooms.set(roomId, (rooms.get(roomId) ?? new Set()).add(info.sessionId));
+  }
+  for (const [roomId, sessions] of rooms) hooks.keys(roomId, sessions);
+}
+
 export async function start(next: Session, nextApi: Api, nextHooks: Hooks) {
   session = next;
   api = nextApi;
@@ -119,14 +130,8 @@ export async function start(next: Session, nextApi: Api, nextHooks: Hooks) {
   machine = await OlmMachine.initialize(me(), new DeviceId(session.deviceId), cryptoStoreName(session));
   since = await readCache<string>(sinceKey()).catch(() => undefined);
   knownSince = await readCache<number>(knownKey()).catch(() => undefined);
-  machine.registerRoomKeyUpdatedCallback(async (infos) => {
-    const rooms = new Map<string, Set<string>>();
-    for (const info of infos) {
-      const roomId = info.roomId.toString();
-      rooms.set(roomId, (rooms.get(roomId) ?? new Set()).add(info.sessionId));
-    }
-    for (const [roomId, sessions] of rooms) hooks.keys(roomId, sessions);
-  });
+  machine.registerRoomKeyUpdatedCallback(keysChanged);
+  machine.registerRoomKeysWithheldCallback(keysChanged);
   machine.registerUserIdentityUpdatedCallback(async (userId) => {
     const id = userId.toString();
     if (id === session.userId) {
@@ -195,9 +200,24 @@ export async function decrypt(roomId: string, event: RawEvent): Promise<RawEvent
     );
     const clear = JSON.parse(result.event) as { type: string; content: Record<string, any> };
     return { ...event, type: clear.type, content: clear.content };
-  } catch {
-    return event;
+  } catch (error) {
+    return { ...event, unsigned: { ...event.unsigned, undecryptable: undecryptable(error) } };
   }
+}
+
+const withheldReasons: [RegExp, Undecryptable][] = [
+  [/unverified/i, "unverified"],
+  [/blacklist|blocked/i, "blocked"],
+  [/unauthori[sz]ed|not authori[sz]ed/i, "unauthorised"],
+];
+
+function undecryptable(error: unknown): Undecryptable {
+  if (!(error instanceof MegolmDecryptionError)) return "unavailable";
+  const withheld = error.maybe_withheld;
+  if (withheld) return withheldReasons.find(([pattern]) => pattern.test(withheld))?.[1] ?? "unavailable";
+  if (error.code === DecryptionErrorCode.UnknownMessageIndex) return "partial";
+  if (error.code === DecryptionErrorCode.MissingRoomKey) return "missing";
+  return "unavailable";
 }
 
 export const decryptAll = (roomId: string, events: RawEvent[]) =>
