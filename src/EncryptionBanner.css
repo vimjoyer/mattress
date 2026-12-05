@@ -1,0 +1,66 @@
+.key-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0.5rem 0.5rem;
+  padding: 0.35rem 0.35rem 0.35rem 0.5rem;
+  border-radius: var(--corner);
+  background: color-mix(in srgb, var(--accent, var(--yellow)) 9%, var(--surface));
+}
+
+.key-banner-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0.2rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.key-banner-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent, var(--yellow)) 18%, transparent);
+  color: var(--accent, var(--yellow));
+}
+
+.key-banner-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.key-banner-text strong {
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.key-banner-text span {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.key-banner-main:hover strong {
+  text-decoration: underline;
+}
+
+.key-banner.warning {
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+}
+
+.key-banner.warning .key-banner-icon {
+  background: color-mix(in srgb, var(--red) 18%, transparent);
+  color: var(--red);
+}

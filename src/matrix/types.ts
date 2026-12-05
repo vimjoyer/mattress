@@ -5,6 +5,10 @@ export type Room = {
   name: string;
   avatar?: string;
   topic?: string;
+  power?: { users: Record<string, number>; usersDefault: number };
+  pinnedEvents?: string[];
+  replacement?: string;
+  predecessor?: string;
   invite: boolean;
   dm: boolean;
   dmUser?: string;
@@ -29,12 +33,37 @@ export type TimelineEvent = {
   prev?: Record<string, any>;
   redacted?: boolean;
   status?: "sending" | "failed";
+  progress?: number;
+  preview?: string;
+  thread?: { count: number; latest?: TimelineEvent };
 };
 
 export type Timeline = {
   events: TimelineEvent[];
   prevBatch?: string;
   start: boolean;
+};
+
+export type History = {
+  events: TimelineEvent[];
+  before?: string;
+  after?: string;
+};
+
+export type HistoryOp = {
+  mode: "reset" | "prepend" | "append";
+  events: TimelineEvent[];
+  before?: string | null;
+  after?: string | null;
+};
+
+export type LinkPreview = {
+  title?: string;
+  description?: string;
+  site?: string;
+  image?: string;
+  width?: number;
+  height?: number;
 };
 
 export type TimelineOp = {
@@ -48,12 +77,84 @@ export type Member = {
   avatar?: string;
 };
 
+export type Receipt = {
+  eventId: string;
+  ts: number;
+};
+
 export type Status = "connecting" | "live" | "offline";
+
+export type RawEvent = {
+  event_id?: string;
+  type: string;
+  sender: string;
+  origin_server_ts?: number;
+  content: Record<string, any>;
+  state_key?: string;
+  redacts?: string;
+  unsigned?: {
+    transaction_id?: string;
+    redacted_because?: unknown;
+    prev_content?: Record<string, any>;
+    "m.relations"?: { "m.thread"?: { count?: number; latest_event?: RawEvent } };
+  };
+};
+
+export type CryptoStatus = {
+  ready: boolean;
+  identity: boolean;
+  verified: boolean;
+  recovery: boolean;
+  backup: boolean;
+  keys: { total: number; backedUp: number };
+  sessionKey?: string;
+  version?: string;
+  newDevices?: { id: string; name?: string }[];
+};
+
+export type Trust = "verified" | "unverified" | "warning";
+
+export type Presence = { presence: "online" | "unavailable" | "offline"; status?: string; active?: boolean };
+
+export type Verification = {
+  flowId: string;
+  incoming: boolean;
+  device?: string;
+  phase: "requested" | "ready" | "emoji" | "confirmed" | "done" | "cancelled";
+  emoji: { symbol: string; description: string }[];
+  reason?: string;
+};
+
+export type VerificationAction = "start" | "accept" | "confirm" | "mismatch" | "cancel" | "close";
+
+export type Device = {
+  id: string;
+  name?: string;
+  lastSeen?: number;
+  ip?: string;
+  verified: boolean;
+};
+
+export type Calls = {
+  devices: () => Promise<Device[]>;
+  renameDevice: (deviceId: string, name: string) => Promise<void>;
+  signOutDevices: (deviceIds: string[], password: string) => Promise<void>;
+  setDisplayName: (name: string) => Promise<void>;
+  setAvatar: (file: Blob) => Promise<void>;
+  api: (path: string, method?: string, body?: unknown) => Promise<any>;
+  upload: (file: Blob) => Promise<string>;
+  setupRecovery: (password: string, reset?: boolean) => Promise<string>;
+  exportKeys: (passphrase: string) => Promise<string>;
+  importKeys: (data: string, passphrase: string) => Promise<number>;
+  recover: (secret: string) => Promise<void>;
+  setPresence: (presence: Presence["presence"], status?: string) => Promise<void>;
+};
 
 export type Snapshot = {
   rooms: Room[];
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
+  receipts?: Record<string, Record<string, Receipt>>;
   profile: Member;
 };
 
@@ -75,9 +176,20 @@ export type WorkerEvent =
   | { type: "rooms"; rooms: Room[]; removed: string[] }
   | { type: "timeline"; roomId: string; op: TimelineOp }
   | { type: "members"; roomId: string; members: Record<string, Member> }
+  | { type: "event"; roomId: string; eventId: string; event: TimelineEvent | null }
+  | { type: "receipts"; roomId: string; receipts: Record<string, Receipt> }
+  | { type: "typing"; roomId: string; userIds: string[] }
+  | { type: "history"; roomId: string; op: HistoryOp }
+  | { type: "thread"; roomId: string; rootId: string; events: TimelineEvent[] }
+  | { type: "preview"; url: string; preview: LinkPreview | null }
   | { type: "profile"; profile: Member }
   | { type: "status"; status: Status }
   | { type: "accountData"; roomId?: string; data: Record<string, Record<string, unknown>> }
+  | { type: "crypto"; status: CryptoStatus }
+  | { type: "verification"; verification?: Verification }
+  | { type: "trust"; trust: Record<string, Trust> }
+  | { type: "presence"; presence: Record<string, Presence>; supported: boolean }
+  | { type: "reply"; id: number; value?: unknown; error?: string }
   | { type: "signedOut" };
 
 export type WorkerCommand =
@@ -86,10 +198,22 @@ export type WorkerCommand =
   | { type: "start"; session: Session }
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }
-  | { type: "send"; roomId: string; txnId: string; content: Record<string, unknown> }
-  | { type: "read"; roomId: string; eventId: string }
+  | { type: "send"; roomId: string; txnId: string; eventType: string; content: Record<string, unknown> }
+  | { type: "redact"; roomId: string; txnId: string; eventId: string }
+  | { type: "fetch"; roomId: string; eventId: string }
+  | { type: "markUnread"; roomId: string }
+  | { type: "context"; roomId: string; eventId: string }
+  | { type: "page"; roomId: string; from: string; dir: "b" | "f" }
+  | { type: "pinEvents"; roomId: string; pinned: string[] }
+  | { type: "thread"; roomId: string; rootId: string }
+  | { type: "preview"; url: string }
+  | { type: "read"; roomId: string; eventId: string; private?: boolean }
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }
   | { type: "leave"; roomId: string }
   | { type: "pin"; roomId: string; order?: number }
-  | { type: "accountData"; roomId?: string };
+  | { type: "accountData"; roomId?: string }
+  | { type: "verification"; action: VerificationAction }
+  | { type: "trust"; userIds: string[] }
+  | { type: "presence"; userIds: string[] }
+  | { type: "call"; id: number; name: keyof Calls; args: unknown[] };

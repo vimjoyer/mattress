@@ -97,7 +97,7 @@
 
 .sidebar {
   display: grid;
-  grid-template-rows: var(--header) auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--header) auto minmax(0, 1fr) auto auto;
   min-width: 0;
   background: var(--panel);
 }
@@ -252,8 +252,30 @@
   align-items: center;
   gap: 0.65rem;
   height: var(--dock);
-  padding: 0 0.5rem 0 1rem;
+  padding: 0 0.5rem 0 0.5rem;
   background: var(--footer);
+}
+
+.me-button {
+  --presence-ring: var(--footer);
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.me-button:hover,
+.me-button.active {
+  background: var(--hover);
 }
 
 .me-names {
@@ -324,6 +346,7 @@
 
 .room-body {
   display: flex;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -360,6 +383,7 @@
 
 .members {
   flex: none;
+  --presence-ring: var(--panel);
   width: var(--members);
   padding: 0 0.5rem 1rem;
   overflow-y: auto;
@@ -393,14 +417,16 @@
   font-weight: 500;
 }
 
-.member:hover {
-  background: var(--hover);
-}
-
-.member span {
+.member-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.member:hover {
+  background: var(--hover);
 }
 
 .invite {
@@ -521,6 +547,12 @@
   animation: menu-in 0.14s var(--ease) both;
 }
 
+.status-popover {
+  bottom: calc(var(--dock) + 0.5rem);
+  left: 0.5rem;
+  padding: 0;
+}
+
 .theme-popover {
   bottom: calc(var(--dock) + 0.5rem);
   left: 0.5rem;
@@ -543,13 +575,13 @@
   padding: 0 0.5rem;
 }
 
-.skeleton-avatar {
+.skeleton-row .skeleton-avatar {
   width: 2rem;
   height: 2rem;
   border-radius: 0.6rem;
 }
 
-.skeleton-line {
+.skeleton-row .skeleton-line {
   height: 0.7rem;
   border-radius: 999px;
 }

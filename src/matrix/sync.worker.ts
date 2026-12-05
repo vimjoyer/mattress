@@ -1,9 +1,14 @@
 /// <reference lib="webworker" />
-import { authed, MatrixError, type Session } from "./api";
+import { authed, MatrixError, passwordAuth, type Session } from "./api";
 import { readCache, writeCache } from "./cache";
+import type { E2ee, ToDevice } from "./crypto";
 import { applyTimeline } from "./timeline";
 import type {
+  Calls,
   Member,
+  Presence,
+  RawEvent,
+  Receipt,
   Room,
   Snapshot,
   Status,
@@ -14,15 +19,7 @@ import type {
   WorkerEvent,
 } from "./types";
 
-type RawEvent = {
-  event_id?: string;
-  type: string;
-  sender: string;
-  origin_server_ts?: number;
-  content: Record<string, any>;
-  state_key?: string;
-  unsigned?: { transaction_id?: string; redacted_because?: unknown; prev_content?: Record<string, any> };
-};
+type ReadReceipt = { ts?: number; thread_id?: string };
 
 type Hero = { user_id: string; displayname?: string; avatar_url?: string };
 
@@ -47,7 +44,13 @@ type SyncResponse = {
   pos: string;
   lists?: Record<string, { count: number }>;
   rooms?: Record<string, SyncRoom>;
-  extensions?: { account_data?: { global?: RawEvent[]; rooms?: Record<string, RawEvent[]> } };
+  extensions?: {
+    account_data?: { global?: RawEvent[]; rooms?: Record<string, RawEvent[]> };
+    receipts?: { rooms?: Record<string, RawEvent> };
+    typing?: { rooms?: Record<string, RawEvent> };
+    e2ee?: E2ee;
+    to_device?: ToDevice;
+  };
 };
 
 type RoomState = {
@@ -70,11 +73,18 @@ const listState = [
   ["m.room.canonical_alias", ""],
   ["m.room.topic", ""],
   ["m.room.encryption", ""],
+  ["m.room.tombstone", ""],
   ["m.room.member", "$ME"],
   ["m.space.child", "*"],
 ];
 
-const roomState = [...listState, ["m.room.member", "$LAZY"], ["m.room.power_levels", ""]];
+const roomState = [
+  ...listState,
+  ["m.room.member", "$LAZY"],
+  ["m.room.power_levels", ""],
+  ["m.room.history_visibility", ""],
+  ["m.room.pinned_events", ""],
+];
 
 const syncPath = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync";
 const cachedEvents = 60;
@@ -86,14 +96,23 @@ let controller: AbortController | undefined;
 let profile: Member = {};
 let direct = new Set<string>();
 let cacheTimer: ReturnType<typeof setTimeout> | undefined;
+let olm: typeof import("./crypto") | undefined;
+let olmReady: Promise<void> = Promise.resolve();
 const roomStates = new Map<string, RoomState>();
 const rooms = new Map<string, Room>();
 const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
+const receipts = new Map<string, Map<string, Receipt>>();
 const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
+const presences = new Map<string, Presence>();
+let presenceUsers: string[] = [];
+let presenceSupported = true;
+let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const joining = new Set<string>();
 const leaving = new Set<string>();
+const markedUnread = new Set<string>();
+const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread"]);
 const accountData = new Map<string, Map<string, Record<string, any>>>();
 let syncedOnce: () => void;
 const firstSync = new Promise<void>((resolve) => (syncedOnce = resolve));
@@ -112,11 +131,19 @@ const normalize = (event: RawEvent): TimelineEvent => ({
   type: event.type,
   sender: event.sender,
   ts: event.origin_server_ts ?? Date.now(),
-  content: event.content ?? {},
+  content: event.redacts ? { redacts: event.redacts, ...event.content } : (event.content ?? {}),
   stateKey: event.state_key,
   prev: event.unsigned?.prev_content,
   redacted: event.unsigned?.redacted_because !== undefined || undefined,
+  thread: threadSummary(event),
 });
+
+const threadSummary = (event: RawEvent) => {
+  const summary = event.unsigned?.["m.relations"]?.["m.thread"];
+  return summary
+    ? { count: summary.count ?? 0, latest: summary.latest_event ? normalize(summary.latest_event) : undefined }
+    : undefined;
+};
 
 function scheduleCache() {
   clearTimeout(cacheTimer);
@@ -125,6 +152,7 @@ function scheduleCache() {
       rooms: [...rooms.values()],
       profile,
       members: Object.fromEntries([...members].map(([id, map]) => [id, Object.fromEntries(map)])),
+      receipts: Object.fromEntries([...receipts].map(([id, map]) => [id, Object.fromEntries(map)])),
       timelines: Object.fromEntries(
         [...timelines].map(([id, timeline]) => {
           const events = timeline.events.filter((event) => !event.status);
@@ -151,16 +179,61 @@ function applyOp(roomId: string, op: TimelineOp) {
 }
 
 function updateMembers(roomId: string, events: RawEvent[]) {
+  const map = members.get(roomId) ?? new Map<string, Member>();
   const changed: Record<string, Member> = {};
   for (const event of events) {
     if (event.type !== "m.room.member" || !event.state_key) continue;
-    changed[event.state_key] = { name: event.content?.displayname, avatar: event.content?.avatar_url };
+    const member = { name: event.content?.displayname, avatar: event.content?.avatar_url };
+    const known = map.get(event.state_key);
+    if (known?.name !== member.name || known?.avatar !== member.avatar) changed[event.state_key] = member;
   }
   if (!Object.keys(changed).length) return;
-  const map = members.get(roomId) ?? new Map<string, Member>();
   for (const [userId, member] of Object.entries(changed)) map.set(userId, member);
   members.set(roomId, map);
   post({ type: "members", roomId, members: changed });
+}
+
+function setReceipts(roomId: string, incoming: [string, Receipt][]) {
+  const map = receipts.get(roomId) ?? new Map<string, Receipt>();
+  receipts.set(roomId, map);
+  const changed = incoming.filter(([userId, receipt]) => receipt.ts >= (map.get(userId)?.ts ?? 0));
+  if (!changed.length) return;
+  for (const [userId, receipt] of changed) map.set(userId, receipt);
+  post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
+  scheduleCache();
+}
+
+function applyReceipts(rooms: Record<string, RawEvent>) {
+  for (const [roomId, event] of Object.entries(rooms)) {
+    const content = (event.content ?? {}) as Record<string, { "m.read"?: Record<string, ReadReceipt> }>;
+    const incoming = Object.entries(content).flatMap(([eventId, types]) =>
+      Object.entries(types["m.read"] ?? {})
+        .filter(([, receipt]) => !receipt.thread_id || receipt.thread_id === "main")
+        .map(([userId, receipt]): [string, Receipt] => [userId, { eventId, ts: receipt.ts ?? 0 }]),
+    );
+    setReceipts(roomId, incoming);
+  }
+}
+
+function applyTyping(rooms: Record<string, RawEvent>) {
+  for (const [roomId, event] of Object.entries(rooms)) {
+    const userIds = (event.content?.user_ids ?? []) as string[];
+    post({ type: "typing", roomId, userIds: userIds.filter((id) => id !== session.userId) });
+  }
+}
+
+function powerOf(room: RoomState) {
+  const levels = room.state.get(stateKey("m.room.power_levels"))?.content;
+  const create = room.state.get(stateKey("m.room.create"));
+  if (!levels && !create) return undefined;
+  const creators =
+    Number(create?.content?.room_version) >= 12
+      ? [create!.sender, ...(create!.content.additional_creators ?? [])].map((id: string) => [id, Infinity])
+      : [];
+  return {
+    users: { ...(levels?.users ?? (create ? { [create.sender]: 100 } : {})), ...Object.fromEntries(creators) },
+    usersDefault: levels?.users_default ?? 0,
+  };
 }
 
 function buildRoom(id: string, room: RoomState): Room {
@@ -188,6 +261,10 @@ function buildRoom(id: string, room: RoomState): Room {
       content("m.room.avatar")?.url ||
       ((room.dm || direct.has(id)) && others.length === 1 ? others[0]!.avatar_url : undefined),
     topic: content("m.room.topic")?.topic,
+    power: powerOf(room),
+    pinnedEvents: content("m.room.pinned_events")?.pinned,
+    replacement: content("m.room.tombstone")?.replacement_room,
+    predecessor: content("m.room.create")?.predecessor?.room_id,
     invite: room.invite,
     dm: room.dm || direct.has(id),
     dmUser: (room.dm || direct.has(id)) && others.length === 1 ? others[0]!.user_id : undefined,
@@ -195,7 +272,7 @@ function buildRoom(id: string, room: RoomState): Room {
     space: content("m.room.create")?.type === "m.space",
     encrypted: content("m.room.encryption") !== undefined,
     children,
-    unread: room.unread,
+    unread: markedUnread.has(id) ? Math.max(room.unread, 1) : room.unread,
     highlights: room.highlights,
     bump: room.bump,
     joined: room.joined,
@@ -272,14 +349,19 @@ function applyDirect(events: RawEvent[]) {
   return true;
 }
 
-function applyTags(accountData: Record<string, RawEvent[]>) {
+function applyRoomAccountData(accountData: Record<string, RawEvent[]>) {
   const tagged: string[] = [];
   for (const [id, events] of Object.entries(accountData)) {
     const tags = events.findLast((event) => event.type === "m.tag")?.content?.tags;
-    if (!tags) continue;
-    const favourite = tags["m.favourite"];
-    if (favourite) pins.set(id, typeof favourite.order === "number" ? favourite.order : 0.5);
-    else pins.delete(id);
+    const marked = events.findLast((event) => markedUnreadTypes.has(event.type))?.content;
+    if (!tags && !marked) continue;
+    if (tags) {
+      const favourite = tags["m.favourite"];
+      if (favourite) pins.set(id, typeof favourite.order === "number" ? favourite.order : 0.5);
+      else pins.delete(id);
+    }
+    if (marked?.unread) markedUnread.add(id);
+    else if (marked) markedUnread.delete(id);
     tagged.push(id);
   }
   return tagged;
@@ -292,6 +374,53 @@ function storeAccountData(roomId: string, events: RawEvent[]) {
   accountData.set(roomId, map);
 }
 
+async function decryptSync(response: SyncResponse) {
+  if (!olm) return;
+  await olm.receiveSync(response.extensions?.e2ee, response.extensions?.to_device);
+  olm.receiveAccountData(response.extensions?.account_data?.global ?? []);
+  for (const [id, data] of Object.entries(response.rooms ?? {})) {
+    const events = [...(data.required_state ?? []), ...(data.timeline ?? [])];
+    if (events.some((event) => event.type === "m.room.member")) olm.membersChanged(id);
+    if (data.timeline) data.timeline = await olm.decryptAll(id, data.timeline);
+  }
+}
+
+const toRaw = (event: TimelineEvent): RawEvent => ({
+  event_id: event.id,
+  type: event.type,
+  sender: event.sender,
+  origin_server_ts: event.ts,
+  content: event.content,
+  unsigned: { transaction_id: event.txnId },
+});
+
+async function retryDecryption(roomId: string, sessions?: Set<string>) {
+  const pending = (timelines.get(roomId)?.events ?? []).filter(
+    (event) => event.type === "m.room.encrypted" && (!sessions || sessions.has(event.content.session_id)),
+  );
+  if (!olm || !pending.length) return;
+  const events = (await olm.decryptAll(roomId, pending.map(toRaw)))
+    .filter((event) => event.type !== "m.room.encrypted")
+    .map(normalize);
+  if (events.length) applyOp(roomId, { mode: "append", events });
+}
+
+async function loadOlm() {
+  try {
+    const module = await import("./crypto");
+    await module.start(session, api, {
+      keys: (roomId, sessions) => void retryDecryption(roomId, sessions),
+      status: (status) => post({ type: "crypto", status }),
+      verification: (verification) => post({ type: "verification", verification }),
+      trust: (trust) => post({ type: "trust", trust }),
+    });
+    olm = module;
+    for (const roomId of timelines.keys()) void retryDecryption(roomId);
+  } catch (error) {
+    console.error("Encryption is unavailable", error);
+  }
+}
+
 function handleSync(response: SyncResponse, seen: Set<string>) {
   const changed: Room[] = [];
   const removed: string[] = [];
@@ -299,7 +428,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   for (const [id, events] of Object.entries(response.extensions?.account_data?.rooms ?? {})) {
     storeAccountData(id, events);
   }
-  const tagged = applyTags(response.extensions?.account_data?.rooms ?? {});
+  const tagged = applyRoomAccountData(response.extensions?.account_data?.rooms ?? {});
   if (applyDirect(response.extensions?.account_data?.global ?? [])) {
     for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
   }
@@ -322,6 +451,8 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
     rooms.set(id, room);
     changed.push(room);
   }
+  applyReceipts(response.extensions?.receipts?.rooms ?? {});
+  applyTyping(response.extensions?.typing?.rooms ?? {});
   if (changed.length || removed.length) {
     post({ type: "rooms", rooms: changed, removed });
     scheduleCache();
@@ -349,6 +480,7 @@ async function syncLoop() {
   let pruned = false;
   const seen = new Set<string>();
   setStatus("connecting");
+  await olmReady;
 
   while (true) {
     controller = new AbortController();
@@ -358,7 +490,12 @@ async function syncLoop() {
       room_subscriptions: openRoom
         ? { [openRoom]: { timeline_limit: 30, required_state: roomState } }
         : {},
-      extensions: { account_data: { enabled: true, lists: ["*"], rooms: ["*"] } },
+      extensions: {
+        account_data: { enabled: true, lists: ["*"], rooms: ["*"] },
+        receipts: { enabled: true, lists: ["all"], rooms: ["*"] },
+        typing: { enabled: true, lists: ["all"], rooms: ["*"] },
+        ...olm?.extensions(),
+      },
     };
     const query = new URLSearchParams({ timeout: fresh || !pos ? "0" : "30000" });
     if (pos) query.set("pos", pos);
@@ -368,6 +505,7 @@ async function syncLoop() {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
+      await decryptSync(response).catch((error) => console.error(error));
       pos = response.pos;
       handleSync(response, seen);
       syncedOnce();
@@ -415,7 +553,8 @@ async function loadOlder(roomId: string) {
       `/_matrix/client/v3/rooms/${encode(roomId)}/messages?${query}`,
     );
     updateMembers(roomId, [...(response.state ?? []), ...response.chunk]);
-    const events = response.chunk.map(normalize).reverse();
+    const chunk = olm ? await olm.decryptAll(roomId, response.chunk) : response.chunk;
+    const events = chunk.map(normalize).reverse();
     applyOp(roomId, {
       mode: timeline?.prevBatch ? "prepend" : "reset",
       events,
@@ -426,11 +565,135 @@ async function loadOlder(roomId: string) {
   }
 }
 
-async function send(roomId: string, txnId: string, content: Record<string, unknown>) {
+const paging = new Set<string>();
+
+async function messages(roomId: string, from: string | undefined, dir: "b" | "f") {
+  const query = new URLSearchParams({ dir, limit: "50", filter: JSON.stringify({ lazy_load_members: true }) });
+  if (from) query.set("from", from);
+  const response = await api<{ chunk: RawEvent[]; state?: RawEvent[]; end?: string }>(
+    `/_matrix/client/v3/rooms/${encode(roomId)}/messages?${query}`,
+  );
+  updateMembers(roomId, [...(response.state ?? []), ...response.chunk]);
+  return response;
+}
+
+async function loadContext(roomId: string, eventId: string) {
+  const query = new URLSearchParams({ limit: "40", filter: JSON.stringify({ lazy_load_members: true }) });
+  const response = await api<{
+    event: RawEvent;
+    events_before?: RawEvent[];
+    events_after?: RawEvent[];
+    state?: RawEvent[];
+    start?: string;
+    end?: string;
+  }>(`/_matrix/client/v3/rooms/${encode(roomId)}/context/${encode(eventId)}?${query}`);
+  const raw = [...(response.events_before ?? []).reverse(), response.event, ...(response.events_after ?? [])];
+  updateMembers(roomId, [...(response.state ?? []), ...raw]);
+  post({
+    type: "history",
+    roomId,
+    op: {
+      mode: "reset",
+      events: raw.map(normalize),
+      before: response.events_before?.length ? response.start : null,
+      after: response.events_after?.length ? response.end : null,
+    },
+  });
+}
+
+async function page(roomId: string, from: string, dir: "b" | "f") {
+  const key = `${roomId}${dir}${from}`;
+  if (paging.has(key)) return;
+  paging.add(key);
+  try {
+    const response = await messages(roomId, from, dir);
+    const events = response.chunk.map(normalize);
+    const done = !response.end || !response.chunk.length;
+    post({
+      type: "history",
+      roomId,
+      op:
+        dir === "b"
+          ? { mode: "prepend", events: events.reverse(), before: done ? null : response.end }
+          : { mode: "append", events, after: done ? null : response.end },
+    });
+  } finally {
+    paging.delete(key);
+  }
+}
+
+async function pinEvents(roomId: string, pinned: string[]) {
+  const state = roomStates.get(roomId);
+  const key = stateKey("m.room.pinned_events");
+  const previous = state?.state.get(key);
+  const publish = (event: RawEvent | undefined) => {
+    if (!state) return;
+    if (event) state.state.set(key, event);
+    else state.state.delete(key);
+    const room = buildRoom(roomId, state);
+    rooms.set(roomId, room);
+    post({ type: "rooms", rooms: [room], removed: [] });
+  };
+  publish({ type: "m.room.pinned_events", sender: session.userId, state_key: "", content: { pinned } });
+  await api(`/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.pinned_events`, {
+    method: "PUT",
+    body: JSON.stringify({ pinned }),
+  }).catch(() => publish(previous));
+}
+
+async function loadThread(roomId: string, rootId: string) {
+  const response = await api<{ chunk: RawEvent[] }>(
+    `/_matrix/client/v1/rooms/${encode(roomId)}/relations/${encode(rootId)}/m.thread?limit=100&dir=b`,
+  );
+  updateMembers(roomId, response.chunk);
+  post({ type: "thread", roomId, rootId, events: response.chunk.map(normalize).reverse() });
+}
+
+const previews = new Map<string, Promise<void>>();
+
+function loadPreview(url: string) {
+  if (previews.has(url)) return;
+  const query = new URLSearchParams({ url });
+  const result = api<Record<string, any>>(`/_matrix/client/v1/media/preview_url?${query}`)
+    .then((data) =>
+      post({
+        type: "preview",
+        url,
+        preview: {
+          title: data["og:title"],
+          description: data["og:description"],
+          site: data["og:site_name"],
+          image: data["og:image"],
+          width: data["og:image:width"],
+          height: data["og:image:height"],
+        },
+      }),
+    )
+    .catch(() => post({ type: "preview", url, preview: null }));
+  previews.set(url, result);
+}
+
+async function encryptFor(
+  roomId: string,
+  type: string,
+  content: Record<string, unknown>,
+): Promise<[string, Record<string, unknown>]> {
+  if (!rooms.get(roomId)?.encrypted) return [type, content];
+  await olmReady;
+  if (!olm) throw new Error("Encryption is unavailable");
+  const state = roomStates.get(roomId)?.state;
+  const encrypted = await olm.encrypt(roomId, type, content, {
+    encryption: state?.get(stateKey("m.room.encryption"))?.content ?? {},
+    visibility: state?.get(stateKey("m.room.history_visibility"))?.content?.history_visibility,
+  });
+  return ["m.room.encrypted", encrypted];
+}
+
+async function send(roomId: string, txnId: string, type: string, content: Record<string, unknown>, path: string) {
   const echo: TimelineEvent = {
     id: txnId,
     txnId,
-    type: "m.room.message",
+    type,
     sender: session.userId,
     ts: Date.now(),
     content,
@@ -440,10 +703,13 @@ async function send(roomId: string, txnId: string, content: Record<string, unkno
   const pending = () =>
     timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "sending");
   try {
-    const { event_id } = await api<{ event_id: string }>(
-      `/_matrix/client/v3/rooms/${encode(roomId)}/send/m.room.message/${encode(txnId)}`,
-      { method: "PUT", body: JSON.stringify(content) },
-    );
+    const redaction = path.startsWith("redact/");
+    const [sentType, body] = redaction ? [type, {}] : await encryptFor(roomId, type, content);
+    const target = redaction ? path : `send/${encode(sentType)}/${encode(txnId)}`;
+    const { event_id } = await api<{ event_id: string }>(`/_matrix/client/v3/rooms/${encode(roomId)}/${target}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
     const current = pending();
     if (current) applyOp(roomId, { mode: "append", events: [{ ...current, id: event_id, status: undefined }] });
   } catch {
@@ -452,7 +718,33 @@ async function send(roomId: string, txnId: string, content: Record<string, unkno
   }
 }
 
-async function markRead(roomId: string, eventId: string) {
+async function fetchEvent(roomId: string, eventId: string) {
+  const event = await api<RawEvent>(`/_matrix/client/v3/rooms/${encode(roomId)}/event/${encode(eventId)}`)
+    .then(normalize)
+    .catch(() => null);
+  post({ type: "event", roomId, eventId, event });
+}
+
+async function markUnread(roomId: string) {
+  markedUnread.add(roomId);
+  const state = roomStates.get(roomId);
+  if (state) {
+    const room = buildRoom(roomId, state);
+    rooms.set(roomId, room);
+    post({ type: "rooms", rooms: [room], removed: [] });
+  }
+  await setMarkedUnread(roomId, true);
+}
+
+const setMarkedUnread = (roomId: string, unread: boolean) =>
+  api(`/_matrix/client/v3/user/${encode(session.userId)}/rooms/${encode(roomId)}/account_data/m.marked_unread`, {
+    method: "PUT",
+    body: JSON.stringify({ unread }),
+  }).catch(() => {});
+
+async function markRead(roomId: string, eventId: string, hidden = false) {
+  if (markedUnread.delete(roomId)) void setMarkedUnread(roomId, false);
+  setReceipts(roomId, [[session.userId, { eventId, ts: Date.now() }]]);
   const state = roomStates.get(roomId);
   if (state) {
     state.unread = 0;
@@ -463,7 +755,7 @@ async function markRead(roomId: string, eventId: string) {
   }
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/read_markers`, {
     method: "POST",
-    body: JSON.stringify({ "m.fully_read": eventId, "m.read": eventId }),
+    body: JSON.stringify({ "m.fully_read": eventId, [hidden ? "m.read.private" : "m.read"]: eventId }),
   }).catch(() => {});
 }
 
@@ -602,6 +894,131 @@ async function membership(roomId: string, action: "join" | "leave") {
   controller?.abort();
 }
 
+async function needOlm() {
+  await olmReady;
+  if (!olm) throw new Error("Encryption is unavailable");
+  return olm;
+}
+
+function setProfile(next: Member) {
+  profile = next;
+  post({ type: "profile", profile });
+  scheduleCache();
+}
+
+const profilePath = (field: string) => `/_matrix/client/v3/profile/${encode(session.userId)}/${field}`;
+
+type PresenceStatus = { presence: Presence["presence"]; status_msg?: string; currently_active?: boolean };
+
+async function fetchPresence(userIds: string[]) {
+  const changed: Record<string, Presence> = {};
+  for (let index = 0; index < userIds.length && presenceSupported; index += 8) {
+    await Promise.all(
+      userIds.slice(index, index + 8).map(async (userId) => {
+        const result = await api<PresenceStatus>(`/_matrix/client/v3/presence/${encode(userId)}/status`).catch(
+          (error) => {
+            if (error instanceof MatrixError && ["M_FORBIDDEN", "M_UNRECOGNIZED"].includes(error.errcode) && userId === session.userId)
+              presenceSupported = false;
+            return undefined;
+          },
+        );
+        if (!result) return;
+        const next: Presence = { presence: result.presence, status: result.status_msg || undefined, active: result.currently_active };
+        if (JSON.stringify(next) !== JSON.stringify(presences.get(userId))) changed[userId] = next;
+        presences.set(userId, next);
+      }),
+    );
+  }
+  post({ type: "presence", presence: changed, supported: presenceSupported });
+}
+
+function pollPresence() {
+  clearTimeout(presenceTimer);
+  if (!presenceSupported) return;
+  presenceTimer = setTimeout(pollPresence, 60_000);
+  void fetchPresence(presenceUsers);
+}
+
+function watchPresence(userIds: string[]) {
+  const fresh = userIds.filter((userId) => !presences.has(userId));
+  presenceUsers = [...new Set([session.userId, ...userIds])].slice(0, 300);
+  if (!presenceTimer) pollPresence();
+  else if (fresh.length) void fetchPresence(fresh);
+}
+
+const calls: Calls = {
+  async devices() {
+    const [{ devices }, verified] = await Promise.all([
+      api<{ devices: { device_id: string; display_name?: string; last_seen_ts?: number; last_seen_ip?: string }[] }>(
+        "/_matrix/client/v3/devices",
+      ),
+      needOlm()
+        .then((module) => module.verifiedDevices())
+        .catch(() => new Set<string>()),
+    ]);
+    return devices.map((device) => ({
+      id: device.device_id,
+      name: device.display_name,
+      lastSeen: device.last_seen_ts,
+      ip: device.last_seen_ip,
+      verified: verified.has(device.device_id),
+    }));
+  },
+  async renameDevice(deviceId, name) {
+    await api(`/_matrix/client/v3/devices/${encode(deviceId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ display_name: name }),
+    });
+  },
+  async signOutDevices(devices, password) {
+    await api("/_matrix/client/v3/delete_devices", {
+      method: "POST",
+      body: JSON.stringify({ devices, auth: passwordAuth(session.userId, password) }),
+    });
+  },
+  async setDisplayName(name) {
+    await api(profilePath("displayname"), { method: "PUT", body: JSON.stringify({ displayname: name }) });
+    setProfile({ ...profile, name });
+  },
+  async api(path, method = "GET", body) {
+    return api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  },
+  async upload(file) {
+    const { content_uri } = await api<{ content_uri: string }>("/_matrix/media/v3/upload", {
+      method: "POST",
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    return content_uri;
+  },
+  async setAvatar(file) {
+    const content_uri = await calls.upload(file);
+    await api(profilePath("avatar_url"), { method: "PUT", body: JSON.stringify({ avatar_url: content_uri }) });
+    setProfile({ ...profile, avatar: content_uri });
+  },
+  setupRecovery: async (password, reset) => (await needOlm()).setupRecovery(password, reset),
+  exportKeys: async (passphrase) => (await needOlm()).exportKeys(passphrase),
+  importKeys: async (data, passphrase) => (await needOlm()).importKeys(data, passphrase),
+  recover: async (secret) => (await needOlm()).recover(secret),
+  setPresence: async (presence, status) => {
+    if (status === undefined && !presences.has(session.userId)) await fetchPresence([session.userId]);
+    await api(`/_matrix/client/v3/presence/${encode(session.userId)}/status`, {
+      method: "PUT",
+      body: JSON.stringify({ presence, status_msg: status ?? presences.get(session.userId)?.status ?? "" }),
+    });
+    void fetchPresence([session.userId]);
+  },
+};
+
+async function call(id: number, name: keyof Calls, args: unknown[]) {
+  try {
+    const value = await (calls[name] as (...args: unknown[]) => Promise<unknown>)(...args);
+    post({ type: "reply", id, value });
+  } catch (error) {
+    post({ type: "reply", id, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 async function start(next: Session) {
   session = next;
   api = authed(session);
@@ -610,9 +1027,11 @@ async function start(next: Session) {
     for (const room of cached.rooms) rooms.set(room.id, room);
     for (const [id, timeline] of Object.entries(cached.timelines)) timelines.set(id, timeline);
     for (const [id, map] of Object.entries(cached.members)) members.set(id, new Map(Object.entries(map)));
+    for (const [id, map] of Object.entries(cached.receipts ?? {})) receipts.set(id, new Map(Object.entries(map)));
     profile = cached.profile;
     post({ type: "snapshot", ...cached });
   }
+  olmReady = loadOlm();
   void api<{ displayname?: string; avatar_url?: string }>(
     `/_matrix/client/v3/profile/${encode(session.userId)}`,
   )
@@ -632,8 +1051,22 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
     controller?.abort();
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});
-  if (command.type === "send") void send(command.roomId, command.txnId, command.content);
-  if (command.type === "read") void markRead(command.roomId, command.eventId);
+  if (command.type === "send") {
+    const { roomId, txnId, eventType, content } = command;
+    void send(roomId, txnId, eventType, content, `send/${encode(eventType)}/${encode(txnId)}`);
+  }
+  if (command.type === "redact") {
+    const { roomId, txnId, eventId } = command;
+    void send(roomId, txnId, "m.room.redaction", { redacts: eventId }, `redact/${encode(eventId)}/${encode(txnId)}`);
+  }
+  if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId);
+  if (command.type === "markUnread") void markUnread(command.roomId);
+  if (command.type === "context") void loadContext(command.roomId, command.eventId).catch(() => {});
+  if (command.type === "page") void page(command.roomId, command.from, command.dir).catch(() => {});
+  if (command.type === "pinEvents") void pinEvents(command.roomId, command.pinned);
+  if (command.type === "thread") void loadThread(command.roomId, command.rootId).catch(() => {});
+  if (command.type === "preview") loadPreview(command.url);
+  if (command.type === "read") void markRead(command.roomId, command.eventId, command.private);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");
@@ -654,4 +1087,8 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
       post({ type: "search", query: command.query, reset: !command.from, count: 0, items: [] }),
     );
   }
+  if (command.type === "verification") void olm?.verification(command.action).catch((error) => console.error(error));
+  if (command.type === "trust") void olmReady.then(() => olm?.trust(command.userIds)).catch(() => {});
+  if (command.type === "presence") watchPresence(command.userIds);
+  if (command.type === "call") void call(command.id, command.name, command.args);
 };

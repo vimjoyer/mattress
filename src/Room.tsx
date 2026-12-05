@@ -1,9 +1,14 @@
-import { createMemo, For, onMount, Show } from "solid-js";
-import { Check, ChevronLeft, Lock, Users, X } from "lucide-solid";
+import { createEffect, createMemo, For, onMount, Show } from "solid-js";
+import { Check, ChevronLeft, Lock, Settings, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { joinRoom, leaveRoom, loadMembers, sendMessage, state } from "./matrix/client";
+import { joinRoom, leaveRoom, loadMembers, sendMessage, state, watchTrust } from "./matrix/client";
+import { threadRoot } from "./compose";
 import { goToRoom } from "./nav";
 import { membersPane, PaneHandle } from "./panes";
+import { PinsButton } from "./Pins";
+import { TrustShield } from "./Presence";
+import { openRoomSettings } from "./SettingsHost";
+import { ThreadPanel } from "./Thread";
 import { Timeline } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
@@ -60,6 +65,9 @@ function MemberList(props: { roomId: string }) {
       .map(([id, member]) => ({ id, name: member.name || localpart(id), avatar: member.avatar }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
+  createEffect(() => {
+    if (state.rooms[props.roomId]?.encrypted) watchTrust(members().map((member) => member.id));
+  });
 
   return (
     <aside class="members" aria-label="Members">
@@ -70,8 +78,9 @@ function MemberList(props: { roomId: string }) {
       <For each={members()}>
         {(member) => (
           <div class="member">
-            <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} />
-            <span>{member.name}</span>
+            <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} presence={member.id} />
+            <span class="member-name">{member.name}</span>
+            <TrustShield roomId={props.roomId} userId={member.id} />
           </div>
         )}
       </For>
@@ -125,6 +134,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           </span>
         </Show>
         <div class="room-actions">
+          <PinsButton roomId={props.roomId} />
           <button
             class="icon-button"
             classList={{ active: props.membersOpen }}
@@ -135,6 +145,14 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           >
             <Users size={20} />
           </button>
+          <button
+            class="icon-button"
+            onClick={() => openRoomSettings(props.roomId)}
+            aria-label="Room settings"
+            title="Room settings"
+          >
+            <Settings size={20} />
+          </button>
         </div>
       </header>
       <Show when={!room().invite} fallback={<Invite roomId={props.roomId} />}>
@@ -143,11 +161,22 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
             <Timeline roomId={props.roomId} name={room().name} />
             <Composer roomId={props.roomId} name={room().name} />
           </div>
-          <Show when={props.membersOpen}>
-            <div class="pane-edge">
-              <PaneHandle pane={membersPane} side="start" label="Resize members" onCollapse={props.onToggleMembers} />
-            </div>
-            <MemberList roomId={props.roomId} />
+          <Show
+            when={threadRoot()?.roomId === props.roomId && threadRoot()}
+            fallback={
+              <Show when={props.membersOpen}>
+                <div class="pane-edge">
+                  <PaneHandle pane={membersPane} side="start" label="Resize members" onCollapse={props.onToggleMembers} />
+                </div>
+                <MemberList roomId={props.roomId} />
+              </Show>
+            }
+          >
+            {(root) => (
+              <Show when={root().eventId} keyed>
+                {(rootId) => <ThreadPanel roomId={props.roomId} rootId={rootId} />}
+              </Show>
+            )}
           </Show>
         </div>
       </Show>

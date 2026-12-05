@@ -2,8 +2,10 @@ import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch 
 import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
 import { DevtoolsHost } from "./Devtools";
+import { trackNotifications } from "./notify";
+import { trackPresence } from "./Presence";
 import { logout, type Session } from "./matrix/api";
-import { clearCache } from "./matrix/cache";
+import { clearCache, clearCryptoStore } from "./matrix/cache";
 import { openRoom, startClient, state, stopClient } from "./matrix/client";
 import { saveSession } from "./matrix/session";
 import { MenuHost } from "./menu";
@@ -12,6 +14,7 @@ import { forgetLastRoom, page, roomId } from "./nav";
 import { RoomView } from "./Room";
 import { membersPane, sidebarPane } from "./panes";
 import { Search } from "./Search";
+import { SettingsHost, settingsTarget } from "./SettingsHost";
 import { Sidebar, SpaceRail } from "./Sidebar";
 import "./Shell.css";
 
@@ -35,6 +38,7 @@ export function Shell(props: { session: Session }) {
   };
 
   const focusComposer = (event: KeyboardEvent) => {
+    if (settingsTarget() || state.verification) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return;
     if (typingTarget(event.target)) return;
     document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
@@ -44,11 +48,13 @@ export function Shell(props: { session: Session }) {
     stopClient();
     forgetLastRoom();
     saveSession(undefined);
-    await Promise.allSettled([logout(props.session), clearCache()]);
+    await Promise.allSettled([logout(props.session), clearCache(), clearCryptoStore(props.session)]);
   };
 
   startClient(props.session);
   trackUnread();
+  trackNotifications();
+  trackPresence();
   onCleanup(() => {
     stopClient();
     document.title = "Mattress";
@@ -67,7 +73,7 @@ export function Shell(props: { session: Session }) {
       style={{ "--sidebar": `${sidebarPane.width()}px`, "--members": `${membersPane.width()}px` }}
     >
       <SpaceRail />
-      <Sidebar onSignOut={signOut} />
+      <Sidebar />
       <main class="main">
         <Switch
           fallback={
@@ -94,6 +100,7 @@ export function Shell(props: { session: Session }) {
       </main>
       <MenuHost />
       <DevtoolsHost />
+      <SettingsHost onSignOut={signOut} />
     </div>
   );
 }

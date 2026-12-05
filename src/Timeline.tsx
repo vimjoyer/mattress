@@ -1,266 +1,433 @@
-import { createEffect, createMemo, createResource, For, Match, on, onCleanup, Show, Switch } from "solid-js";
-import { File, Lock, LoaderCircle, Trash2, TriangleAlert } from "lucide-solid";
-import { Avatar } from "./Avatar";
-import { colorFor } from "./colors";
-import { loadOlder, markRead, memberOf, state } from "./matrix/client";
-import { mediaUrl } from "./matrix/media";
+import {
+  createComputed,
+  createEffect,
+  createMemo,
+  createSelector,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js";
+import { createStore, reconcile, unwrap } from "solid-js/store";
+import { ArrowDown, ArrowRight, History } from "lucide-solid";
+import { editing, editPreview } from "./compose";
+import { Lightbox } from "./Lightbox";
+import {
+  joinRoom,
+  leaveHistory,
+  loadContext,
+  loadOlder,
+  loadPage,
+  markRead,
+  markUnread,
+  state,
+} from "./matrix/client";
+import { relations, type Relations } from "./matrix/relations";
+import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
+import {
+  isMessage,
+  isVisible,
+  listFormat,
+  nameOf,
+  Row,
+  sameDay,
+  SeenByPopover,
+  ViewContext,
+  type Run,
+  type View,
+} from "./Message";
+import { goToRoom } from "./nav";
 import "./Timeline.css";
 
-const groupGap = 7 * 60 * 1000;
-const messageTypes = new Set(["m.room.message", "m.sticker", "m.room.encrypted"]);
-const noticeTypes = new Set(["m.room.member", "m.room.name", "m.room.topic", "m.room.create"]);
-
-const isMessage = (event: TimelineEvent) => messageTypes.has(event.type);
-
-const isVisible = (event: TimelineEvent) => {
-  if (event.content["m.relates_to"]?.rel_type === "m.replace") return false;
-  if (isMessage(event)) return true;
-  if (!noticeTypes.has(event.type)) return false;
-  if (event.type === "m.room.member") {
-    return event.content.membership !== "join" || event.prev?.membership !== "join";
-  }
-  return true;
-};
-
-const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
-
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
-const fullFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
-
-const dayLabel = (ts: number) => {
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (sameDay(ts, today.getTime())) return "Today";
-  if (sameDay(ts, yesterday.getTime())) return "Yesterday";
-  return dayFormat.format(ts);
-};
-
-const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
-
-const stripReplyFallback = (body: string) =>
-  body.startsWith("> ") ? body.replace(/^(> .*\n)+\n?/, "") : body;
-
-const emojiOnly = /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s){1,40}$/u;
-
-const urlPattern = /(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])/g;
-
-function Linkified(props: { text: string }) {
-  const parts = () => props.text.split(urlPattern);
+function Typing(props: { roomId: string }) {
+  const names = () => (state.typing[props.roomId] ?? []).map((id) => nameOf(props.roomId, id));
+  const parts = () => (names().length > 3 ? [] : listFormat.formatToParts(names()));
   return (
-    <For each={parts()}>
-      {(part, index) =>
-        index() % 2 ? (
-          <a href={part} target="_blank" rel="noreferrer noopener">
-            {part}
-          </a>
-        ) : (
-          part
-        )
-      }
-    </For>
-  );
-}
-
-function Image(props: { event: TimelineEvent }) {
-  const info = () => props.event.content.info ?? {};
-  const size = () => {
-    const width = info().w || 320;
-    const height = info().h || 240;
-    const scale = Math.min(1, 400 / width, 320 / height);
-    return { width: Math.round(width * scale), height: Math.round(height * scale) };
-  };
-  const [url] = createResource(
-    () => props.event.content.url as string | undefined,
-    (mxc) => mediaUrl(mxc, 800, "scale"),
-  );
-  return (
-    <div
-      class="media"
-      style={{ width: `${size().width}px`, "aspect-ratio": `${size().width} / ${size().height}` }}
-    >
-      <Show when={url()}>{(src) => <img src={src()} alt={props.event.content.body ?? ""} />}</Show>
+    <div class="typing" aria-live="polite">
+      <Show when={names().length}>
+        <span class="typing-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span class="typing-label">
+          <Show when={parts().length} fallback="Several people are typing">
+            <For each={parts()}>{(part) => (part.type === "element" ? <b>{part.value}</b> : part.value)}</For>
+            {names().length === 1 ? " is typing" : " are typing"}
+          </Show>
+        </span>
+      </Show>
     </div>
   );
 }
 
-function Body(props: { event: TimelineEvent; name: string }) {
-  const content = () => props.event.content;
-  const text = () => stripReplyFallback(String(content().body ?? ""));
+const skeletonRows = [[46, 72], [30], [64, 81, 38], [52], [70, 44], [36, 58]];
+
+function Skeleton(props: { rows: number }) {
   return (
-    <Switch
-      fallback={
-        <div class="body" classList={{ jumbo: emojiOnly.test(text()), notice: content().msgtype === "m.notice" }}>
-          <Show when={content().msgtype === "m.emote"}>
-            <span class="emote">* {props.name} </span>
-          </Show>
-          <Linkified text={text()} />
-        </div>
-      }
-    >
-      <Match when={props.event.redacted}>
-        <div class="body muted">
-          <Trash2 size={14} />
-          Message deleted
-        </div>
-      </Match>
-      <Match when={props.event.type === "m.room.encrypted"}>
-        <div class="body muted">
-          <Lock size={14} />
-          Encrypted message
-        </div>
-      </Match>
-      <Match when={props.event.type === "m.sticker" || content().msgtype === "m.image"}>
-        <Image event={props.event} />
-      </Match>
-      <Match when={["m.file", "m.video", "m.audio"].includes(content().msgtype)}>
-        <div class="file">
-          <File size={18} />
-          <span>{content().body}</span>
-        </div>
-      </Match>
-    </Switch>
+    <div class="timeline-skeleton" aria-hidden="true">
+      <For each={skeletonRows.slice(0, props.rows)}>
+        {(lines, index) => (
+          <div class="skeleton-message">
+            <span class="skeleton-avatar" style={{ "--size": "40px" }} />
+            <div class="skeleton-lines">
+              <span class="skeleton-line" style={{ "--width": `${6 + (index() % 3) * 1.5}rem` }} />
+              <For each={lines}>
+                {(width) => <span class="skeleton-line" style={{ "--width": `${width}%` }} />}
+              </For>
+            </div>
+          </div>
+        )}
+      </For>
+    </div>
   );
 }
 
-function noticeText(event: TimelineEvent, name: string) {
-  const content = event.content;
-  if (event.type === "m.room.create") return `${name} created the room`;
-  if (event.type === "m.room.name") return `${name} renamed the room to ${content.name ?? ""}`;
-  if (event.type === "m.room.topic") return `${name} changed the topic`;
-  const target = content.displayname || localpart(event.stateKey ?? "");
-  switch (content.membership) {
-    case "join":
-      return `${target} joined`;
-    case "invite":
-      return `${name} invited ${target}`;
-    case "ban":
-      return `${name} banned ${target}`;
-    case "leave":
-      return event.sender === event.stateKey ? `${target} left` : `${name} removed ${target}`;
-    default:
-      return `${target} updated their membership`;
-  }
+function shake(element: Element | null | undefined) {
+  if (!element) return;
+  element.classList.remove("shake");
+  requestAnimationFrame(() => element.classList.add("shake"));
+  element.addEventListener("animationend", () => element.classList.remove("shake"), { once: true });
 }
 
-function Row(props: { roomId: string; event: TimelineEvent; previous?: TimelineEvent }) {
-  const member = () => memberOf(props.roomId, props.event.sender);
-  const name = () => member().name || localpart(props.event.sender);
-  const newDay = () => !props.previous || !sameDay(props.previous.ts, props.event.ts);
-  const head = () =>
-    newDay() ||
-    !props.previous ||
-    !isMessage(props.previous) ||
-    props.previous.sender !== props.event.sender ||
-    props.event.ts - props.previous.ts > groupGap;
+function flash(element: Element) {
+  element.classList.remove("flash");
+  requestAnimationFrame(() => element.classList.add("flash"));
+  element.addEventListener("animationend", () => element.classList.remove("flash"), { once: true });
+}
 
-  return (
-    <>
-      <Show when={newDay()}>
-        <div class="day">
-          <span>{dayLabel(props.event.ts)}</span>
-        </div>
-      </Show>
-      <Show
-        when={isMessage(props.event)}
-        fallback={
-          <div class="notice-row">
-            <span>{noticeText(props.event, name())}</span>
-            <time title={fullFormat.format(props.event.ts)}>{timeFormat.format(props.event.ts)}</time>
-          </div>
-        }
-      >
-        <article
-          class="message"
-          classList={{
-            head: head(),
-            sending: props.event.status === "sending",
-            failed: props.event.status === "failed",
-          }}
-        >
-          <Show
-            when={head()}
-            fallback={
-              <time class="gutter-time" title={fullFormat.format(props.event.ts)}>
-                {timeFormat.format(props.event.ts)}
-              </time>
-            }
-          >
-            <Avatar id={props.event.sender} name={name()} mxc={member().avatar} size={40} />
-          </Show>
-          <div class="message-main">
-            <Show when={head()}>
-              <header>
-                <span class="sender" style={{ color: colorFor(props.event.sender) }}>
-                  {name()}
-                </span>
-                <time title={fullFormat.format(props.event.ts)}>{timeFormat.format(props.event.ts)}</time>
-              </header>
-            </Show>
-            <Body event={props.event} name={name()} />
-            <Show when={props.event.status === "failed"}>
-              <div class="send-error">
-                <TriangleAlert size={14} />
-                Not sent
-              </div>
-            </Show>
-          </div>
-        </article>
-      </Show>
-    </>
-  );
+const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
+
+function openRoom(roomId: string) {
+  if (!state.rooms[roomId] || state.rooms[roomId].invite) joinRoom(roomId);
+  goToRoom(roomId);
+}
+
+export function jumpToEvent(roomId: string, eventId: string) {
+  setPendingJump({ roomId, eventId });
+  goToRoom(roomId);
 }
 
 export function Timeline(props: { roomId: string; name: string }) {
   let scroller!: HTMLDivElement;
+  let anchor: { element: Element; top: number } | undefined;
   const timeline = () => state.timelines[props.roomId];
-  const events = createMemo(() => (timeline()?.events ?? []).filter(isVisible));
+  const room = () => state.rooms[props.roomId];
+  const history = () => state.history[props.roomId];
+  const all = () => unwrap(history()?.events ?? timeline()?.events ?? []);
+  const atStart = () => {
+    const current = history();
+    return current ? current.before === undefined : timeline()?.start;
+  };
+  const events = createMemo(() => all().filter(isVisible));
+  const byId = createMemo(() => new Map(all().map((event) => [event.id, event])));
+  const [related, setRelated] = createStore<Relations>({
+    redacted: {},
+    edits: {},
+    reactions: {},
+    threads: {},
+    polls: {},
+  });
+  createComputed(() => setRelated(reconcile(relations(all(), session()?.userId ?? ""))));
+  const [readers, setReaders] = createStore<Record<string, string[]>>({});
+  const rejected = new Set<string>();
+  createComputed(() => {
+    for (const event of all()) {
+      if (event.status !== "failed" || rejected.has(event.id)) continue;
+      rejected.add(event.id);
+      const relation = event.content["m.relates_to"];
+      const target = relation?.event_id ?? event.content.redacts;
+      if (typeof target !== "string") continue;
+      requestAnimationFrame(() => {
+        const message = scroller?.querySelector(`[data-id="${CSS.escape(target)}"]`);
+        const pill = event.type === "m.reaction" ? message?.querySelector(".reactions") : undefined;
+        shake(pill ?? message);
+      });
+    }
+  });
+  const [hoveredId, setHoveredId] = createSignal<string>();
+  createComputed(() => {
+    const events = all();
+    const index = new Map(events.map((event, position) => [event.id, position]));
+    const result: Record<string, string[]> = {};
+    for (const [userId, receipt] of Object.entries(state.receipts[props.roomId] ?? {})) {
+      if (userId === session()?.userId) continue;
+      let position = index.get(receipt.eventId) ?? -1;
+      while (position >= 0 && !(isMessage(events[position]!) && isVisible(events[position]!))) position--;
+      const target = events[position];
+      if (target) (result[target.id] ??= []).push(userId);
+    }
+    setReaders(reconcile(result));
+  });
+  const [seeking, setSeeking] = createSignal<string>();
+  const [expandedRuns, setExpandedRuns] = createSignal(new Set<string>());
+  const [away, setAway] = createSignal(false);
+  const runs = createMemo(() => {
+    const result = new Map<string, Run>();
+    let run: TimelineEvent[] = [];
+    const close = () => {
+      if (run.length >= 3) for (const event of run) result.set(event.id, { start: run[0]!.id, events: run });
+      run = [];
+    };
+    for (const event of events()) {
+      if (isMessage(event) || (run.length && !sameDay(run[0]!.ts, event.ts))) close();
+      if (!isMessage(event)) run.push(event);
+    }
+    close();
+    return result;
+  });
+  const me = session()?.userId ?? "";
+  const openedAt = Date.now();
+  const unreadAtOpen = untrack(() => state.rooms[props.roomId]?.unread ?? 0);
+  let reading = false;
+  let readPaused = false;
+  const [unreadFrom, setUnreadFrom] = createSignal<string>();
+  const readAtOpen = createMemo<string | undefined>((previous) =>
+    reading ? previous : state.receipts[props.roomId]?.[me]?.eventId,
+  );
+  const divider = createMemo(() => {
+    if (unreadFrom()) return unreadFrom();
+    const all = timeline()?.events ?? [];
+    const anchor = readAtOpen();
+    const position = anchor ? all.findIndex((event) => event.id === anchor) : -1;
+    const unread = all
+      .slice(position + 1)
+      .filter((event) => isMessage(event) && isVisible(event) && event.sender !== me && event.ts < openedAt);
+    if (anchor) return position < 0 ? undefined : unread[0]?.id;
+    return unreadAtOpen ? unread.at(-unreadAtOpen)?.id : undefined;
+  });
 
   const fillOrLoad = () => {
-    if (!scroller || timeline()?.start) return;
+    if (!scroller) return;
+    const current = history();
     const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
-    if (fromTop < 1000) loadOlder(props.roomId);
+    if (fromTop < 1000 && !atStart()) {
+      if (current?.before) loadPage(props.roomId, current.before, "b");
+      else if (!current) loadOlder(props.roomId);
+    }
+    if (current?.after && scroller.scrollTop > -800) loadPage(props.roomId, current.after, "f");
+  };
+
+  const presentNow = () => {
+    leaveHistory(props.roomId);
+    scroller.scrollTop = 0;
+  };
+
+  const rejoinLive = () => {
+    const current = history();
+    const live = new Set(timeline()?.events.map((event) => event.id));
+    const overlap = current?.events.findLast((event) => live.has(event.id) && isVisible(event));
+    if (!current || (current.after && !overlap)) return;
+    const element = overlap && scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
+    const top = element?.getBoundingClientRect().top;
+    leaveHistory(props.roomId);
+    if (!overlap || top === undefined) return;
+    const next = scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
+    if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
   };
 
   const readLatest = () => {
     const last = timeline()?.events.at(-1);
-    if (last && document.hasFocus() && scroller.scrollTop > -80) markRead(props.roomId, last.id);
+    if (!last || history() || readPaused || !document.hasFocus() || scroller.scrollTop <= -80) return;
+    reading = true;
+    markRead(props.roomId, last.id);
   };
 
-  createEffect(on(() => timeline()?.events.length, () => requestAnimationFrame(fillOrLoad)));
+  let requested: string | undefined;
+
+  const seek = () => {
+    const id = seeking();
+    if (!id) return;
+    const element = scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (element) {
+      setSeeking(undefined);
+      requested = undefined;
+      element.scrollIntoView({ block: "center" });
+      requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
+      flash(element);
+    } else if (byId().has(id) && !history()) {
+      setSeeking(undefined);
+    } else if (requested !== id) {
+      requested = id;
+      loadContext(props.roomId, id);
+    }
+  };
+
+  const unreadCount = () => state.rooms[props.roomId]?.unread ?? 0;
+
+  const jumpToLatest = () =>
+    history()
+      ? presentNow()
+      : scroller.scrollTo({ top: 0, behavior: scroller.scrollTop > -3000 ? "smooth" : "instant" });
+
+  const view: View = {
+    roomId: props.roomId,
+    related,
+    readers,
+    byId,
+    runs,
+    expanded: (id) => expandedRuns().has(id),
+    toggleRun: (id) =>
+      setExpandedRuns((current) => {
+        const next = new Set(current);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    isDivider: createSelector(divider),
+    hovered: createSelector(hoveredId),
+    markUnread: (id) => {
+      readPaused = true;
+      setUnreadFrom(id);
+      markUnread(props.roomId);
+    },
+    jumpTo: (id) => {
+      setSeeking(id);
+      seek();
+    },
+  };
+
+  createComputed(
+    on(
+      () => all().at(-1)?.id,
+      () => {
+        if (!scroller || !history()) return;
+        const frame = scroller.getBoundingClientRect();
+        const element = [...scroller.querySelectorAll(".message")].find((candidate) => {
+          const rect = candidate.getBoundingClientRect();
+          return rect.bottom > frame.top && rect.top < frame.bottom;
+        });
+        anchor = element && { element, top: element.getBoundingClientRect().top };
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => all().at(-1)?.id,
+      () => {
+        if (anchor?.element.isConnected)
+          scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
+        anchor = undefined;
+        rejoinLive();
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => all().length,
+      () =>
+        requestAnimationFrame(() => {
+          fillOrLoad();
+          seek();
+        }),
+    ),
+  );
+  createEffect(() => {
+    const jump = pendingJump();
+    if (jump?.roomId !== props.roomId) return;
+    setPendingJump(undefined);
+    view.jumpTo(jump.eventId);
+  });
   createEffect(on(() => timeline()?.events.at(-1)?.id, readLatest));
+  createEffect(
+    on(
+      () => editPreview()?.eventId ?? editing()?.id,
+      (id) => {
+        const element = id && scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
+        if (!element) return;
+        const rect = element.getBoundingClientRect();
+        const frame = scroller.getBoundingClientRect();
+        if (rect.top < frame.top || rect.bottom > frame.bottom)
+          element.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      },
+    ),
+  );
   addEventListener("focus", readLatest);
   onCleanup(() => removeEventListener("focus", readLatest));
 
   return (
-    <div
-      class="timeline"
-      ref={scroller}
-      onScroll={() => {
-        fillOrLoad();
-        readLatest();
-      }}
-    >
-      <div class="timeline-content">
-        <Show
-          when={timeline()?.start}
-          fallback={
-            <div class="timeline-loading">
-              <LoaderCircle size={20} class="spin" />
-            </div>
+    <ViewContext.Provider value={view}>
+      <div class="timeline-frame" classList={{ history: !!history() || !!room()?.replacement }}>
+        <div
+          class="timeline"
+          ref={scroller}
+          onScroll={() => {
+            fillOrLoad();
+            readLatest();
+            setAway(scroller.scrollTop < -400);
+          }}
+          onMouseOver={(event) =>
+            setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
+          }
+          onMouseLeave={() => setHoveredId(undefined)}
+          onFocusIn={(event) =>
+            setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
           }
         >
-          <div class="timeline-start">
-            <h2>{props.name}</h2>
-            <p>Start of the conversation</p>
+          <div class="timeline-content">
+            <Show when={atStart()} fallback={<Skeleton rows={events().length ? 3 : 6} />}>
+              <div class="timeline-start">
+                <h2>{props.name}</h2>
+                <p>Start of the conversation</p>
+                <Show when={room()?.predecessor}>
+                  {(id) => (
+                    <button class="predecessor" type="button" onClick={() => openRoom(id())}>
+                      <History size={16} />
+                      This room continues an older conversation
+                      <ArrowRight size={16} />
+                    </button>
+                  )}
+                </Show>
+              </div>
+            </Show>
+            <For each={events()}>
+              {(event, index) => <Row event={event} previous={events()[index() - 1]} />}
+            </For>
+          </div>
+        </div>
+        <Show when={away() && !history()}>
+          <button
+            class="jump-latest"
+            classList={{ unread: unreadCount() > 0 }}
+            type="button"
+            onClick={jumpToLatest}
+          >
+            <Show when={unreadCount() > 0}>
+              <span>{unreadCount() > 99 ? "99+" : unreadCount()} new</span>
+            </Show>
+            <ArrowDown size={18} />
+          </button>
+        </Show>
+        <Show when={history()}>
+          <div class="history-bar">
+            <span>You're viewing older messages</span>
+            <button class="button" type="button" onClick={presentNow}>
+              <ArrowDown size={16} />
+              Jump to present
+            </button>
           </div>
         </Show>
-        <For each={events()}>
-          {(event, index) => <Row roomId={props.roomId} event={event} previous={events()[index() - 1]} />}
-        </For>
+        <Show when={!history() && room()?.replacement}>
+          {(id) => (
+            <div class="history-bar">
+              <span>This room has been replaced</span>
+              <button class="button primary" type="button" onClick={() => openRoom(id())}>
+                Go to the new room
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
+        </Show>
+        <Show when={!history() && !room()?.replacement}>
+          <Typing roomId={props.roomId} />
+        </Show>
+        <Lightbox roomId={props.roomId} />
+        <SeenByPopover />
       </div>
-    </div>
+    </ViewContext.Provider>
   );
 }

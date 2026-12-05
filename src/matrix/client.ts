@@ -1,8 +1,28 @@
 import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
+import { sendReadReceipts } from "../settings";
 import { saveSession } from "./session";
-import { applyTimeline } from "./timeline";
-import type { Member, Mention, Room, SearchHit, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
+import { applyHistory, applyTimeline } from "./timeline";
+import type {
+  Calls,
+  CryptoStatus,
+  History,
+  LinkPreview,
+  Member,
+  Mention,
+  Presence,
+  Receipt,
+  Room,
+  SearchHit,
+  Status,
+  Timeline,
+  TimelineEvent,
+  Trust,
+  Verification,
+  VerificationAction,
+  WorkerCommand,
+  WorkerEvent,
+} from "./types";
 
 type AccountData = Record<string, Record<string, unknown>>;
 
@@ -10,26 +30,50 @@ type State = {
   rooms: Record<string, Room>;
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
+  events: Record<string, TimelineEvent | null>;
+  receipts: Record<string, Record<string, Receipt>>;
+  history: Record<string, History | undefined>;
+  threads: Record<string, TimelineEvent[]>;
+  previews: Record<string, LinkPreview | null>;
+  typing: Record<string, string[]>;
   profile: Member;
   status: Status;
   mentions: { items: Mention[]; next?: string; loaded: boolean };
   search: { query: string; roomId?: string; items: SearchHit[]; next?: string; count: number; loading: boolean };
+  crypto: CryptoStatus;
+  verification?: Verification;
+  trust: Record<string, Trust>;
+  presence: Record<string, Presence>;
+  presenceSupported: boolean;
 };
 
 const empty = (): State => ({
   rooms: {},
   timelines: {},
   members: {},
+  events: {},
+  receipts: {},
+  history: {},
+  threads: {},
+  previews: {},
+  typing: {},
   profile: {},
   status: "connecting",
   mentions: { items: [], loaded: false },
   search: { query: "", items: [], count: 0, loading: false },
+  crypto: { ready: false, identity: false, verified: false, recovery: false, backup: false, keys: { total: 0, backedUp: 0 } },
+  trust: {},
+  presence: {},
+  presenceSupported: true,
 });
 
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
 const readUpTo = new Map<string, string>();
 const accountDataWaiters = new Map<string, ((data: AccountData) => void)[]>();
+const fetched = new Set<string>();
+const replies = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+let lastCall = 0;
 
 export { state };
 
@@ -44,6 +88,7 @@ function handle(event: WorkerEvent) {
         rooms: Object.fromEntries(event.rooms.map((room) => [room.id, room])),
         timelines: event.timelines,
         members: event.members,
+        receipts: event.receipts ?? {},
         profile: event.profile,
       });
       break;
@@ -61,6 +106,24 @@ function handle(event: WorkerEvent) {
       break;
     case "members":
       setState("members", event.roomId, (members) => ({ ...members, ...event.members }));
+      break;
+    case "event":
+      setState("events", event.eventId, event.event);
+      break;
+    case "receipts":
+      setState("receipts", event.roomId, (receipts) => ({ ...receipts, ...event.receipts }));
+      break;
+    case "history":
+      setState("history", event.roomId, (history) => applyHistory(history, event.op));
+      break;
+    case "thread":
+      setState("threads", event.rootId, event.events);
+      break;
+    case "preview":
+      setState("previews", event.url, event.preview);
+      break;
+    case "typing":
+      setState("typing", event.roomId, event.userIds);
       break;
     case "profile":
       setState("profile", reconcile(event.profile));
@@ -91,6 +154,26 @@ function handle(event: WorkerEvent) {
       accountDataWaiters.delete(key);
       break;
     }
+    case "crypto":
+      setState("crypto", reconcile(event.status));
+      break;
+    case "verification":
+      setState({ verification: event.verification });
+      break;
+    case "trust":
+      setState("trust", event.trust);
+      break;
+    case "presence":
+      setState("presence", event.presence);
+      setState("presenceSupported", event.supported);
+      break;
+    case "reply": {
+      const reply = replies.get(event.id);
+      replies.delete(event.id);
+      if (event.error === undefined) reply?.resolve(event.value);
+      else reply?.reject(new Error(event.error));
+      break;
+    }
     case "signedOut":
       saveSession(undefined);
       break;
@@ -107,6 +190,8 @@ export function stopClient() {
   worker?.terminate();
   worker = undefined;
   readUpTo.clear();
+  fetched.clear();
+  replies.clear();
   setState(reconcile(empty()));
 }
 
@@ -116,13 +201,55 @@ export const loadOlder = (roomId: string) => command({ type: "older", roomId });
 
 export const loadMembers = (roomId: string) => command({ type: "members", roomId });
 
+const txnId = () => `m${Date.now()}.${Math.random().toString(36).slice(2)}`;
+
+export const sendEvent = (roomId: string, eventType: string, content: Record<string, unknown>) =>
+  command({ type: "send", roomId, txnId: txnId(), eventType, content });
+
 export const sendMessage = (roomId: string, content: Record<string, unknown>) =>
-  command({ type: "send", roomId, txnId: `m${Date.now()}.${Math.random().toString(36).slice(2)}`, content });
+  sendEvent(roomId, "m.room.message", content);
+
+export const react = (roomId: string, eventId: string, key: string) =>
+  sendEvent(roomId, "m.reaction", { "m.relates_to": { rel_type: "m.annotation", event_id: eventId, key } });
+
+export const redact = (roomId: string, eventId: string) =>
+  command({ type: "redact", roomId, txnId: txnId(), eventId });
+
+export const cancelUpload = (_txnId: string) => {};
+
+export function markUnread(roomId: string) {
+  readUpTo.delete(roomId);
+  command({ type: "markUnread", roomId });
+}
+
+export const loadContext = (roomId: string, eventId: string) => command({ type: "context", roomId, eventId });
+
+export const loadPage = (roomId: string, from: string, dir: "b" | "f") => command({ type: "page", roomId, from, dir });
+
+export const leaveHistory = (roomId: string) => setState("history", roomId, undefined);
+
+export const setPinned = (roomId: string, pinned: string[]) => command({ type: "pinEvents", roomId, pinned });
+
+export const loadThread = (roomId: string, rootId: string) => command({ type: "thread", roomId, rootId });
+
+const previewRequests = new Set<string>();
+
+export function loadPreview(url: string) {
+  if (previewRequests.has(url)) return;
+  previewRequests.add(url);
+  command({ type: "preview", url });
+}
+
+export function fetchEvent(roomId: string, eventId: string) {
+  if (fetched.has(eventId)) return;
+  fetched.add(eventId);
+  command({ type: "fetch", roomId, eventId });
+}
 
 export function markRead(roomId: string, eventId: string) {
   if (!eventId.startsWith("$") || readUpTo.get(roomId) === eventId) return;
   readUpTo.set(roomId, eventId);
-  command({ type: "read", roomId, eventId });
+  command({ type: "read", roomId, eventId, private: !sendReadReceipts() });
 }
 
 export const memberOf = (roomId: string, userId: string): Member =>
@@ -166,4 +293,19 @@ export function markAllMentionsRead() {
     const last = state.timelines[room.id]?.events.at(-1);
     if (room.highlights > 0 && last) markRead(room.id, last.id);
   }
+}
+
+export const verify = (action: VerificationAction) => command({ type: "verification", action });
+
+export const watchTrust = (userIds: string[]) => command({ type: "trust", userIds });
+
+export const watchPresence = (userIds: string[]) => command({ type: "presence", userIds });
+
+export function call<K extends keyof Calls>(name: K, ...args: Parameters<Calls[K]>) {
+  return new Promise<unknown>((resolve, reject) => {
+    if (!worker) return reject(new Error("Not connected"));
+    const id = ++lastCall;
+    replies.set(id, { resolve, reject });
+    command({ type: "call", id, name, args });
+  }) as ReturnType<Calls[K]>;
 }

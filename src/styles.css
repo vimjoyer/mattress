@@ -53,7 +53,7 @@ body {
   font-family: var(--font-sans);
   user-select: none;
   -webkit-user-select: none;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
   background: var(--bg);
   color: var(--text-soft);
@@ -198,6 +198,18 @@ textarea,
   background: linear-gradient(90deg, var(--surface) 0%, var(--surface-raised) 50%, var(--surface) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.skeleton-avatar {
+  width: var(--size, 2rem);
+  height: var(--size, 2rem);
+  border-radius: 50%;
+}
+
+.skeleton-line {
+  width: var(--width, 8rem);
+  height: 0.7rem;
+  border-radius: 999px;
 }
 
 @keyframes shimmer {

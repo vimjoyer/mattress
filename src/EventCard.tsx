@@ -6,7 +6,8 @@ import { openSource } from "./Devtools";
 import { memberOf, state } from "./matrix/client";
 import type { TimelineEvent } from "./matrix/types";
 import { openMenu } from "./menu";
-import { openEvent } from "./nav";
+import { viewSource } from "./settings";
+import { jumpToEvent } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 
@@ -34,21 +35,21 @@ export function EventCard(props: { roomId: string; event: TimelineEvent; unread?
     <button
       class="event-card"
       classList={{ unread: props.unread }}
-      onClick={() => openEvent(props.roomId, props.event.id)}
+      onClick={() => jumpToEvent(props.roomId, props.event.id)}
       onContextMenu={(event) => {
         event.preventDefault();
         openMenu({
           x: event.clientX,
           y: event.clientY,
           items: [
-            { label: "Jump to message", icon: CornerDownRight, action: () => openEvent(props.roomId, props.event.id) },
+            { label: "Jump to message", icon: CornerDownRight, action: () => jumpToEvent(props.roomId, props.event.id) },
             {
               label: "Copy link",
               icon: Link,
               action: () =>
                 void navigator.clipboard.writeText(`https://matrix.to/#/${props.roomId}/${props.event.id}`),
             },
-            { label: "View source", icon: Code, action: () => openSource(props.roomId, props.event.id) },
+            ...(viewSource() ? [{ label: "View source", icon: Code, action: () => openSource(props.roomId, props.event.id) }] : []),
           ],
         });
       }}

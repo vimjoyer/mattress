@@ -1,19 +1,28 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { AtSign, CheckCheck, ChevronDown, Code, DoorOpen, House, Palette, Search, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
+import { AtSign, CheckCheck, ChevronDown, Code, DoorOpen, EyeOff, House, Link, LoaderCircle, Palette, Pin, PinOff, Search, Settings, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { openDevtools } from "./Devtools";
-import { leaveRoom, markRead, pinRoom, sortedRooms, state } from "./matrix/client";
+import { EncryptionBanner } from "./EncryptionBanner";
+import { leaveRoom, markRead, markUnread, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { PaneHandle, sidebarPane } from "./panes";
+import { StatusPanel } from "./Presence";
+import { developerMode } from "./settings";
+import { openRoomSettings, openSettings } from "./SettingsHost";
 import { sortable } from "./sortable";
 import { ThemePicker } from "./ThemePicker";
 
 const openOnPress = (id: string) => (event: PointerEvent) => {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
   goToRoom(id);
+};
+
+const upgraded = (room: Room) => {
+  const next = room.replacement ? state.rooms[room.replacement] : undefined;
+  return !!next && !next.invite;
 };
 
 function roomMenu(room: Room, x: number, y: number) {
@@ -27,13 +36,16 @@ function roomMenu(room: Room, x: number, y: number) {
         : { label: "Unpin", icon: PinOff, action: () => pinRoom(room.id, undefined) },
       ...(room.unread > 0 && last
         ? [{ label: "Mark as read", icon: CheckCheck, action: () => markRead(room.id, last.id) }]
-        : []),
+        : room.invite
+          ? []
+          : [{ label: "Mark as unread", icon: EyeOff, action: () => markUnread(room.id) }]),
       {
         label: "Copy link",
         icon: Link,
         action: () => void navigator.clipboard.writeText(`https://matrix.to/#/${room.id}`),
       },
-      { label: "Devtools", icon: Code, action: () => openDevtools(room.id) },
+      ...(room.invite ? [] : [{ label: "Settings", icon: Settings, action: () => openRoomSettings(room.id) }]),
+      ...(developerMode() ? [{ label: "Devtools", icon: Code, action: () => openDevtools(room.id) }] : []),
       {
         label: room.invite ? "Decline" : "Leave",
         icon: DoorOpen,
@@ -63,6 +75,7 @@ function RoomItem(props: { room: Room }) {
         mxc={props.room.avatar}
         size={32}
         square={!props.room.dm}
+        presence={props.room.dm && !props.room.invite ? props.room.dmUser : undefined}
       />
       <span class="room-item-name">{props.room.name}</span>
       <Show when={props.room.unread > 0}>
@@ -228,12 +241,12 @@ export function SpaceRail() {
   );
 }
 
-export function Sidebar(props: { onSignOut: () => void }) {
+export function Sidebar() {
   const space = () => (spaceId() ? state.rooms[spaceId()!] : undefined);
 
   const rooms = createMemo(() => {
     const current = space();
-    const all = sortedRooms().filter((room) => !room.space);
+    const all = sortedRooms().filter((room) => !room.space && !upgraded(room));
     if (!current) return all;
     const ids = new Set(current.children);
     for (const child of current.children) {
@@ -247,6 +260,8 @@ export function Sidebar(props: { onSignOut: () => void }) {
   );
   const [themesOpen, setThemesOpen] = createSignal(false);
   let themeButton!: HTMLButtonElement;
+  const [statusOpen, setStatusOpen] = createSignal(false);
+  let statusButton!: HTMLButtonElement;
   const pinned = createMemo(() =>
     rooms()
       .filter((room) => room.pinned !== undefined && !room.invite)
@@ -340,17 +355,29 @@ export function Sidebar(props: { onSignOut: () => void }) {
           )}
         </For>
       </div>
+      <EncryptionBanner />
       <footer class="me">
-        <Avatar
-          id={session()?.userId ?? ""}
-          name={state.profile.name ?? session()?.userId ?? ""}
-          mxc={state.profile.avatar}
-          size={36}
-        />
-        <div class="me-names">
-          <span class="me-name">{state.profile.name ?? session()?.userId}</span>
-          <span class="me-id">{session()?.userId}</span>
-        </div>
+        <button
+          ref={statusButton}
+          class="me-button"
+          classList={{ active: statusOpen() }}
+          onClick={() => (state.presenceSupported ? setStatusOpen((open) => !open) : openSettings("account"))}
+          aria-label="Status"
+          aria-expanded={statusOpen()}
+          title="Set status"
+        >
+          <Avatar
+            id={session()?.userId ?? ""}
+            name={state.profile.name ?? session()?.userId ?? ""}
+            mxc={state.profile.avatar}
+            size={36}
+            presence={session()?.userId}
+          />
+          <span class="me-names">
+            <span class="me-name">{state.profile.name ?? session()?.userId}</span>
+            <span class="me-id">{state.presence[session()?.userId ?? ""]?.status ?? session()?.userId}</span>
+          </span>
+        </button>
         <button
           ref={themeButton}
           class="icon-button"
@@ -362,10 +389,18 @@ export function Sidebar(props: { onSignOut: () => void }) {
         >
           <Palette size={18} />
         </button>
-        <button class="icon-button" onClick={props.onSignOut} aria-label="Sign out" title="Sign out">
-          <LogOut size={18} />
+        <button class="icon-button" onClick={() => openSettings()} aria-label="Settings" title="Settings">
+          <Settings size={18} />
         </button>
       </footer>
+      <Show when={statusOpen()}>
+        <div
+          class="popover status-popover"
+          ref={(element) => dismissable([element, statusButton], () => setStatusOpen(false))}
+        >
+          <StatusPanel />
+        </div>
+      </Show>
       <Show when={themesOpen()}>
         <div
           class="popover theme-popover"

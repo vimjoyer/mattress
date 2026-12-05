@@ -45,5 +45,3 @@ export function openSearch(roomId?: string) {
   setSearchScope(roomId);
   goToRoom("search");
 }
-
-export const openEvent = (roomId: string, _eventId: string) => goToRoom(roomId);

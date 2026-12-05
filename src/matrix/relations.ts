@@ -1,0 +1,99 @@
+import type { TimelineEvent } from "./types";
+
+export type Reaction = { key: string; senders: string[]; mine?: string };
+
+export type Edit = { ts: number; content: Record<string, any> };
+
+export type Poll = { votes: Record<string, string[]>; ended?: number };
+
+export type Relations = {
+  redacted: Record<string, true>;
+  edits: Record<string, Edit>;
+  reactions: Record<string, Reaction[]>;
+  threads: Record<string, string[]>;
+  polls: Record<string, Poll>;
+};
+
+const pollEnds = new Set(["m.poll.end", "org.matrix.msc3381.poll.end"]);
+
+const pollAnswers = (event: TimelineEvent): unknown =>
+  event.type === "m.poll.response"
+    ? event.content["m.selections"]
+    : event.type === "org.matrix.msc3381.poll.response"
+      ? event.content["org.matrix.msc3381.poll.response"]?.answers
+      : undefined;
+
+const relation = (event: TimelineEvent) => event.content["m.relates_to"] as Record<string, any> | undefined;
+
+export function relations(events: TimelineEvent[], me: string): Relations {
+  const senders = new Map(events.map((event) => [event.id, event.sender]));
+  const live = events.filter((event) => event.status !== "failed");
+  const redacted: Record<string, true> = {};
+  for (const event of live) {
+    const target = event.content.redacts;
+    if (event.type === "m.room.redaction" && typeof target === "string") redacted[target] = true;
+  }
+  for (const event of events) if (event.redacted) redacted[event.id] = true;
+  const kept = live.filter((event) => !redacted[event.id]);
+
+  const edits: Record<string, Edit> = {};
+  for (const event of kept) {
+    const target = relation(event);
+    const content = event.content["m.new_content"];
+    if (target?.rel_type !== "m.replace" || !content) continue;
+    const original = senders.get(target.event_id);
+    if (original && original !== event.sender) continue;
+    edits[target.event_id] = { ts: event.ts, content };
+  }
+
+  const reactions: Record<string, Reaction[]> = {};
+  for (const event of kept) {
+    const target = relation(event);
+    if (event.type !== "m.reaction" || target?.rel_type !== "m.annotation" || typeof target.key !== "string")
+      continue;
+    const list = (reactions[target.event_id] ??= []);
+    const existing = list.find((reaction) => reaction.key === target.key);
+    const reaction = existing ?? { key: target.key, senders: [] };
+    if (!existing) list.push(reaction);
+    if (reaction.senders.includes(event.sender)) continue;
+    reaction.senders.push(event.sender);
+    if (event.sender === me) reaction.mine = event.id;
+  }
+
+  const threads: Record<string, string[]> = {};
+  for (const event of kept) {
+    const target = relation(event);
+    if (target?.rel_type === "m.thread" && typeof target.event_id === "string")
+      (threads[target.event_id] ??= []).push(event.id);
+  }
+
+  const ends: Record<string, number> = {};
+  for (const event of kept) {
+    const target = relation(event);
+    if (
+      pollEnds.has(event.type) &&
+      target?.rel_type === "m.reference" &&
+      senders.get(target.event_id) === event.sender
+    )
+      ends[target.event_id] = Math.min(ends[target.event_id] ?? Infinity, event.ts);
+  }
+  const polls: Record<string, Poll> = {};
+  const voted: Record<string, number> = {};
+  for (const event of kept) {
+    const target = relation(event);
+    const answers = pollAnswers(event);
+    if (target?.rel_type !== "m.reference" || !Array.isArray(answers)) continue;
+    const key = `${target.event_id} ${event.sender}`;
+    if (event.ts > (ends[target.event_id] ?? Infinity) || (voted[key] ?? -Infinity) > event.ts) continue;
+    voted[key] = event.ts;
+    (polls[target.event_id] ??= { votes: {} }).votes[event.sender] = answers.filter(
+      (id) => typeof id === "string",
+    );
+  }
+  for (const [id, ts] of Object.entries(ends)) (polls[id] ??= { votes: {} }).ended = ts;
+
+  return { redacted, edits, reactions, threads, polls };
+}
+
+export const latestContent = (event: TimelineEvent, related: Relations) =>
+  related.edits[event.id]?.content ?? event.content;

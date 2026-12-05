@@ -1,0 +1,155 @@
+.thread-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(100%, 34rem);
+  margin-top: 0.35rem;
+  padding: 0.35rem 0.6rem 0.35rem 0.4rem;
+  border: 1px solid var(--surface-raised);
+  border-radius: var(--corner-small);
+  background: var(--bg-mid);
+  color: var(--text-soft);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--quick) var(--ease),
+    background var(--quick) var(--ease);
+}
+
+.thread-summary:hover {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.thread-summary strong {
+  flex: none;
+  color: var(--aqua);
+}
+
+.thread-people {
+  display: flex;
+  flex: none;
+}
+
+.thread-people > * + * {
+  margin-left: -0.35rem;
+  box-shadow: 0 0 0 2px var(--bg-mid);
+}
+
+.thread-latest {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-latest b {
+  font-weight: 600;
+}
+
+.thread-summary time {
+  flex: none;
+  color: var(--gray);
+  font-size: 0.75rem;
+}
+
+.thread-summary svg:last-child {
+  flex: none;
+  color: var(--gray);
+}
+
+.thread-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: min(30rem, 42%);
+  min-width: 20rem;
+  background: var(--panel);
+}
+
+.thread-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 3rem;
+  padding: 0 0.5rem 0 1rem;
+  border-bottom: 1px solid var(--surface);
+  color: var(--gray);
+}
+
+.thread-panel > header h3 {
+  flex: 1;
+  margin: 0;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.thread-panel .timeline-content {
+  padding-top: 0.5rem;
+}
+
+.thread-panel .message {
+  padding-right: 1rem;
+}
+
+.thread-count {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 1rem;
+  color: var(--gray);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.thread-count::after {
+  flex: 1;
+  height: 1px;
+  background: var(--surface);
+  content: "";
+}
+
+.thread-loading {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.thread-replying {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+  padding: 0 0.25rem 0 0.75rem;
+  color: var(--gray);
+  font-size: 0.82rem;
+}
+
+.thread-replying span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-replying b {
+  color: var(--text-soft);
+}
+
+@media (max-width: 900px) {
+  .room-body:has(> .thread-panel) {
+    position: relative;
+  }
+
+  .thread-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 5;
+    width: min(100%, 30rem);
+    min-width: 0;
+    box-shadow: -12px 0 32px color-mix(in srgb, var(--bg-deep) 60%, transparent);
+  }
+}

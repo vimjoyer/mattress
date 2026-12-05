@@ -97,6 +97,12 @@ export async function logout(session: Session): Promise<void> {
   });
 }
 
+export const passwordAuth = (userId: string, password: string) => ({
+  type: "m.login.password",
+  identifier: { type: "m.id.user", user: userId },
+  password,
+});
+
 export const authed =
   (session: Session) =>
   <T>(path: string, init: RequestInit = {}) =>

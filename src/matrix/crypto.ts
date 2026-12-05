@@ -1,0 +1,568 @@
+import {
+  BackupDecryptionKey,
+  DecryptionSettings,
+  DeviceId,
+  DeviceLists,
+  EncryptionSettings,
+  getVersions,
+  HistoryVisibility,
+  initAsync,
+  KeysBackupRequest,
+  KeysClaimRequest,
+  KeysQueryRequest,
+  KeysUploadRequest,
+  OlmMachine,
+  OtherUserIdentity,
+  OwnUserIdentity,
+  RoomId,
+  RoomMessageRequest,
+  Sas,
+  SignatureUploadRequest,
+  ToDeviceRequest,
+  TrustRequirement,
+  UserId,
+  VerificationMethod,
+  type VerificationRequest,
+} from "@matrix-org/matrix-sdk-crypto-wasm";
+import { type authed, passwordAuth, type Session } from "./api";
+import { cryptoStoreName, readCache, writeCache } from "./cache";
+import {
+  decodeRecoveryKey,
+  decryptSecret,
+  encodeRecoveryKey,
+  encryptSecret,
+  keyCheck,
+  matchesKey,
+  passphraseKey,
+  randomBytes,
+  type Bytes,
+  type EncryptedSecret,
+  type SecretKeyInfo,
+} from "./secrets";
+import type { CryptoStatus, RawEvent, Trust, Verification, VerificationAction } from "./types";
+
+type Api = ReturnType<typeof authed>;
+
+type Outgoing =
+  | KeysUploadRequest
+  | KeysQueryRequest
+  | KeysClaimRequest
+  | ToDeviceRequest
+  | SignatureUploadRequest
+  | RoomMessageRequest
+  | KeysBackupRequest;
+
+type Hooks = {
+  keys: (roomId: string, sessions: Set<string>) => void;
+  status: (status: CryptoStatus) => void;
+  verification: (verification?: Verification) => void;
+  trust: (trust: Record<string, Trust>) => void;
+};
+
+export type E2ee = {
+  device_lists?: { changed?: string[]; left?: string[] };
+  device_one_time_keys_count?: Record<string, number>;
+  device_unused_fallback_key_types?: string[];
+};
+
+export type ToDevice = { next_batch?: string; events?: RawEvent[] };
+
+export type RoomEncryption = { encryption: Record<string, any>; visibility?: string };
+
+type BackupInfo = { version: string; algorithm: string; auth_data: { public_key: string } };
+
+type SessionData = { ephemeral: string; mac: string; ciphertext: string };
+
+const secretNames = {
+  master: "m.cross_signing.master",
+  selfSigning: "m.cross_signing.self_signing",
+  userSigning: "m.cross_signing.user_signing",
+  backup: "m.megolm_backup.v1",
+};
+
+const encode = encodeURIComponent;
+const visibilities: Record<string, HistoryVisibility> = {
+  invited: HistoryVisibility.Invited,
+  joined: HistoryVisibility.Joined,
+  shared: HistoryVisibility.Shared,
+  world_readable: HistoryVisibility.WorldReadable,
+};
+
+let machine: OlmMachine;
+let api: Api;
+let session: Session;
+let hooks: Hooks;
+let since: string | undefined;
+let queue = Promise.resolve();
+let request: VerificationRequest | undefined;
+let sas: Sas | undefined;
+let startingSas = false;
+let accepted = false;
+let lastStatus = "";
+let knownSince: number | undefined;
+const watched = new Set<string>();
+const roomQueues = new Map<string, Promise<unknown>>();
+const roomUsers = new Map<string, string[]>();
+const accountData = new Map<string, Record<string, any>>();
+
+const me = () => new UserId(session.userId);
+const sinceKey = () => `todevice:${session.userId}:${session.deviceId}`;
+const knownKey = () => `devices:${session.userId}:${session.deviceId}`;
+const decryption = () => new DecryptionSettings(TrustRequirement.Untrusted);
+const accountPath = (type: string) => `/_matrix/client/v3/user/${encode(session.userId)}/account_data/${encode(type)}`;
+
+export async function start(next: Session, nextApi: Api, nextHooks: Hooks) {
+  session = next;
+  api = nextApi;
+  hooks = nextHooks;
+  await initAsync();
+  machine = await OlmMachine.initialize(me(), new DeviceId(session.deviceId), cryptoStoreName(session));
+  since = await readCache<string>(sinceKey()).catch(() => undefined);
+  knownSince = await readCache<number>(knownKey()).catch(() => undefined);
+  machine.registerRoomKeyUpdatedCallback(async (infos) => {
+    const rooms = new Map<string, Set<string>>();
+    for (const info of infos) {
+      const roomId = info.roomId.toString();
+      rooms.set(roomId, (rooms.get(roomId) ?? new Set()).add(info.sessionId));
+    }
+    for (const [roomId, sessions] of rooms) hooks.keys(roomId, sessions);
+  });
+  machine.registerUserIdentityUpdatedCallback(async (userId) => {
+    const id = userId.toString();
+    if (id === session.userId) {
+      void refreshStatus();
+      void pushTrust([...watched]);
+    } else if (watched.has(id)) void pushTrust([id]);
+  });
+  machine.registerDevicesUpdatedCallback(async (userIds) => {
+    if (userIds.includes(session.userId)) {
+      if (knownSince === undefined) {
+        knownSince = Date.now();
+        void writeCache(knownKey(), knownSince);
+      }
+      void refreshStatus();
+    }
+    const changed = userIds.filter((id) => watched.has(id));
+    if (changed.length) void pushTrust(changed);
+  });
+  machine.registerReceiveSecretCallback(async (name, value) => {
+    if (name === secretNames.backup) await useBackupKey(value).catch(() => {});
+  });
+  await machine.updateTrackedUsers([me()]);
+  void flush();
+}
+
+export const extensions = () => ({
+  e2ee: { enabled: true },
+  to_device: since ? { enabled: true, since } : { enabled: true },
+});
+
+export async function receiveSync(e2ee: E2ee = {}, toDevice: ToDevice = {}) {
+  const lists = new DeviceLists(
+    e2ee.device_lists?.changed?.map((id) => new UserId(id)),
+    e2ee.device_lists?.left?.map((id) => new UserId(id)),
+  );
+  const fallback = e2ee.device_unused_fallback_key_types;
+  const processed = await machine.receiveSyncChangesMsc4186(
+    JSON.stringify(toDevice.events ?? []),
+    lists,
+    new Map(Object.entries(e2ee.device_one_time_keys_count ?? {})),
+    fallback ? new Set(fallback) : undefined,
+    decryption(),
+  );
+  for (const event of processed) noticeRequest(JSON.parse(event.rawEvent) as RawEvent);
+  if (toDevice.next_batch && toDevice.next_batch !== since) {
+    since = toDevice.next_batch;
+    void writeCache(sinceKey(), since).catch(() => {});
+  }
+  void flush();
+}
+
+export function receiveAccountData(events: RawEvent[]) {
+  for (const event of events) accountData.set(event.type, event.content);
+  if (events.some((event) => event.type.startsWith("m.secret_storage") || event.type.startsWith("m.cross_signing"))) {
+    void refreshStatus();
+  }
+}
+
+export async function decrypt(roomId: string, event: RawEvent): Promise<RawEvent> {
+  if (event.type !== "m.room.encrypted" || !event.content?.ciphertext) return event;
+  try {
+    const result = await machine.decryptRoomEvent(
+      JSON.stringify({ ...event, room_id: roomId }),
+      new RoomId(roomId),
+      decryption(),
+    );
+    const clear = JSON.parse(result.event) as { type: string; content: Record<string, any> };
+    return { ...event, type: clear.type, content: clear.content };
+  } catch {
+    return event;
+  }
+}
+
+export const decryptAll = (roomId: string, events: RawEvent[]) =>
+  Promise.all(events.map((event) => decrypt(roomId, event)));
+
+export function encrypt(roomId: string, type: string, content: Record<string, unknown>, room: RoomEncryption) {
+  const next = (roomQueues.get(roomId) ?? Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      await shareRoomKey(roomId, room);
+      return JSON.parse(
+        await machine.encryptRoomEvent(new RoomId(roomId), type, JSON.stringify(content)),
+      ) as Record<string, unknown>;
+    });
+  roomQueues.set(roomId, next);
+  return next;
+}
+
+export const membersChanged = (roomId: string) => roomUsers.delete(roomId);
+
+async function roomMembers(roomId: string, visibility?: string) {
+  const cached = roomUsers.get(roomId);
+  if (cached) return cached;
+  const { chunk } = await api<{ chunk: RawEvent[] }>(
+    `/_matrix/client/v3/rooms/${encode(roomId)}/members?not_membership=leave`,
+  );
+  const allowed = visibility === "joined" ? ["join"] : ["join", "invite"];
+  const users = chunk
+    .filter((event) => event.state_key && allowed.includes(event.content?.membership))
+    .map((event) => event.state_key!);
+  roomUsers.set(roomId, users);
+  return users;
+}
+
+async function shareRoomKey(roomId: string, room: RoomEncryption) {
+  const users = await roomMembers(roomId, room.visibility);
+  const ids = () => users.map((id) => new UserId(id));
+  await machine.updateTrackedUsers(ids());
+  await flush();
+  const claim = await machine.getMissingSessions(ids());
+  if (claim) await send(claim);
+  const settings = new EncryptionSettings();
+  settings.historyVisibility = visibilities[room.visibility ?? "shared"] ?? HistoryVisibility.Shared;
+  if (room.encryption.rotation_period_ms) settings.rotationPeriod = BigInt(room.encryption.rotation_period_ms * 1000);
+  if (room.encryption.rotation_period_msgs) settings.rotationPeriodMessages = BigInt(room.encryption.rotation_period_msgs);
+  for (const share of await machine.shareRoomKey(new RoomId(roomId), ids(), settings)) await send(share);
+}
+
+function deliver(outgoing: Outgoing) {
+  const post = (path: string) => api(`/_matrix/client/v3${path}`, { method: "POST", body: outgoing.body });
+  const put = (path: string) => api(`/_matrix/client/v3${path}`, { method: "PUT", body: outgoing.body });
+  if (outgoing instanceof KeysUploadRequest) return post("/keys/upload");
+  if (outgoing instanceof KeysQueryRequest) return post("/keys/query");
+  if (outgoing instanceof KeysClaimRequest) return post("/keys/claim");
+  if (outgoing instanceof SignatureUploadRequest) return post("/keys/signatures/upload");
+  if (outgoing instanceof ToDeviceRequest) {
+    return put(`/sendToDevice/${encode(outgoing.event_type)}/${encode(outgoing.txn_id)}`);
+  }
+  if (outgoing instanceof RoomMessageRequest) {
+    return put(`/rooms/${encode(outgoing.room_id)}/send/${encode(outgoing.event_type)}/${encode(outgoing.txn_id)}`);
+  }
+  return put(`/room_keys/keys?version=${encode(outgoing.version)}`);
+}
+
+async function send(outgoing: Outgoing | undefined) {
+  if (!outgoing) return;
+  const response = await deliver(outgoing);
+  if (outgoing.id) await machine.markRequestAsSent(outgoing.id, outgoing.type, JSON.stringify(response));
+}
+
+async function backupKeys(): Promise<void> {
+  const backup = await machine.backupRoomKeys();
+  if (!backup) return;
+  await send(backup);
+  await backupKeys();
+}
+
+async function sendOutgoing() {
+  for (const outgoing of (await machine.outgoingRequests()) as Outgoing[]) await send(outgoing).catch(() => {});
+  await backupKeys().catch(() => {});
+  await refreshStatus();
+}
+
+export function flush() {
+  queue = queue.then(sendOutgoing).catch(() => {});
+  return queue;
+}
+
+export async function refreshStatus() {
+  const [identity, device, devices, counts, backup] = await Promise.all([
+    machine.getIdentity(me()),
+    machine.getDevice(me(), new DeviceId(session.deviceId)),
+    machine.getUserDevices(me()),
+    machine.roomKeyCounts(),
+    machine.isBackupEnabled(),
+  ]);
+  const status: CryptoStatus = {
+    ready: true,
+    identity: identity !== undefined,
+    verified: device?.isCrossSigningTrusted() ?? false,
+    recovery: accountData.get("m.secret_storage.default_key")?.key !== undefined,
+    backup,
+    keys: { total: counts.total, backedUp: counts.backedUp },
+    sessionKey: machine.identityKeys.ed25519.toBase64(),
+    version: getVersions().matrix_sdk_crypto,
+    newDevices: devices
+      .devices()
+      .filter(
+        (other) =>
+          knownSince !== undefined &&
+          other.deviceId.toString() !== session.deviceId &&
+          !other.isDeleted() &&
+          !other.isVerified() &&
+          Number(other.firstTimeSeen()) > knownSince,
+      )
+      .map((other) => ({ id: other.deviceId.toString(), name: other.displayName })),
+  };
+  const serialized = JSON.stringify(status);
+  if (serialized === lastStatus) return;
+  lastStatus = serialized;
+  hooks.status(status);
+}
+
+async function trustOf(userId: string): Promise<Trust> {
+  const user = new UserId(userId);
+  const [identity, devices] = await Promise.all([machine.getIdentity(user), machine.getUserDevices(user)]);
+  if (!identity) return "unverified";
+  if (identity instanceof OtherUserIdentity && identity.hasVerificationViolation()) return "warning";
+  if (!identity.isVerified()) return "unverified";
+  const unsigned = devices.devices().some((device) => !device.isDeleted() && !device.isCrossSignedByOwner());
+  return unsigned ? "warning" : "verified";
+}
+
+async function pushTrust(userIds: string[]) {
+  if (!userIds.length) return;
+  const entries = await Promise.all(userIds.map(async (userId) => [userId, await trustOf(userId)] as const));
+  hooks.trust(Object.fromEntries(entries));
+}
+
+export async function trust(userIds: string[]) {
+  const fresh = userIds.filter((userId) => !watched.has(userId));
+  for (const userId of fresh) watched.add(userId);
+  if (fresh.length) {
+    await machine.updateTrackedUsers(fresh.map((userId) => new UserId(userId)));
+    void flush();
+  }
+  await pushTrust(userIds);
+}
+
+export async function verifiedDevices() {
+  const devices = await machine.getUserDevices(me());
+  return new Set(devices.devices().filter((device) => device.isVerified()).map((device) => device.deviceId.toString()));
+}
+
+async function readAccountData(type: string) {
+  const known = accountData.get(type);
+  if (known) return known;
+  const content = await api<Record<string, any>>(accountPath(type)).catch(() => undefined);
+  if (content) accountData.set(type, content);
+  return content;
+}
+
+async function writeAccountData(type: string, content: Record<string, unknown>) {
+  await api(accountPath(type), { method: "PUT", body: JSON.stringify(content) });
+  accountData.set(type, content);
+}
+
+async function secretStorageKey(input: string) {
+  const id = (await readAccountData("m.secret_storage.default_key"))?.key as string | undefined;
+  const info = id ? ((await readAccountData(`m.secret_storage.key.${id}`)) as SecretKeyInfo | undefined) : undefined;
+  if (!id || !info) throw new Error("This account has no recovery set up");
+  const key = await Promise.resolve()
+    .then(() => decodeRecoveryKey(input))
+    .catch(() => {
+      if (!info.passphrase) throw new Error("That recovery key is not valid");
+      return passphraseKey(input, info.passphrase);
+    });
+  if (!(await matchesKey(key, info))) throw new Error("That recovery key does not match");
+  return { id, key };
+}
+
+async function readSecret(id: string, key: Bytes, name: string) {
+  const secret = (await readAccountData(name))?.encrypted?.[id] as EncryptedSecret | undefined;
+  return secret ? decryptSecret(key, name, secret) : undefined;
+}
+
+export async function recover(input: string) {
+  const { id, key } = await secretStorageKey(input.trim());
+  const [master, selfSigning, userSigning, backup] = await Promise.all(
+    Object.values(secretNames).map((name) => readSecret(id, key, name)),
+  );
+  if (master) {
+    await machine.importCrossSigningKeys(master, selfSigning, userSigning);
+    const device = await machine.getDevice(me(), new DeviceId(session.deviceId));
+    if (device) await send(await device.verify());
+    await machine.updateTrackedUsers([me()]);
+    await send(machine.queryKeysForUsers([me()]));
+  }
+  if (backup) await useBackupKey(backup);
+  await flush();
+}
+
+async function useBackupKey(base64: string) {
+  const key = BackupDecryptionKey.fromBase64(base64);
+  const info = await api<BackupInfo>("/_matrix/client/v3/room_keys/version");
+  if (info.auth_data.public_key !== key.megolmV1PublicKey.publicKeyBase64) return;
+  await machine.saveBackupDecryptionKey(key, info.version);
+  await machine.enableBackupV1(info.auth_data.public_key, info.version);
+  const { rooms } = await api<{ rooms: Record<string, { sessions: Record<string, { session_data: SessionData }> }> }>(
+    `/_matrix/client/v3/room_keys/keys?version=${encode(info.version)}`,
+  );
+  const keys = new Map<RoomId, Map<string, unknown>>();
+  for (const [roomId, room] of Object.entries(rooms)) {
+    const sessions = new Map<string, unknown>();
+    for (const [sessionId, { session_data: data }] of Object.entries(room.sessions)) {
+      try {
+        sessions.set(sessionId, JSON.parse(key.decryptV1(data.ephemeral, data.mac, data.ciphertext)));
+      } catch {}
+    }
+    keys.set(new RoomId(roomId), sessions);
+  }
+  await machine.importBackedUpRoomKeys(keys, () => {}, info.version);
+}
+
+export async function setupRecovery(password: string, reset = false) {
+  const crossSigning = await machine.crossSigningStatus();
+  if (reset || !crossSigning.hasMaster || !crossSigning.hasSelfSigning || !crossSigning.hasUserSigning) {
+    const bootstrap = await machine.bootstrapCrossSigning(true);
+    await send(bootstrap.uploadKeysRequest as KeysUploadRequest | undefined);
+    await api("/_matrix/client/v3/keys/device_signing/upload", {
+      method: "POST",
+      body: JSON.stringify({ ...JSON.parse(bootstrap.uploadSigningKeysRequest.body), auth: passwordAuth(session.userId, password) }),
+    });
+    await send(bootstrap.uploadSignaturesRequest);
+  }
+
+  const backupKey = BackupDecryptionKey.createRandomKey();
+  const authData = { public_key: backupKey.megolmV1PublicKey.publicKeyBase64 };
+  const signatures = JSON.parse((await machine.sign(JSON.stringify(authData))).asJSON());
+  const { version } = await api<{ version: string }>("/_matrix/client/v3/room_keys/version", {
+    method: "POST",
+    body: JSON.stringify({ algorithm: backupKey.megolmV1PublicKey.algorithm, auth_data: { ...authData, signatures } }),
+  });
+  await machine.saveBackupDecryptionKey(backupKey, version);
+  await machine.enableBackupV1(authData.public_key, version);
+
+  const key = randomBytes(32);
+  const id = [...randomBytes(16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  await writeAccountData(`m.secret_storage.key.${id}`, {
+    algorithm: "m.secret_storage.v1.aes-hmac-sha2",
+    name: "Recovery key",
+    ...(await keyCheck(key)),
+  });
+  const exported = await machine.exportCrossSigningKeys();
+  const secrets: [string, string | undefined][] = [
+    [secretNames.master, exported?.masterKey],
+    [secretNames.selfSigning, exported?.self_signing_key],
+    [secretNames.userSigning, exported?.userSigningKey],
+    [secretNames.backup, backupKey.toBase64()],
+  ];
+  for (const [name, value] of secrets) {
+    if (value) await writeAccountData(name, { encrypted: { [id]: await encryptSecret(key, name, value) } });
+  }
+  await writeAccountData("m.secret_storage.default_key", { key: id });
+  await flush();
+  return encodeRecoveryKey(key);
+}
+
+function noticeRequest(event: RawEvent) {
+  if (event.type !== "m.key.verification.request" || event.sender !== session.userId) return;
+  if (event.content.from_device === session.deviceId) return;
+  if (request && (accepted || request.weStarted()) && !request.isCancelled() && !request.isDone()) return;
+  const incoming = machine.getVerificationRequest(me(), event.content.transaction_id);
+  if (incoming) track(incoming);
+}
+
+function track(next: VerificationRequest) {
+  request = next;
+  sas = undefined;
+  accepted = false;
+  next.registerChangesCallback(async () => {
+    if (request === next) await update();
+  });
+  void update();
+}
+
+async function update() {
+  if (!request) return hooks.verification(undefined);
+  const current = request.getVerification();
+  if (!sas && current instanceof Sas) {
+    sas = current;
+    sas.registerChangesCallback(async () => update());
+    if (!sas.weStarted() && !sas.hasBeenAccepted()) await send(sas.accept());
+  }
+  if (!sas && !startingSas && request.weStarted() && request.isReady()) {
+    startingSas = true;
+    const started = await request.startSas().finally(() => (startingSas = false));
+    if (started) await send(started[1]);
+    return;
+  }
+  const verification = describe(request);
+  if (verification.phase === "cancelled" && (verification.incoming ? !accepted : request.cancelInfo?.cancelCode() === "m.accepted")) {
+    request = undefined;
+    return hooks.verification(undefined);
+  }
+  if (verification.phase === "done") {
+    await machine.requestMissingSecretsIfNeeded();
+    void flush();
+  }
+  hooks.verification(verification);
+}
+
+function describe(current: VerificationRequest): Verification {
+  const base = {
+    flowId: current.flowId,
+    incoming: !current.weStarted(),
+    device: current.otherDeviceId?.toString(),
+    emoji: [],
+  };
+  const cancel = sas?.cancelInfo() ?? current.cancelInfo;
+  if (cancel || current.isCancelled()) return { ...base, phase: "cancelled", reason: cancel?.reason() };
+  if (sas?.isDone() || current.isDone()) return { ...base, phase: "done" };
+  if (sas?.canBePresented()) {
+    return {
+      ...base,
+      phase: sas.haveWeConfirmed() ? "confirmed" : "emoji",
+      emoji: (sas.emoji() ?? []).map((emoji) => ({ symbol: emoji.symbol, description: emoji.description })),
+    };
+  }
+  return { ...base, phase: current.isReady() || sas ? "ready" : "requested" };
+}
+
+export async function verification(action: VerificationAction) {
+  if (action === "start") {
+    const identity = await machine.getIdentity(me());
+    if (!(identity instanceof OwnUserIdentity)) return;
+    const [next, outgoing] = await identity.requestVerification([VerificationMethod.SasV1]);
+    track(next);
+    await send(outgoing);
+    return;
+  }
+  if (!request) return;
+  if (action === "accept") {
+    accepted = true;
+    await send(request.acceptWithMethods([VerificationMethod.SasV1]));
+  }
+  if (action === "confirm" && sas) for (const outgoing of await sas.confirm()) await send(outgoing);
+  if (action === "mismatch") await send(sas?.cancelWithCode("m.mismatched_sas") ?? request.cancel());
+  if (action === "cancel") await send(request.cancel());
+  if (action === "close") {
+    if (!request.isDone() && !request.isCancelled()) await send(request.cancel()).catch(() => {});
+    request = undefined;
+    sas = undefined;
+  }
+  await update();
+  await refreshStatus();
+}
+
+export async function exportKeys(passphrase: string) {
+  return OlmMachine.encryptExportedRoomKeys(await machine.exportRoomKeys(() => true), passphrase, 500000);
+}
+
+export async function importKeys(data: string, passphrase: string) {
+  const keys = OlmMachine.decryptExportedRoomKeys(data, passphrase);
+  const result = await machine.importExportedRoomKeys(keys, () => {});
+  await flush();
+  return result.importedCount;
+}
