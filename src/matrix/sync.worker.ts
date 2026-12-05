@@ -1506,11 +1506,15 @@ function pollPresence() {
   void fetchPresence(presenceUsers);
 }
 
+const presencePending = new Set<string>();
+
 function watchPresence(userIds: string[]) {
-  const fresh = userIds.filter((userId) => !presences.has(userId));
   presenceUsers = [...new Set([session.userId, ...userIds])].slice(0, 300);
-  if (!presenceTimer) pollPresence();
-  else if (fresh.length) void fetchPresence(fresh);
+  const fresh = presenceUsers.filter((userId) => !presences.has(userId) && !presencePending.has(userId));
+  if (!presenceTimer) return pollPresence();
+  if (!fresh.length) return;
+  for (const userId of fresh) presencePending.add(userId);
+  void fetchPresence(fresh).finally(() => fresh.forEach((userId) => presencePending.delete(userId)));
 }
 
 const calls: Calls = {
