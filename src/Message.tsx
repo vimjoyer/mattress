@@ -27,11 +27,14 @@ import {
   Lock,
   MessageSquare,
   Pencil,
+  Pin,
+  PinOff,
   Reply,
   SmilePlus,
   Trash2,
   TriangleAlert,
 } from "lucide-solid";
+import { AudioPlayer } from "./Audio";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { InlineEditor, insertMention } from "./Composer";
@@ -39,26 +42,41 @@ import { openSource } from "./Devtools";
 import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./compose";
 import { openEmojiPicker } from "./EmojiPicker";
 import { linkify, plainText, sanitize } from "./html";
-import { fetchEvent, memberOf, react, redact, state } from "./matrix/client";
+import { fetchEvent, memberOf, react, redact, setPinned, state } from "./matrix/client";
 import { openLightbox } from "./Lightbox";
+import { LocationCard, locationOf } from "./Location";
 import { mediaUrl } from "./matrix/media";
 import { latestContent, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
 import { FileCard, Image, Video } from "./Media";
 import { openMenu, type MenuItem } from "./menu";
+import { Poll, pollOf, pollText } from "./Poll";
+import { LinkPreviews } from "./Preview";
 import { openProfile, powerLevel, roleOf } from "./Profile";
 import { showHiddenEvents, showUsernames } from "./settings";
 import "./Message.css";
 
 const groupGap = 7 * 60 * 1000;
 const defaultReactions = ["👍", "❤️", "😂"];
-const messageTypes = new Set(["m.room.message", "m.sticker", "m.room.encrypted"]);
+const messageTypes = new Set([
+  "m.room.message",
+  "m.sticker",
+  "m.room.encrypted",
+  "m.poll.start",
+  "org.matrix.msc3381.poll.start",
+]);
 const noticeTypes = new Set(["m.room.member", "m.room.name", "m.room.topic", "m.room.create"]);
 
 export const isMessage = (event: TimelineEvent) => messageTypes.has(event.type);
 
+export const threadOf = (event: TimelineEvent): string | undefined => {
+  const relation = event.content["m.relates_to"];
+  return relation?.rel_type === "m.thread" ? relation.event_id : undefined;
+};
+
 export const isVisible = (event: TimelineEvent) => {
+  if (threadOf(event)) return false;
   if (event.content["m.relates_to"]?.rel_type === "m.replace") return showHiddenEvents();
   if (isMessage(event)) return true;
   if (showHiddenEvents()) return true;
@@ -69,14 +87,26 @@ export const isVisible = (event: TimelineEvent) => {
   return true;
 };
 
-const replyId = (event: TimelineEvent): string | undefined =>
-  event.content["m.relates_to"]?.["m.in_reply_to"]?.event_id;
+const replyId = (event: TimelineEvent): string | undefined => {
+  const relation = event.content["m.relates_to"];
+  return relation?.is_falling_back ? undefined : relation?.["m.in_reply_to"]?.event_id;
+};
 
 export const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 export const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
 const fullFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
+const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: "auto", style: "short" });
+
+const ago = (ts: number) => {
+  const minutes = Math.round((ts - Date.now()) / 60000);
+  if (minutes > -60) return relativeFormat.format(minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  return hours > -24
+    ? relativeFormat.format(hours, "hour")
+    : relativeFormat.format(Math.round(hours / 24), "day");
+};
 export const listFormat = new Intl.ListFormat(undefined);
 
 const dayLabel = (ts: number) => {
@@ -101,7 +131,27 @@ const isHtml = (content: Record<string, any>) =>
 const textOf = (content: Record<string, any>) =>
   isHtml(content) ? plainText(content.formatted_body) : stripReplyFallback(String(content.body ?? ""));
 
-const focusComposer = () => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+export function eventPreview(event: TimelineEvent, related?: Relations) {
+  if (event.redacted || related?.redacted[event.id]) return "Message deleted";
+  const content = related ? latestContent(event, related) : event.content;
+  const poll = pollOf(content);
+  if (poll) return `Poll: ${pollText(poll.question)}`;
+  if (event.type === "m.sticker" || content.msgtype === "m.image") return "Image";
+  if (content.msgtype === "m.video") return "Video";
+  if (content.msgtype === "m.location") return "Location";
+  if (content.msgtype === "m.audio" && content["org.matrix.msc3245.voice"] !== undefined)
+    return "Voice message";
+  if (content.msgtype === "m.file" || content.msgtype === "m.audio")
+    return String(content.filename || content.body || "File");
+  return textOf(content).replace(/\s+/g, " ").trim();
+}
+
+const focusComposer = (view: View) =>
+  document
+    .querySelector<HTMLTextAreaElement>(
+      view.thread ? ".thread-panel .composer textarea" : ".room-main .composer textarea",
+    )
+    ?.focus();
 
 export type Run = { start: string; events: TimelineEvent[] };
 
@@ -117,6 +167,7 @@ export type View = {
   hovered: (id: string) => boolean;
   jumpTo: (id: string) => void;
   markUnread: (id: string) => void;
+  thread?: string;
 };
 
 export const ViewContext = createContext<View>();
@@ -231,15 +282,24 @@ function Body(props: { event: TimelineEvent; name: string }) {
           Encrypted message
         </div>
       </Match>
+      <Match when={pollOf(content())}>
+        <Poll roomId={view.roomId} event={props.event} content={content()} related={view.related} />
+      </Match>
       <Match when={props.event.type === "m.sticker" || content().msgtype === "m.image"}>
         <Image
           event={props.event}
           content={content()}
-          onOpen={() => openLightbox(view.roomId, props.event.id)}
+          onOpen={() => openLightbox(view.roomId, props.event.id, [...view.byId().values()])}
         />
       </Match>
       <Match when={content().msgtype === "m.video" && content().url}>
         <Video event={props.event} content={content()} />
+      </Match>
+      <Match when={content().msgtype === "m.location" && locationOf(content())}>
+        <LocationCard content={content()} />
+      </Match>
+      <Match when={content().msgtype === "m.audio" && content().url}>
+        <AudioPlayer event={props.event} content={content()} />
       </Match>
       <Match when={["m.file", "m.video", "m.audio"].includes(content().msgtype)}>
         <FileCard event={props.event} content={content()} />
@@ -254,16 +314,20 @@ function ReplyPreview(props: { eventId: string }) {
   createEffect(() => {
     if (!target()) fetchEvent(view.roomId, props.eventId);
   });
-  const preview = () => {
-    const event = target()!;
-    if (event.redacted || view.related.redacted[event.id]) return "Message deleted";
-    const content = latestContent(event, view.related);
-    if (event.type === "m.sticker" || content.msgtype === "m.image") return "Image";
-    return textOf(content).replace(/\s+/g, " ").trim();
-  };
+  const preview = () => eventPreview(target()!, view.related);
   return (
     <button class="reply" type="button" onClick={() => view.jumpTo(props.eventId)}>
-      <Show when={target()} fallback={<span class="reply-text">Loading message</span>}>
+      <Show
+        when={target()}
+        fallback={
+          <Show
+            when={target() === null}
+            fallback={<span class="skeleton-line" style={{ "--width": "14rem" }} />}
+          >
+            <span class="reply-text">Message unavailable</span>
+          </Show>
+        }
+      >
         {(event) => (
           <>
             <Avatar
@@ -377,27 +441,41 @@ const isOwn = (event: TimelineEvent) => event.sender === session()?.userId;
 const isEditable = (event: TimelineEvent) =>
   isOwn(event) && ["m.text", "m.notice", "m.emote"].includes(event.content.msgtype);
 
-const inThread = (event: TimelineEvent) => event.content["m.relates_to"]?.rel_type === "m.thread";
-
-function startReply(event: TimelineEvent) {
+function startReply(view: View, event: TimelineEvent) {
   setReplyTo(event);
-  focusComposer();
+  focusComposer(view);
 }
 
 const startThread = (roomId: string, event: TimelineEvent) => setThreadRoot({ roomId, eventId: event.id });
 
 const copy = (text: string) => void navigator.clipboard.writeText(text);
 
+function pinItem(roomId: string, eventId: string): MenuItem {
+  const pinned = state.rooms[roomId]?.pinned ?? [];
+  return pinned.includes(eventId)
+    ? {
+        label: "Unpin message",
+        icon: PinOff,
+        action: () =>
+          setPinned(
+            roomId,
+            pinned.filter((id) => id !== eventId),
+          ),
+      }
+    : { label: "Pin message", icon: Pin, action: () => setPinned(roomId, [...pinned, eventId]) };
+}
+
 function menuItems(view: View, event: TimelineEvent): MenuItem[] {
   const content = latestContent(event, view.related);
   return [
-    { label: "Reply", icon: Reply, action: () => startReply(event) },
-    ...(inThread(event)
+    { label: "Reply", icon: Reply, action: () => startReply(view, event) },
+    ...(view.thread || threadOf(event)
       ? []
       : [{ label: "Reply in thread", icon: MessageSquare, action: () => startThread(view.roomId, event) }]),
     ...(isEditable(event) ? [{ label: "Edit", icon: Pencil, action: () => setEditing(event) }] : []),
     { label: "Copy text", icon: Copy, action: () => copy(textOf(content)) },
     { label: "Copy link", icon: Link, action: () => copy(`https://matrix.to/#/${view.roomId}/${event.id}`) },
+    pinItem(view.roomId, event.id),
     { label: "Mark unread", icon: EyeOff, action: () => view.markUnread(event.id) },
     { label: "View source", icon: Code, action: () => openSource(view.roomId, event.id) },
     ...(isOwn(event)
@@ -451,7 +529,7 @@ function Toolbar(props: { event: TimelineEvent }) {
       >
         <SmilePlus size={18} />
       </ToolButton>
-      <ToolButton label="Reply" onClick={() => startReply(props.event)}>
+      <ToolButton label="Reply" onClick={() => startReply(view, props.event)}>
         <Reply size={18} />
       </ToolButton>
       <Show when={isEditable(props.event)}>
@@ -459,7 +537,7 @@ function Toolbar(props: { event: TimelineEvent }) {
           <Pencil size={17} />
         </ToolButton>
       </Show>
-      <Show when={!inThread(props.event)}>
+      <Show when={!view.thread && !threadOf(props.event)}>
         <ToolButton label="Reply in thread" onClick={() => startThread(view.roomId, props.event)}>
           <MessageSquare size={17} />
         </ToolButton>
@@ -593,6 +671,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
       !before ||
       reply() !== undefined ||
       !isMessage(before) ||
+      before.id === view.thread ||
       before.sender !== props.event.sender ||
       props.event.ts - before.ts > groupGap
     );
@@ -601,6 +680,11 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
     event.shiftKey
       ? insertMention(props.event.sender, name())
       : openProfile(props.event.sender, event.currentTarget, view.roomId);
+  const previewable = () =>
+    !props.event.redacted &&
+    !view.related.redacted[props.event.id] &&
+    !state.rooms[view.roomId]?.encrypted &&
+    ["m.text", "m.notice", "m.emote"].includes(latestContent(props.event, view.related).msgtype);
   const role = () => roleOf(powerLevel(state.rooms[view.roomId], props.event.sender));
   const mentioned = createMemo(() => {
     const me = session()?.userId;
@@ -674,8 +758,14 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
               </header>
             </Show>
             <Body event={props.event} name={name()} />
+            <Show when={previewable()}>
+              <LinkPreviews text={textOf(latestContent(props.event, view.related))} />
+            </Show>
             <Show when={actionable()}>
               <Reactions event={props.event} />
+            </Show>
+            <Show when={!view.thread}>
+              <ThreadSummary event={props.event} />
             </Show>
             <Show when={props.event.status === "failed"}>
               <div class="send-error">
@@ -695,6 +785,57 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
 }
 
 const nobody: string[] = [];
+
+function ThreadSummary(props: { event: TimelineEvent }) {
+  const view = useView();
+  const replies = () =>
+    (view.related.threads[props.event.id] ?? nobody).flatMap((id) => view.byId().get(id) ?? []);
+  const server = () => props.event.thread;
+  const count = () => {
+    const after = server()?.latest?.ts ?? 0;
+    return (server()?.count ?? 0) + replies().filter((reply) => reply.ts > after).length;
+  };
+  const latest = () => {
+    const local = replies().at(-1);
+    const remote = server()?.latest;
+    return local && local.ts >= (remote?.ts ?? 0) ? local : remote;
+  };
+  const people = () =>
+    [...new Set([...replies().map((reply) => reply.sender), latest()?.sender ?? ""].filter(Boolean))].slice(
+      -3,
+    );
+  return (
+    <Show when={count()}>
+      <button class="thread-summary" type="button" onClick={() => startThread(view.roomId, props.event)}>
+        <span class="thread-people">
+          <For each={people()}>
+            {(id) => (
+              <Avatar
+                id={id}
+                name={nameOf(view.roomId, id)}
+                mxc={memberOf(view.roomId, id).avatar}
+                size={20}
+              />
+            )}
+          </For>
+        </span>
+        <strong>{count() === 1 ? "1 reply" : `${count()} replies`}</strong>
+        <Show when={latest()}>
+          {(reply) => (
+            <>
+              <span class="thread-latest">
+                <b style={{ color: colorFor(reply().sender) }}>{nameOf(view.roomId, reply().sender)}</b>{" "}
+                {eventPreview(reply(), view.related)}
+              </span>
+              <time title={fullFormat.format(reply().ts)}>{ago(reply().ts)}</time>
+            </>
+          )}
+        </Show>
+        <ChevronRight size={16} />
+      </button>
+    </Show>
+  );
+}
 
 function ReadBy(props: { eventId: string }) {
   const view = useView();

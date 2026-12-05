@@ -2,6 +2,9 @@ import { createMemo, For, onMount, Show } from "solid-js";
 import { Check, Lock, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { joinRoom, leaveRoom, loadMembers, sendMessage, state } from "./matrix/client";
+import { threadRoot } from "./compose";
+import { PinsButton } from "./Pins";
+import { ThreadPanel } from "./Thread";
 import { Timeline } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
@@ -111,6 +114,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           </span>
         </Show>
         <div class="room-actions">
+          <PinsButton roomId={props.roomId} />
           <button
             class="icon-button"
             classList={{ active: props.membersOpen }}
@@ -129,8 +133,19 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
             <Timeline roomId={props.roomId} name={room().name} />
             <Composer roomId={props.roomId} name={room().name} />
           </div>
-          <Show when={props.membersOpen}>
-            <MemberList roomId={props.roomId} />
+          <Show
+            when={threadRoot()?.roomId === props.roomId && threadRoot()}
+            fallback={
+              <Show when={props.membersOpen}>
+                <MemberList roomId={props.roomId} />
+              </Show>
+            }
+          >
+            {(root) => (
+              <Show when={root().eventId} keyed>
+                {(rootId) => <ThreadPanel roomId={props.roomId} rootId={rootId} />}
+              </Show>
+            )}
           </Show>
         </div>
       </Show>

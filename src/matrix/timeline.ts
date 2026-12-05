@@ -1,4 +1,4 @@
-import type { Timeline, TimelineEvent, TimelineOp } from "./types";
+import type { History, HistoryOp, Timeline, TimelineEvent, TimelineOp } from "./types";
 
 const merge = (events: TimelineEvent[], incoming: TimelineEvent[]) =>
   incoming.reduce((next, event) => {
@@ -23,4 +23,18 @@ export function applyTimeline(timeline: Timeline | undefined, op: TimelineOp): T
     };
   }
   return { prevBatch: timeline?.prevBatch, start: timeline?.start ?? false, events: merge(events, op.events) };
+}
+
+const token = (value: string | null | undefined, previous: string | undefined) =>
+  value === null ? undefined : (value ?? previous);
+
+export function applyHistory(history: History | undefined, op: HistoryOp): History {
+  if (op.mode === "reset" || !history) {
+    return { events: op.events, before: token(op.before, undefined), after: token(op.after, undefined) };
+  }
+  const known = new Set(history.events.map((event) => event.id));
+  const fresh = op.events.filter((event) => !known.has(event.id));
+  return op.mode === "prepend"
+    ? { ...history, events: [...fresh, ...history.events], before: token(op.before, history.before) }
+    : { ...history, events: [...history.events, ...fresh], after: token(op.after, history.after) };
 }

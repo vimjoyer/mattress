@@ -1,0 +1,156 @@
+.audio {
+  display: grid;
+  gap: 0.35rem;
+  width: min(100%, 24rem);
+  margin: 0.25rem 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--surface-raised);
+  border-radius: var(--corner);
+  background: var(--bg-mid);
+}
+
+.audio.voice {
+  width: min(100%, 20rem);
+  padding: 0.4rem 0.6rem 0.4rem 0.4rem;
+  border-radius: 999px;
+}
+
+.audio-file {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.2rem;
+  font-size: 0.85rem;
+}
+
+.audio-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-size {
+  flex: none;
+  color: var(--gray);
+  font-size: 0.75rem;
+}
+
+.audio-player {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.audio-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--yellow);
+  color: var(--bg);
+  cursor: pointer;
+  transition: scale var(--quick) var(--ease);
+}
+
+.audio-play:hover {
+  scale: 1.06;
+}
+
+.audio-play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.audio-track {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 4rem;
+  height: 2rem;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.audio-track:focus-visible {
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--line);
+}
+
+.audio-line {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-raised);
+}
+
+.audio-line::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--yellow);
+  transform: scaleX(var(--progress));
+  transform-origin: left;
+  content: "";
+}
+
+.audio-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+}
+
+.audio-bars i {
+  flex: 1;
+  max-width: 3px;
+  height: calc(var(--height) * 100%);
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.audio-bars.played {
+  clip-path: inset(0 calc(100% - var(--progress) * 100%) 0 0);
+}
+
+.audio-bars.played i {
+  background: var(--yellow);
+}
+
+.audio-time {
+  flex: none;
+  min-width: 2.4rem;
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-rate {
+  flex: none;
+  min-width: 2.3rem;
+  padding: 0.15rem 0.35rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text-soft);
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.audio-rate:hover {
+  color: var(--text);
+}

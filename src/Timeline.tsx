@@ -11,10 +11,19 @@ import {
   untrack,
 } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
-import { ArrowDown } from "lucide-solid";
+import { ArrowDown, ArrowRight, History } from "lucide-solid";
 import { editing, editPreview } from "./compose";
 import { Lightbox } from "./Lightbox";
-import { loadOlder, markRead, markUnread, state } from "./matrix/client";
+import {
+  joinRoom,
+  leaveHistory,
+  loadContext,
+  loadOlder,
+  loadPage,
+  markRead,
+  markUnread,
+  state,
+} from "./matrix/client";
 import { relations, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
@@ -30,6 +39,7 @@ import {
   type Run,
   type View,
 } from "./Message";
+import { goToRoom } from "./nav";
 import "./Timeline.css";
 
 function Typing(props: { roomId: string }) {
@@ -89,13 +99,38 @@ function flash(element: Element) {
   element.addEventListener("animationend", () => element.classList.remove("flash"), { once: true });
 }
 
+const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
+
+function openRoom(roomId: string) {
+  if (!state.rooms[roomId] || state.rooms[roomId].invite) joinRoom(roomId);
+  goToRoom(roomId);
+}
+
+export function jumpToEvent(roomId: string, eventId: string) {
+  setPendingJump({ roomId, eventId });
+  goToRoom(roomId);
+}
+
 export function Timeline(props: { roomId: string; name: string }) {
   let scroller!: HTMLDivElement;
+  let anchor: { element: Element; top: number } | undefined;
   const timeline = () => state.timelines[props.roomId];
-  const all = () => unwrap(timeline()?.events ?? []);
+  const room = () => state.rooms[props.roomId];
+  const history = () => state.history[props.roomId];
+  const all = () => unwrap(history()?.events ?? timeline()?.events ?? []);
+  const atStart = () => {
+    const current = history();
+    return current ? current.before === undefined : timeline()?.start;
+  };
   const events = createMemo(() => all().filter(isVisible));
   const byId = createMemo(() => new Map(all().map((event) => [event.id, event])));
-  const [related, setRelated] = createStore<Relations>({ redacted: {}, edits: {}, reactions: {} });
+  const [related, setRelated] = createStore<Relations>({
+    redacted: {},
+    edits: {},
+    reactions: {},
+    threads: {},
+    polls: {},
+  });
   createComputed(() => setRelated(reconcile(relations(all(), session()?.userId ?? ""))));
   const [readers, setReaders] = createStore<Record<string, string[]>>({});
   const rejected = new Set<string>();
@@ -166,17 +201,42 @@ export function Timeline(props: { roomId: string; name: string }) {
   });
 
   const fillOrLoad = () => {
-    if (!scroller || timeline()?.start) return;
+    if (!scroller) return;
+    const current = history();
     const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
-    if (fromTop < 1000) loadOlder(props.roomId);
+    if (fromTop < 1000 && !atStart()) {
+      if (current?.before) loadPage(props.roomId, current.before, "b");
+      else if (!current) loadOlder(props.roomId);
+    }
+    if (current?.after && scroller.scrollTop > -800) loadPage(props.roomId, current.after, "f");
+  };
+
+  const presentNow = () => {
+    leaveHistory(props.roomId);
+    scroller.scrollTop = 0;
+  };
+
+  const rejoinLive = () => {
+    const current = history();
+    const live = new Set(timeline()?.events.map((event) => event.id));
+    const overlap = current?.events.findLast((event) => live.has(event.id) && isVisible(event));
+    if (!current || (current.after && !overlap)) return;
+    const element = overlap && scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
+    const top = element?.getBoundingClientRect().top;
+    leaveHistory(props.roomId);
+    if (!overlap || top === undefined) return;
+    const next = scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
+    if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
   };
 
   const readLatest = () => {
     const last = timeline()?.events.at(-1);
-    if (!last || readPaused || !document.hasFocus() || scroller.scrollTop <= -80) return;
+    if (!last || history() || readPaused || !document.hasFocus() || scroller.scrollTop <= -80) return;
     reading = true;
     markRead(props.roomId, last.id);
   };
+
+  let requested: string | undefined;
 
   const seek = () => {
     const id = seeking();
@@ -184,20 +244,24 @@ export function Timeline(props: { roomId: string; name: string }) {
     const element = scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
     if (element) {
       setSeeking(undefined);
+      requested = undefined;
       element.scrollIntoView({ block: "center" });
       requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
       flash(element);
-    } else if (timeline()?.start || byId().has(id)) {
+    } else if (byId().has(id) && !history()) {
       setSeeking(undefined);
-    } else {
-      loadOlder(props.roomId);
+    } else if (requested !== id) {
+      requested = id;
+      loadContext(props.roomId, id);
     }
   };
 
   const unreadCount = () => state.rooms[props.roomId]?.unread ?? 0;
 
   const jumpToLatest = () =>
-    scroller.scrollTo({ top: 0, behavior: scroller.scrollTop > -3000 ? "smooth" : "instant" });
+    history()
+      ? presentNow()
+      : scroller.scrollTo({ top: 0, behavior: scroller.scrollTop > -3000 ? "smooth" : "instant" });
 
   const view: View = {
     roomId: props.roomId,
@@ -225,9 +289,36 @@ export function Timeline(props: { roomId: string; name: string }) {
     },
   };
 
+  createComputed(
+    on(
+      () => all().at(-1)?.id,
+      () => {
+        if (!scroller || !history()) return;
+        const frame = scroller.getBoundingClientRect();
+        const element = [...scroller.querySelectorAll(".message")].find((candidate) => {
+          const rect = candidate.getBoundingClientRect();
+          return rect.bottom > frame.top && rect.top < frame.bottom;
+        });
+        anchor = element && { element, top: element.getBoundingClientRect().top };
+      },
+      { defer: true },
+    ),
+  );
   createEffect(
     on(
-      () => timeline()?.events.length,
+      () => all().at(-1)?.id,
+      () => {
+        if (anchor?.element.isConnected)
+          scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
+        anchor = undefined;
+        rejoinLive();
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => all().length,
       () =>
         requestAnimationFrame(() => {
           fillOrLoad();
@@ -235,6 +326,12 @@ export function Timeline(props: { roomId: string; name: string }) {
         }),
     ),
   );
+  createEffect(() => {
+    const jump = pendingJump();
+    if (jump?.roomId !== props.roomId) return;
+    setPendingJump(undefined);
+    view.jumpTo(jump.eventId);
+  });
   createEffect(on(() => timeline()?.events.at(-1)?.id, readLatest));
   createEffect(
     on(
@@ -254,7 +351,7 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   return (
     <ViewContext.Provider value={view}>
-      <div class="timeline-frame">
+      <div class="timeline-frame" classList={{ history: !!history() || !!room()?.replacement }}>
         <div
           class="timeline"
           ref={scroller}
@@ -272,10 +369,19 @@ export function Timeline(props: { roomId: string; name: string }) {
           }
         >
           <div class="timeline-content">
-            <Show when={timeline()?.start} fallback={<Skeleton rows={events().length ? 3 : 6} />}>
+            <Show when={atStart()} fallback={<Skeleton rows={events().length ? 3 : 6} />}>
               <div class="timeline-start">
                 <h2>{props.name}</h2>
                 <p>Start of the conversation</p>
+                <Show when={room()?.predecessor}>
+                  {(id) => (
+                    <button class="predecessor" type="button" onClick={() => openRoom(id())}>
+                      <History size={16} />
+                      This room continues an older conversation
+                      <ArrowRight size={16} />
+                    </button>
+                  )}
+                </Show>
               </div>
             </Show>
             <For each={events()}>
@@ -283,7 +389,7 @@ export function Timeline(props: { roomId: string; name: string }) {
             </For>
           </div>
         </div>
-        <Show when={away()}>
+        <Show when={away() && !history()}>
           <button
             class="jump-latest"
             classList={{ unread: unreadCount() > 0 }}
@@ -296,7 +402,29 @@ export function Timeline(props: { roomId: string; name: string }) {
             <ArrowDown size={18} />
           </button>
         </Show>
-        <Typing roomId={props.roomId} />
+        <Show when={history()}>
+          <div class="history-bar">
+            <span>You're viewing older messages</span>
+            <button class="button" type="button" onClick={presentNow}>
+              <ArrowDown size={16} />
+              Jump to present
+            </button>
+          </div>
+        </Show>
+        <Show when={!history() && room()?.replacement}>
+          {(id) => (
+            <div class="history-bar">
+              <span>This room has been replaced</span>
+              <button class="button primary" type="button" onClick={() => openRoom(id())}>
+                Go to the new room
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
+        </Show>
+        <Show when={!history() && !room()?.replacement}>
+          <Typing roomId={props.roomId} />
+        </Show>
         <Lightbox roomId={props.roomId} />
         <SeenByPopover />
       </div>

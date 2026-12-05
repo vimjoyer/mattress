@@ -11,7 +11,7 @@ import {
 import { Portal } from "solid-js/web";
 import { Check, ChevronLeft, ChevronRight, Copy, Download, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { memberOf, state } from "./matrix/client";
+import { memberOf } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { download, thumbnailUrl } from "./Media";
@@ -19,9 +19,10 @@ import "./Lightbox.css";
 
 type Point = { x: number; y: number };
 
-const [viewing, setViewing] = createSignal<{ roomId: string; eventId: string }>();
+const [viewing, setViewing] = createSignal<{ roomId: string; eventId: string; events: TimelineEvent[] }>();
 
-export const openLightbox = (roomId: string, eventId: string) => setViewing({ roomId, eventId });
+export const openLightbox = (roomId: string, eventId: string, events: TimelineEvent[]) =>
+  setViewing({ roomId, eventId, events });
 
 export const isImage = (event: TimelineEvent) =>
   !event.redacted &&
@@ -49,14 +50,13 @@ async function copyImage(url: string) {
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }
 
-function Viewer(props: { roomId: string; eventId: string }) {
+function Viewer(props: { roomId: string; eventId: string; events: TimelineEvent[] }) {
   let stage!: HTMLDivElement;
   let image: HTMLImageElement | undefined;
   let glide = 0;
-  const images = createMemo(() => (state.timelines[props.roomId]?.events ?? []).filter(isImage));
+  const images = createMemo(() => props.events.filter(isImage));
   const index = () => images().findIndex((event) => event.id === props.eventId);
-  const event = () =>
-    images()[index()] ?? state.timelines[props.roomId]?.events.find((e) => e.id === props.eventId);
+  const event = () => images()[index()] ?? props.events.find((e) => e.id === props.eventId);
   const content = () => event()?.content ?? {};
   const [thumb] = createResource(() => content().url as string | undefined, thumbnailUrl);
   const [full] = createResource(
@@ -145,7 +145,7 @@ function Viewer(props: { roomId: string; eventId: string }) {
     if (!next) return;
     setSmooth(false);
     reset();
-    setViewing({ roomId: props.roomId, eventId: next.id });
+    setViewing({ roomId: props.roomId, eventId: next.id, events: props.events });
   };
 
   const close = () => setViewing(undefined);
@@ -353,7 +353,7 @@ export function Lightbox(props: { roomId: string }) {
     <Show when={viewing()?.roomId === props.roomId && viewing()}>
       {(current) => (
         <Portal>
-          <Viewer roomId={current().roomId} eventId={current().eventId} />
+          <Viewer roomId={current().roomId} eventId={current().eventId} events={current().events} />
         </Portal>
       )}
     </Show>

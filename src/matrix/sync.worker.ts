@@ -23,7 +23,12 @@ type RawEvent = {
   content: Record<string, any>;
   state_key?: string;
   redacts?: string;
-  unsigned?: { transaction_id?: string; redacted_because?: unknown; prev_content?: Record<string, any> };
+  unsigned?: {
+    transaction_id?: string;
+    redacted_because?: unknown;
+    prev_content?: Record<string, any>;
+    "m.relations"?: { "m.thread"?: { count?: number; latest_event?: RawEvent } };
+  };
 };
 
 type ReadReceipt = { ts?: number; thread_id?: string };
@@ -82,7 +87,13 @@ const listState = [
   ["m.space.child", "*"],
 ];
 
-const roomState = [...listState, ["m.room.member", "$LAZY"], ["m.room.power_levels", ""]];
+const roomState = [
+  ...listState,
+  ["m.room.member", "$LAZY"],
+  ["m.room.power_levels", ""],
+  ["m.room.pinned_events", ""],
+  ["m.room.tombstone", ""],
+];
 
 const syncPath = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync";
 const cachedEvents = 60;
@@ -119,7 +130,15 @@ const normalize = (event: RawEvent): TimelineEvent => ({
   stateKey: event.state_key,
   prev: event.unsigned?.prev_content,
   redacted: event.unsigned?.redacted_because !== undefined || undefined,
+  thread: threadSummary(event),
 });
+
+const threadSummary = (event: RawEvent) => {
+  const summary = event.unsigned?.["m.relations"]?.["m.thread"];
+  return summary
+    ? { count: summary.count ?? 0, latest: summary.latest_event ? normalize(summary.latest_event) : undefined }
+    : undefined;
+};
 
 function scheduleCache() {
   clearTimeout(cacheTimer);
@@ -233,6 +252,9 @@ function buildRoom(id: string, room: RoomState): Room {
       (others.length === 1 ? others[0]!.avatar_url : undefined),
     topic: content("m.room.topic")?.topic,
     power: powerOf(room),
+    pinned: content("m.room.pinned_events")?.pinned,
+    replacement: content("m.room.tombstone")?.replacement_room,
+    predecessor: content("m.room.create")?.predecessor?.room_id,
     invite: room.invite,
     dm: room.dm || direct.has(id),
     space: content("m.room.create")?.type === "m.space",
@@ -437,6 +459,114 @@ async function loadOlder(roomId: string) {
   }
 }
 
+const paging = new Set<string>();
+
+async function messages(roomId: string, from: string | undefined, dir: "b" | "f") {
+  const query = new URLSearchParams({ dir, limit: "50", filter: JSON.stringify({ lazy_load_members: true }) });
+  if (from) query.set("from", from);
+  const response = await api<{ chunk: RawEvent[]; state?: RawEvent[]; end?: string }>(
+    `/_matrix/client/v3/rooms/${encode(roomId)}/messages?${query}`,
+  );
+  updateMembers(roomId, [...(response.state ?? []), ...response.chunk]);
+  return response;
+}
+
+async function loadContext(roomId: string, eventId: string) {
+  const query = new URLSearchParams({ limit: "40", filter: JSON.stringify({ lazy_load_members: true }) });
+  const response = await api<{
+    event: RawEvent;
+    events_before?: RawEvent[];
+    events_after?: RawEvent[];
+    state?: RawEvent[];
+    start?: string;
+    end?: string;
+  }>(`/_matrix/client/v3/rooms/${encode(roomId)}/context/${encode(eventId)}?${query}`);
+  const raw = [...(response.events_before ?? []).reverse(), response.event, ...(response.events_after ?? [])];
+  updateMembers(roomId, [...(response.state ?? []), ...raw]);
+  post({
+    type: "history",
+    roomId,
+    op: {
+      mode: "reset",
+      events: raw.map(normalize),
+      before: response.events_before?.length ? response.start : null,
+      after: response.events_after?.length ? response.end : null,
+    },
+  });
+}
+
+async function page(roomId: string, from: string, dir: "b" | "f") {
+  const key = `${roomId}${dir}${from}`;
+  if (paging.has(key)) return;
+  paging.add(key);
+  try {
+    const response = await messages(roomId, from, dir);
+    const events = response.chunk.map(normalize);
+    const done = !response.end || !response.chunk.length;
+    post({
+      type: "history",
+      roomId,
+      op:
+        dir === "b"
+          ? { mode: "prepend", events: events.reverse(), before: done ? null : response.end }
+          : { mode: "append", events, after: done ? null : response.end },
+    });
+  } finally {
+    paging.delete(key);
+  }
+}
+
+async function pin(roomId: string, pinned: string[]) {
+  const state = roomStates.get(roomId);
+  const key = stateKey("m.room.pinned_events");
+  const previous = state?.state.get(key);
+  const publish = (event: RawEvent | undefined) => {
+    if (!state) return;
+    if (event) state.state.set(key, event);
+    else state.state.delete(key);
+    const room = buildRoom(roomId, state);
+    rooms.set(roomId, room);
+    post({ type: "rooms", rooms: [room], removed: [] });
+  };
+  publish({ type: "m.room.pinned_events", sender: session.userId, state_key: "", content: { pinned } });
+  await api(`/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.pinned_events`, {
+    method: "PUT",
+    body: JSON.stringify({ pinned }),
+  }).catch(() => publish(previous));
+}
+
+async function loadThread(roomId: string, rootId: string) {
+  const response = await api<{ chunk: RawEvent[] }>(
+    `/_matrix/client/v1/rooms/${encode(roomId)}/relations/${encode(rootId)}/m.thread?limit=100&dir=b`,
+  );
+  updateMembers(roomId, response.chunk);
+  post({ type: "thread", roomId, rootId, events: response.chunk.map(normalize).reverse() });
+}
+
+const previews = new Map<string, Promise<void>>();
+
+function loadPreview(url: string) {
+  if (previews.has(url)) return;
+  const query = new URLSearchParams({ url });
+  const result = api<Record<string, any>>(`/_matrix/client/v1/media/preview_url?${query}`)
+    .then((data) =>
+      post({
+        type: "preview",
+        url,
+        preview: {
+          title: data["og:title"],
+          description: data["og:description"],
+          site: data["og:site_name"],
+          image: data["og:image"],
+          width: data["og:image:width"],
+          height: data["og:image:height"],
+        },
+      }),
+    )
+    .catch(() => post({ type: "preview", url, preview: null }));
+  previews.set(url, result);
+}
+
 async function send(roomId: string, txnId: string, type: string, content: Record<string, unknown>, path: string) {
   const echo: TimelineEvent = {
     id: txnId,
@@ -464,8 +594,10 @@ async function send(roomId: string, txnId: string, type: string, content: Record
 }
 
 async function fetchEvent(roomId: string, eventId: string) {
-  const event = await api<RawEvent>(`/_matrix/client/v3/rooms/${encode(roomId)}/event/${encode(eventId)}`);
-  post({ type: "event", roomId, event: normalize(event) });
+  const event = await api<RawEvent>(`/_matrix/client/v3/rooms/${encode(roomId)}/event/${encode(eventId)}`)
+    .then(normalize)
+    .catch(() => null);
+  post({ type: "event", roomId, eventId, event });
 }
 
 const markedUnread = new Set<string>();
@@ -567,8 +699,13 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
     const { roomId, txnId, eventId } = command;
     void send(roomId, txnId, "m.room.redaction", { redacts: eventId }, `redact/${encode(eventId)}/${encode(txnId)}`);
   }
-  if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId).catch(() => {});
+  if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId);
   if (command.type === "markUnread") void markUnread(command.roomId);
+  if (command.type === "context") void loadContext(command.roomId, command.eventId).catch(() => {});
+  if (command.type === "page") void page(command.roomId, command.from, command.dir).catch(() => {});
+  if (command.type === "pin") void pin(command.roomId, command.pinned);
+  if (command.type === "thread") void loadThread(command.roomId, command.rootId).catch(() => {});
+  if (command.type === "preview") loadPreview(command.url);
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "join") void membership(command.roomId, "join");

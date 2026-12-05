@@ -1,15 +1,18 @@
 import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { saveSession } from "./session";
-import { applyTimeline } from "./timeline";
-import type { Member, Receipt, Room, Status, Timeline, TimelineEvent, WorkerCommand, WorkerEvent } from "./types";
+import { applyHistory, applyTimeline } from "./timeline";
+import type { History, LinkPreview, Member, Receipt, Room, Status, Timeline, TimelineEvent, WorkerCommand, WorkerEvent } from "./types";
 
 type State = {
   rooms: Record<string, Room>;
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
-  events: Record<string, TimelineEvent>;
+  events: Record<string, TimelineEvent | null>;
   receipts: Record<string, Record<string, Receipt>>;
+  history: Record<string, History | undefined>;
+  threads: Record<string, TimelineEvent[]>;
+  previews: Record<string, LinkPreview | null>;
   typing: Record<string, string[]>;
   profile: Member;
   status: Status;
@@ -21,6 +24,9 @@ const empty = (): State => ({
   members: {},
   events: {},
   receipts: {},
+  history: {},
+  threads: {},
+  previews: {},
   typing: {},
   profile: {},
   status: "connecting",
@@ -64,10 +70,19 @@ function handle(event: WorkerEvent) {
       setState("members", event.roomId, (members) => ({ ...members, ...event.members }));
       break;
     case "event":
-      setState("events", event.event.id, event.event);
+      setState("events", event.eventId, event.event);
       break;
     case "receipts":
       setState("receipts", event.roomId, (receipts) => ({ ...receipts, ...event.receipts }));
+      break;
+    case "history":
+      setState("history", event.roomId, (history) => applyHistory(history, event.op));
+      break;
+    case "thread":
+      setState("threads", event.rootId, event.events);
+      break;
+    case "preview":
+      setState("previews", event.url, event.preview);
       break;
     case "typing":
       setState("typing", event.roomId, event.userIds);
@@ -121,6 +136,24 @@ export const redact = (roomId: string, eventId: string) =>
 export const cancelUpload = (_txnId: string) => {};
 
 export const markUnread = (roomId: string) => command({ type: "markUnread", roomId });
+
+export const loadContext = (roomId: string, eventId: string) => command({ type: "context", roomId, eventId });
+
+export const loadPage = (roomId: string, from: string, dir: "b" | "f") => command({ type: "page", roomId, from, dir });
+
+export const leaveHistory = (roomId: string) => setState("history", roomId, undefined);
+
+export const setPinned = (roomId: string, pinned: string[]) => command({ type: "pin", roomId, pinned });
+
+export const loadThread = (roomId: string, rootId: string) => command({ type: "thread", roomId, rootId });
+
+const previewRequests = new Set<string>();
+
+export function loadPreview(url: string) {
+  if (previewRequests.has(url)) return;
+  previewRequests.add(url);
+  command({ type: "preview", url });
+}
 
 export function fetchEvent(roomId: string, eventId: string) {
   if (fetched.has(eventId)) return;
