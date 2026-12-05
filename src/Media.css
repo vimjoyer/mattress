@@ -7,14 +7,19 @@
   overflow: hidden;
   border: 0;
   border-radius: var(--corner-small);
-  background: var(--surface);
+  background: var(--surface) center / cover no-repeat;
 }
 
 .media:not(.loaded)::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text) 4.5%, transparent) 50%, transparent 70%);
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--text) 4.5%, transparent) 50%,
+    transparent 70%
+  );
   background-size: 250% 100%;
   animation: shimmer 1.4s linear infinite;
 }
@@ -71,7 +76,9 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--bg-deep) 75%, transparent);
   color: var(--text);
-  transition: scale var(--quick) var(--ease), background var(--quick) var(--ease);
+  transition:
+    scale var(--quick) var(--ease),
+    background var(--quick) var(--ease);
 }
 
 .video-poster:hover .video-play {
@@ -79,7 +86,7 @@
   background: color-mix(in srgb, var(--bg-deep) 90%, transparent);
 }
 
-.video-duration {
+.media-badge {
   position: absolute;
   right: 0.5rem;
   bottom: 0.5rem;
@@ -141,4 +148,108 @@
   to {
     background-position: -100% 0;
   }
+}
+
+.media-badge {
+  pointer-events: none;
+}
+
+.media-spoiler {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.media-spoiler :is(img, video) {
+  transition: filter 0.3s var(--ease);
+}
+
+.media-spoiler.hidden :is(img, video) {
+  filter: blur(28px) saturate(0.8);
+}
+
+.spoiler-cover {
+  position: absolute;
+  inset: 0.25rem 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: color-mix(in srgb, var(--bg-deep) 25%, transparent);
+  cursor: pointer;
+}
+
+.spoiler-cover span {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-deep) 80%, transparent);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.upload-progress {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg-deep) 45%, transparent);
+}
+
+.upload-progress svg,
+.upload-progress button {
+  grid-area: 1 / 1;
+}
+
+.upload-progress svg {
+  width: 3rem;
+  height: 3rem;
+  rotate: -90deg;
+}
+
+.upload-progress circle {
+  fill: color-mix(in srgb, var(--bg-deep) 70%, transparent);
+  stroke: color-mix(in srgb, var(--text) 20%, transparent);
+  stroke-width: 3;
+}
+
+.upload-progress .upload-progress-value {
+  fill: none;
+  stroke: var(--text);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.2s linear;
+}
+
+.upload-progress button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.file-bar {
+  display: block;
+  height: 4px;
+  margin-top: 0.35rem;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-raised);
+}
+
+.file-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--blue);
+  transition: width 0.2s linear;
 }

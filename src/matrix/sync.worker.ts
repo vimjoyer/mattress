@@ -198,6 +198,20 @@ function applyTyping(rooms: Record<string, RawEvent>) {
   }
 }
 
+function powerOf(room: RoomState) {
+  const levels = room.state.get(stateKey("m.room.power_levels"))?.content;
+  const create = room.state.get(stateKey("m.room.create"));
+  if (!levels && !create) return undefined;
+  const creators =
+    Number(create?.content?.room_version) >= 12
+      ? [create!.sender, ...(create!.content.additional_creators ?? [])].map((id: string) => [id, Infinity])
+      : [];
+  return {
+    users: { ...(levels?.users ?? (create ? { [create.sender]: 100 } : {})), ...Object.fromEntries(creators) },
+    usersDefault: levels?.users_default ?? 0,
+  };
+}
+
 function buildRoom(id: string, room: RoomState): Room {
   const content = (type: string, key = "") => room.state.get(stateKey(type, key))?.content;
   const others = room.heroes.filter((hero) => hero.user_id !== session.userId);
@@ -218,6 +232,7 @@ function buildRoom(id: string, room: RoomState): Room {
       content("m.room.avatar")?.url ||
       (others.length === 1 ? others[0]!.avatar_url : undefined),
     topic: content("m.room.topic")?.topic,
+    power: powerOf(room),
     invite: room.invite,
     dm: room.dm || direct.has(id),
     space: content("m.room.create")?.type === "m.space",
@@ -453,7 +468,28 @@ async function fetchEvent(roomId: string, eventId: string) {
   post({ type: "event", roomId, event: normalize(event) });
 }
 
+const markedUnread = new Set<string>();
+
+async function markUnread(roomId: string) {
+  const state = roomStates.get(roomId);
+  if (state) {
+    state.unread = Math.max(state.unread, 1);
+    const room = buildRoom(roomId, state);
+    rooms.set(roomId, room);
+    post({ type: "rooms", rooms: [room], removed: [] });
+  }
+  markedUnread.add(roomId);
+  await setMarkedUnread(roomId, true);
+}
+
+const setMarkedUnread = (roomId: string, unread: boolean) =>
+  api(`/_matrix/client/v3/user/${encode(session.userId)}/rooms/${encode(roomId)}/account_data/m.marked_unread`, {
+    method: "PUT",
+    body: JSON.stringify({ unread }),
+  }).catch(() => {});
+
 async function markRead(roomId: string, eventId: string) {
+  if (markedUnread.delete(roomId)) void setMarkedUnread(roomId, false);
   setReceipts(roomId, [[session.userId, { eventId, ts: Date.now() }]]);
   const state = roomStates.get(roomId);
   if (state) {
@@ -532,6 +568,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
     void send(roomId, txnId, "m.room.redaction", { redacts: eventId }, `redact/${encode(eventId)}/${encode(txnId)}`);
   }
   if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId).catch(() => {});
+  if (command.type === "markUnread") void markUnread(command.roomId);
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "join") void membership(command.roomId, "join");

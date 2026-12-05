@@ -1,6 +1,7 @@
-import { createResource, createSignal, Show } from "solid-js";
+import { createMemo, createResource, createSignal, Show, type JSX } from "solid-js";
 import {
   Download,
+  EyeOff,
   File,
   FileArchive,
   FileAudio,
@@ -10,13 +11,21 @@ import {
   FileVideo,
   LoaderCircle,
   Play,
+  X,
 } from "lucide-solid";
+import { blurhashUrl } from "./blurhash";
+import { cancelUpload } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
+import type { TimelineEvent } from "./matrix/types";
+import { autoplayMedia } from "./settings";
+import { observeVisible } from "./visible";
 import "./Media.css";
 
 type Content = Record<string, any>;
 
 const units = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
+const autoplayLimit = 25 * 1024 * 1024;
+const preload = "800px 0px";
 
 export function formatSize(bytes: number) {
   const power = Math.min(units.length - 1, Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024)));
@@ -40,10 +49,22 @@ const fit = (info: Content, maxWidth: number, maxHeight: number) => {
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
 };
 
-const boxStyle = (size: { width: number; height: number }) => ({
-  width: `${size.width}px`,
-  "aspect-ratio": `${size.width} / ${size.height}`,
-});
+const placeholder = (info: Content) => {
+  const hash = info["xyz.amorgan.blurhash"];
+  const url = typeof hash === "string" ? blurhashUrl(hash) : undefined;
+  return url ? `url(${url})` : undefined;
+};
+
+const boxStyle = (info: Content) => {
+  const size = fit(info, 420, 340);
+  return {
+    width: `${size.width}px`,
+    "aspect-ratio": `${size.width} / ${size.height}`,
+    "background-image": placeholder(info),
+  };
+};
+
+const isSpoiler = (content: Content) => content["page.codeberg.everypizza.msc4193.spoiler"] === true;
 
 export const fileName = (content: Content) => String(content.filename || content.body || "file");
 
@@ -58,56 +79,180 @@ export async function download(content: Content) {
 
 export const thumbnailUrl = (mxc: string) => mediaUrl(mxc, 800, "scale");
 
-export function Image(props: { content: Content; onOpen: () => void }) {
-  const [loaded, setLoaded] = createSignal(false);
-  const [url] = createResource(() => props.content.url as string | undefined, thumbnailUrl);
+function Progress(props: { event: TimelineEvent }) {
+  const radius = 18;
+  const length = 2 * Math.PI * radius;
   return (
-    <button
-      class="media image"
-      classList={{ loaded: loaded() }}
-      type="button"
-      style={boxStyle(fit(props.content.info ?? {}, 420, 340))}
-      aria-label={String(props.content.body || "Image")}
-      onClick={props.onOpen}
-    >
-      <Show when={url()}>
-        {(src) => (
-          <img src={src()} alt={String(props.content.body ?? "")} draggable={false} onLoad={() => setLoaded(true)} />
-        )}
-      </Show>
-    </button>
+    <div class="upload-progress">
+      <svg viewBox="0 0 44 44" aria-hidden="true">
+        <circle cx="22" cy="22" r={radius} />
+        <circle
+          class="upload-progress-value"
+          cx="22"
+          cy="22"
+          r={radius}
+          style={{
+            "stroke-dasharray": `${length}`,
+            "stroke-dashoffset": `${length * (1 - (props.event.progress ?? 0))}`,
+          }}
+        />
+      </svg>
+      <button
+        type="button"
+        aria-label="Cancel upload"
+        title="Cancel upload"
+        onClick={(event) => {
+          event.stopPropagation();
+          cancelUpload(props.event.txnId ?? props.event.id);
+        }}
+      >
+        <X size={16} />
+      </button>
+    </div>
   );
 }
 
-export function Video(props: { content: Content }) {
-  const [playing, setPlaying] = createSignal(false);
-  const info = () => (props.content.info ?? {}) as Content;
-  const [poster] = createResource(() => info().thumbnail_url as string | undefined, thumbnailUrl);
-  const [source] = createResource(
-    () => (playing() ? (props.content.url as string | undefined) : undefined),
-    (mxc) => mediaUrl(mxc),
-  );
+function Spoiler(props: { content: Content; children: (revealed: () => boolean) => JSX.Element }) {
+  const [revealed, setRevealed] = createSignal(!isSpoiler(props.content));
   return (
-    <div class="media video loaded" style={boxStyle(fit(info(), 420, 340))}>
-      <Show
-        when={source()}
-        fallback={
-          <button class="video-poster" type="button" aria-label="Play video" onClick={() => setPlaying(true)}>
-            <Show when={poster()}>{(src) => <img src={src()} alt="" draggable={false} />}</Show>
-            <span class="video-play">
-              <Show when={playing()} fallback={<Play size={22} fill="currentColor" />}>
-                <LoaderCircle size={22} class="spin" />
-              </Show>
-            </span>
-            <Show when={info().duration}>
-              <span class="video-duration">{formatDuration(info().duration)}</span>
-            </Show>
-          </button>
-        }
-      >
-        {(src) => <video src={src()} poster={poster()} controls autoplay playsinline />}
+    <div class="media-spoiler" classList={{ hidden: !revealed() }}>
+      {props.children(revealed)}
+      <Show when={!revealed()}>
+        <button class="spoiler-cover" type="button" onClick={() => setRevealed(true)}>
+          <span>
+            <EyeOff size={16} />
+            Spoiler
+          </span>
+        </button>
       </Show>
     </div>
+  );
+}
+
+export function Image(props: { event: TimelineEvent; content: Content; onOpen: () => void }) {
+  const [near, setNear] = createSignal(false);
+  const [loaded, setLoaded] = createSignal(false);
+  const info = () => (props.content.info ?? {}) as Content;
+  const animated = () =>
+    info().mimetype === "image/gif" && autoplayMedia() && (info().size ?? 0) < autoplayLimit;
+  const [remote] = createResource(
+    () => (near() && !props.event.preview ? (props.content.url as string | undefined) : undefined),
+    (mxc) => (animated() ? mediaUrl(mxc) : thumbnailUrl(mxc)),
+  );
+  const src = () => props.event.preview ?? remote();
+  return (
+    <Spoiler content={props.content}>
+      {() => (
+        <button
+          ref={(element) => observeVisible(element, (visible) => visible && setNear(true), preload)}
+          class="media image"
+          classList={{ loaded: loaded() }}
+          type="button"
+          style={boxStyle(info())}
+          aria-label={String(props.content.body || "Image")}
+          onClick={() => props.event.progress === undefined && props.onOpen()}
+        >
+          <Show when={src()}>
+            {(url) => (
+              <img
+                src={url()}
+                alt={String(props.content.body ?? "")}
+                draggable={false}
+                onLoad={() => setLoaded(true)}
+              />
+            )}
+          </Show>
+          <Show when={info().mimetype === "image/gif" && !animated()}>
+            <span class="media-badge">GIF</span>
+          </Show>
+          <Show when={props.event.progress !== undefined}>
+            <Progress event={props.event} />
+          </Show>
+        </button>
+      )}
+    </Spoiler>
+  );
+}
+
+export function Video(props: { event: TimelineEvent; content: Content }) {
+  let player: HTMLVideoElement | undefined;
+  const [near, setNear] = createSignal(false);
+  const [requested, setRequested] = createSignal(false);
+  const [controls, setControls] = createSignal(false);
+  const info = () => (props.content.info ?? {}) as Content;
+  const autoplay = createMemo(() => autoplayMedia() && (info().size ?? Infinity) < autoplayLimit);
+  const [poster] = createResource(
+    () => (near() ? (info().thumbnail_url as string | undefined) : undefined),
+    thumbnailUrl,
+  );
+  const [remote] = createResource(
+    () => ((near() && autoplay()) || requested() ? (props.content.url as string | undefined) : undefined),
+    (mxc) => mediaUrl(mxc),
+  );
+  const source = () => props.event.preview ?? remote();
+  const play = () => {
+    setRequested(true);
+    setControls(true);
+    if (player) {
+      player.muted = false;
+      void player.play();
+    }
+  };
+  return (
+    <Spoiler content={props.content}>
+      {(revealed) => (
+        <div
+          ref={(element) => {
+            observeVisible(element, (visible) => visible && setNear(true), preload);
+            observeVisible(element, (visible) => {
+              if (!player || controls()) return;
+              if (visible && revealed()) void player.play().catch(() => {});
+              else player.pause();
+            });
+          }}
+          class="media video loaded"
+          style={boxStyle(info())}
+        >
+          <Show
+            when={source()}
+            fallback={
+              <button class="video-poster" type="button" aria-label="Play video" onClick={play}>
+                <Show when={poster()}>{(src) => <img src={src()} alt="" draggable={false} />}</Show>
+                <span class="video-play">
+                  <Show when={requested()} fallback={<Play size={22} fill="currentColor" />}>
+                    <LoaderCircle size={22} class="spin" />
+                  </Show>
+                </span>
+              </button>
+            }
+          >
+            {(src) => (
+              <video
+                ref={player}
+                src={src()}
+                poster={poster()}
+                controls={controls()}
+                autoplay={revealed() && (controls() || autoplay())}
+                muted={!controls()}
+                loop={!controls()}
+                playsinline
+                onClick={(event) => {
+                  if (controls()) return;
+                  event.preventDefault();
+                  play();
+                }}
+              />
+            )}
+          </Show>
+          <Show when={!controls() && info().duration}>
+            <span class="media-badge">{formatDuration(info().duration)}</span>
+          </Show>
+          <Show when={props.event.progress !== undefined}>
+            <Progress event={props.event} />
+          </Show>
+        </div>
+      )}
+    </Spoiler>
   );
 }
 
@@ -122,7 +267,7 @@ const fileIcon = (content: Content) => {
   return File;
 };
 
-export function FileCard(props: { content: Content }) {
+export function FileCard(props: { event: TimelineEvent; content: Content }) {
   const [busy, setBusy] = createSignal(false);
   const save = async () => {
     setBusy(true);
@@ -135,7 +280,7 @@ export function FileCard(props: { content: Content }) {
     return [extension, typeof size === "number" ? formatSize(size) : undefined].filter(Boolean).join(" · ");
   };
   return (
-    <div class="file-card">
+    <div class="file-card" classList={{ uploading: props.event.progress !== undefined }}>
       <span class="file-icon">
         <Icon size={22} />
       </span>
@@ -143,15 +288,46 @@ export function FileCard(props: { content: Content }) {
         <span class="file-name" title={fileName(props.content)}>
           {fileName(props.content)}
         </span>
-        <Show when={detail()}>
-          <span class="file-detail">{detail()}</span>
+        <Show
+          when={props.event.progress === undefined}
+          fallback={
+            <span class="file-bar">
+              <span style={{ width: `${(props.event.progress ?? 0) * 100}%` }} />
+            </span>
+          }
+        >
+          <Show when={detail()}>
+            <span class="file-detail">{detail()}</span>
+          </Show>
         </Show>
       </span>
-      <button class="icon-button" type="button" aria-label="Download" title="Download" onClick={save} disabled={busy()}>
-        <Show when={busy()} fallback={<Download size={18} />}>
-          <LoaderCircle size={18} class="spin" />
-        </Show>
-      </button>
+      <Show
+        when={props.event.progress === undefined}
+        fallback={
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Cancel upload"
+            title="Cancel upload"
+            onClick={() => cancelUpload(props.event.txnId ?? props.event.id)}
+          >
+            <X size={18} />
+          </button>
+        }
+      >
+        <button
+          class="icon-button"
+          type="button"
+          aria-label="Download"
+          title="Download"
+          onClick={save}
+          disabled={busy()}
+        >
+          <Show when={busy()} fallback={<Download size={18} />}>
+            <LoaderCircle size={18} class="spin" />
+          </Show>
+        </button>
+      </Show>
     </div>
   );
 }

@@ -1,14 +1,69 @@
+import { highlight } from "./highlight";
 import { mediaUrl } from "./matrix/media";
 
 const kept = new Set([
-  "a", "b", "blockquote", "br", "caption", "code", "del", "details", "div", "em", "font", "h1", "h2", "h3",
-  "h4", "h5", "h6", "hr", "i", "img", "li", "ol", "p", "pre", "s", "span", "strike", "strong", "sub",
-  "summary", "sup", "table", "tbody", "td", "th", "thead", "tr", "u", "ul",
+  "a",
+  "b",
+  "blockquote",
+  "br",
+  "caption",
+  "code",
+  "del",
+  "details",
+  "div",
+  "em",
+  "font",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "hr",
+  "i",
+  "img",
+  "li",
+  "ol",
+  "p",
+  "pre",
+  "s",
+  "span",
+  "strike",
+  "strong",
+  "sub",
+  "summary",
+  "sup",
+  "table",
+  "tbody",
+  "td",
+  "th",
+  "thead",
+  "tr",
+  "u",
+  "ul",
 ]);
 
 const dropped = new Set([
-  "mx-reply", "script", "style", "iframe", "object", "embed", "noscript", "template", "title", "head",
-  "svg", "math", "form", "input", "textarea", "select", "button", "video", "audio", "canvas",
+  "mx-reply",
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "noscript",
+  "template",
+  "title",
+  "head",
+  "svg",
+  "math",
+  "form",
+  "input",
+  "textarea",
+  "select",
+  "button",
+  "video",
+  "audio",
+  "canvas",
 ]);
 
 const safeLink = /^(https?|ftp|mailto|magnet):/i;
@@ -96,7 +151,9 @@ function copy(source: Node, target: Node, me: string, depth: number, plain: bool
   if (depth > maxDepth) return;
   for (const child of source.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) {
-      target.appendChild(plain ? document.createTextNode(child.textContent ?? "") : linkify(child.textContent ?? ""));
+      target.appendChild(
+        plain ? document.createTextNode(child.textContent ?? "") : linkify(child.textContent ?? ""),
+      );
       continue;
     }
     if (!(child instanceof Element)) continue;
@@ -122,6 +179,9 @@ export function sanitize(html: string, me: string): DocumentFragment {
   const parsed = new DOMParser().parseFromString(html, "text/html");
   const fragment = document.createDocumentFragment();
   copy(parsed.body, fragment, me, 0, false);
+  for (const code of fragment.querySelectorAll<HTMLElement>("pre > code[class^='language-']")) {
+    void highlight(code, code.className.slice("language-".length));
+  }
   return fragment;
 }
 

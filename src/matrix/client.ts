@@ -118,6 +118,10 @@ export const react = (roomId: string, eventId: string, key: string) =>
 export const redact = (roomId: string, eventId: string) =>
   command({ type: "redact", roomId, txnId: txnId(), eventId });
 
+export const cancelUpload = (_txnId: string) => {};
+
+export const markUnread = (roomId: string) => command({ type: "markUnread", roomId });
+
 export function fetchEvent(roomId: string, eventId: string) {
   if (fetched.has(eventId)) return;
   fetched.add(eventId);

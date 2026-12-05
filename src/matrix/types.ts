@@ -5,6 +5,7 @@ export type Room = {
   name: string;
   avatar?: string;
   topic?: string;
+  power?: { users: Record<string, number>; usersDefault: number };
   invite: boolean;
   dm: boolean;
   space: boolean;
@@ -27,6 +28,8 @@ export type TimelineEvent = {
   prev?: Record<string, any>;
   redacted?: boolean;
   status?: "sending" | "failed";
+  progress?: number;
+  preview?: string;
 };
 
 export type Timeline = {
@@ -80,6 +83,7 @@ export type WorkerCommand =
   | { type: "send"; roomId: string; txnId: string; eventType: string; content: Record<string, unknown> }
   | { type: "redact"; roomId: string; txnId: string; eventId: string }
   | { type: "fetch"; roomId: string; eventId: string }
+  | { type: "markUnread"; roomId: string }
   | { type: "read"; roomId: string; eventId: string }
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }

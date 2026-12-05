@@ -36,7 +36,8 @@ export function relations(events: TimelineEvent[], me: string): Relations {
   const reactions: Record<string, Reaction[]> = {};
   for (const event of kept) {
     const target = relation(event);
-    if (event.type !== "m.reaction" || target?.rel_type !== "m.annotation" || typeof target.key !== "string") continue;
+    if (event.type !== "m.reaction" || target?.rel_type !== "m.annotation" || typeof target.key !== "string")
+      continue;
     const list = (reactions[target.event_id] ??= []);
     const existing = list.find((reaction) => reaction.key === target.key);
     const reaction = existing ?? { key: target.key, senders: [] };

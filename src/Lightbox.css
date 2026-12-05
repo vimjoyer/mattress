@@ -4,11 +4,23 @@
   z-index: 50;
   display: flex;
   flex-direction: column;
-  background: color-mix(in srgb, var(--bg-deep) 94%, transparent);
-  backdrop-filter: blur(6px);
   animation: lightbox-in 0.18s var(--ease);
   user-select: none;
   -webkit-user-select: none;
+}
+
+.lightbox::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--bg-deep) 94%, transparent);
+  opacity: var(--fade, 1);
+  backdrop-filter: blur(6px);
+}
+
+.lightbox-bar {
+  opacity: var(--fade, 1);
 }
 
 .lightbox-bar {
@@ -101,7 +113,9 @@
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   color: var(--text-soft);
   cursor: pointer;
-  transition: background var(--quick) var(--ease), color var(--quick) var(--ease);
+  transition:
+    background var(--quick) var(--ease),
+    color var(--quick) var(--ease);
 }
 
 .lightbox-step:hover {
