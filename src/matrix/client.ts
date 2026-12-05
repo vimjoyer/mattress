@@ -1,7 +1,8 @@
 import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { sendReadReceipts } from "../settings";
-import { saveSession } from "./session";
+import { clearCache, clearCryptoStore } from "./cache";
+import { saveExpired, saveSession, session } from "./session";
 import { applyHistory, applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -203,8 +204,11 @@ function handle(event: WorkerEvent) {
       else pending?.reject(new Error(event.error));
       break;
     }
+    case "session":
+      saveSession(event.session);
+      break;
     case "signedOut":
-      saveSession(undefined);
+      void signedOut(event.soft);
       break;
   }
 }
@@ -387,3 +391,13 @@ export const uploadMedia = (file: File) =>
   request<{ url: string; info: Record<string, unknown> }>((id) => ({ type: "media", id, file }));
 
 export const fetchJson = <T = unknown>(url: string) => request<T>((id) => ({ type: "download", id, url }));
+
+async function signedOut(soft: boolean) {
+  const current = session();
+  stopClient();
+  if (!current) return;
+  const { homeserver, userId, deviceId } = current;
+  if (soft) saveExpired({ homeserver, userId, deviceId });
+  saveSession(undefined);
+  if (!soft) await Promise.allSettled([clearCache(), clearCryptoStore(current)]);
+}

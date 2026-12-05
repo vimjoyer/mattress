@@ -24,7 +24,8 @@ import {
 } from "lucide-solid";
 import { createBackdrop } from "./backdrop";
 import { login, MatrixError, resolveServer } from "./matrix/api";
-import { saveSession } from "./matrix/session";
+import { clearCryptoStore } from "./matrix/cache";
+import { expired, saveExpired, saveSession } from "./matrix/session";
 import "./Login.css";
 
 const parseIdentity = (identity: string) => {
@@ -62,7 +63,7 @@ const describeFailure = (failure: unknown) => {
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function Login() {
-  const [identityInput, setIdentityInput] = createSignal("");
+  const [identityInput, setIdentityInput] = createSignal(expired()?.userId ?? "");
   const [chosenServer, setChosenServer] = createSignal("matrix.org");
   const [editingServer, setEditingServer] = createSignal(false);
   const [password, setPassword] = createSignal("");
@@ -80,7 +81,11 @@ export function Login() {
   });
 
   const identity = () => parseIdentity(identityInput());
-  const server = () => identity().server ?? chosenServer();
+  const resuming = () => {
+    const previous = expired();
+    return previous && identityInput().trim() === previous.userId ? previous : undefined;
+  };
+  const server = () => resuming()?.homeserver ?? identity().server ?? chosenServer();
   const settledServer = debounced(server, 350);
   const [serverInfo] = createResource(settledServer, resolveServer);
 
@@ -118,12 +123,19 @@ export function Login() {
           ? serverInfo()
           : await resolveServer(server());
       if (!info.password) throw new Error(`${server()} needs browser sign-in`);
-      saveSession(await login(info.homeserver, identity().user, password()));
+      saveSession(await login(info.homeserver, identity().user, password(), resuming()?.deviceId));
     } catch (failure) {
       fail(describeFailure(failure));
     } finally {
       setBusy(false);
     }
+  };
+
+  const forgetExpired = () => {
+    const previous = expired();
+    if (previous) void clearCryptoStore({ ...previous, accessToken: "" });
+    saveExpired(undefined);
+    setIdentityInput("");
   };
 
   const commitServer = (value: string) => {
@@ -145,8 +157,17 @@ export function Login() {
           <span class="login-mark">
             <BedDouble size={24} />
           </span>
-          <h1>Sign in to Mattress</h1>
+          <h1>{resuming() ? "Session expired" : "Sign in to Mattress"}</h1>
         </header>
+
+        <Show when={resuming()}>
+          <p class="login-resume">
+            Sign in again to keep this session and its encrypted messages.
+            <button type="button" onClick={forgetExpired}>
+              Use another account
+            </button>
+          </p>
+        </Show>
 
         <div class="server" data-status={status()}>
           <span class="server-status" title={status()}>

@@ -196,6 +196,30 @@
   text-align: center;
 }
 
+.login-resume {
+  margin: -0.4rem 0 0;
+  color: var(--text-faint);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.login-resume button {
+  display: block;
+  margin: 0.35rem auto 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.login-resume button:hover {
+  text-decoration: underline;
+}
+
 .login-label {
   display: flex;
   align-items: center;

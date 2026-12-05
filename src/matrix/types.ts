@@ -215,7 +215,8 @@ export type WorkerEvent =
   | { type: "dm"; userId: string; roomId?: string }
   | { type: "ignored"; users: string[] }
   | { type: "requested"; id: number; result?: unknown; error?: string }
-  | { type: "signedOut" };
+  | { type: "session"; session: Session }
+  | { type: "signedOut"; soft: boolean };
 
 export type WorkerCommand =
   | { type: "mentions"; from?: string }

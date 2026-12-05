@@ -191,7 +191,14 @@ export function Settings(props: { target: SettingsTarget; onSignOut: () => void 
   onCleanup(() => removeEventListener("keydown", onKey));
 
   const signOut = async () => {
-    const confirmed = await ask({ title: "Sign out?", confirm: "Sign out", danger: true });
+    const confirmed = await ask({
+      title: "Sign out?",
+      message: state.crypto.backup
+        ? undefined
+        : "This session has no key backup. Save your recovery key in Encryption first, or you lose access to your encrypted messages.",
+      confirm: "Sign out",
+      danger: true,
+    });
     if (confirmed === undefined) return;
     closeSettings();
     props.onSignOut();

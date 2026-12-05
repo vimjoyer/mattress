@@ -3,7 +3,10 @@ export type Session = {
   userId: string;
   deviceId: string;
   accessToken: string;
+  refreshToken?: string;
 };
+
+export type Expired = Pick<Session, "homeserver" | "userId" | "deviceId">;
 
 export type Server = {
   homeserver: string;
@@ -16,6 +19,7 @@ export class MatrixError extends Error {
     readonly errcode: string,
     message: string,
     readonly retryAfterMs?: number,
+    readonly softLogout = false,
   ) {
     super(message);
   }
@@ -33,6 +37,7 @@ export async function request<T>(url: string, init: RequestInit = {}): Promise<T
       body.errcode ?? "M_UNKNOWN",
       body.error ?? response.statusText,
       body.retry_after_ms,
+      body.soft_logout === true,
     );
   }
   return body as T;
@@ -67,18 +72,22 @@ export async function login(
   homeserver: string,
   user: string,
   password: string,
+  deviceId?: string,
 ): Promise<Session> {
   const result = await request<{
     user_id: string;
     device_id: string;
     access_token: string;
+    refresh_token?: string;
   }>(`${homeserver}/_matrix/client/v3/login`, {
     method: "POST",
     body: JSON.stringify({
       type: "m.login.password",
       identifier: { type: "m.id.user", user },
       password,
-      initial_device_display_name: "Mattress",
+      device_id: deviceId,
+      initial_device_display_name: deviceId ? undefined : "Mattress",
+      refresh_token: true,
     }),
   });
   return {
@@ -86,7 +95,16 @@ export async function login(
     userId: result.user_id,
     deviceId: result.device_id,
     accessToken: result.access_token,
+    refreshToken: result.refresh_token,
   };
+}
+
+export async function refreshSession(session: Session): Promise<Session> {
+  const result = await request<{ access_token: string; refresh_token?: string }>(
+    `${session.homeserver}/_matrix/client/v3/refresh`,
+    { method: "POST", body: JSON.stringify({ refresh_token: session.refreshToken }) },
+  );
+  return { ...session, accessToken: result.access_token, refreshToken: result.refresh_token ?? session.refreshToken };
 }
 
 export async function logout(session: Session): Promise<void> {

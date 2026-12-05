@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { authed, MatrixError, passwordAuth, type Session } from "./api";
+import { authed, MatrixError, passwordAuth, refreshSession, type Session } from "./api";
 import { encryptAttachment } from "./attachments";
 import { readCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
@@ -95,7 +95,7 @@ const syncPath = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync";
 const cachedEvents = 60;
 
 let session: Session;
-let api: ReturnType<typeof authed>;
+let renewing: Promise<boolean> | undefined;
 let openRoom: string | undefined;
 let controller: AbortController | undefined;
 let profile: Member = {};
@@ -135,6 +135,32 @@ const encode = encodeURIComponent;
 const stateKey = (type: string, key = "") => `${type}\u0000${key}`;
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 const cacheKey = () => `state:${session.userId}:${session.deviceId}`;
+
+const expired = (error: unknown) => error instanceof MatrixError && error.errcode === "M_UNKNOWN_TOKEN";
+
+function renew() {
+  if (!session.refreshToken) return Promise.resolve(false);
+  renewing ??= refreshSession(session)
+    .then((next) => {
+      session = next;
+      post({ type: "session", session: next });
+      return true;
+    })
+    .catch(() => false)
+    .finally(() => (renewing = undefined));
+  return renewing;
+}
+
+const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+  const used = session.accessToken;
+  try {
+    return await authed(session)<T>(path, init);
+  } catch (error) {
+    if (!expired(error)) throw error;
+    if (session.accessToken === used && !(await renew())) throw error;
+    return authed(session)<T>(path, init);
+  }
+};
 
 const setStatus = (status: Status) => post({ type: "status", status });
 
@@ -643,8 +669,8 @@ async function syncLoop() {
         fresh = true;
         continue;
       }
-      if (error instanceof MatrixError && error.errcode === "M_UNKNOWN_TOKEN") {
-        post({ type: "signedOut" });
+      if (expired(error)) {
+        post({ type: "signedOut", soft: (error as MatrixError).softLogout });
         return;
       }
       if (error instanceof MatrixError && error.errcode === "M_UNKNOWN_POS") {
@@ -1283,7 +1309,6 @@ async function call(id: number, name: keyof Calls, args: unknown[]) {
 
 async function start(next: Session) {
   session = next;
-  api = authed(session);
   const cached = await readCache<Snapshot>(cacheKey()).catch(() => undefined);
   if (cached) {
     for (const room of cached.rooms) rooms.set(room.id, room);

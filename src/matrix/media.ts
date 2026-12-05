@@ -55,6 +55,7 @@ export function mediaUrl(
     .then((blob) => (blob ? URL.createObjectURL(blob) : undefined))
     .catch(() => undefined);
   cache.set(key, result);
+  void result.then((url) => url ?? cache.delete(key));
   return result;
 }
 

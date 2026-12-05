@@ -1,19 +1,29 @@
 import { createSignal } from "solid-js";
-import type { Session } from "./api";
+import type { Expired, Session } from "./api";
 
 const storageKey = "mattress.session";
+const expiredKey = "mattress.expired";
 
-const load = (): Session | undefined => {
-  const stored = localStorage.getItem(storageKey);
-  return stored ? (JSON.parse(stored) as Session) : undefined;
+const load = <T>(key: string): T | undefined => {
+  const stored = localStorage.getItem(key);
+  return stored ? (JSON.parse(stored) as T) : undefined;
 };
 
-const [session, setSession] = createSignal(load());
+const store = (key: string, value: unknown) =>
+  value ? localStorage.setItem(key, JSON.stringify(value)) : localStorage.removeItem(key);
 
-export { session };
+const [session, setSession] = createSignal(load<Session>(storageKey));
+const [expired, setExpired] = createSignal(load<Expired>(expiredKey));
+
+export { expired, session };
 
 export function saveSession(next: Session | undefined) {
-  if (next) localStorage.setItem(storageKey, JSON.stringify(next));
-  else localStorage.removeItem(storageKey);
+  store(storageKey, next);
   setSession(next);
+  if (next) saveExpired(undefined);
+}
+
+export function saveExpired(next: Expired | undefined) {
+  store(expiredKey, next);
+  setExpired(next);
 }

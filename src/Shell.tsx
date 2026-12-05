@@ -8,7 +8,7 @@ import { trackPresence } from "./Presence";
 import { logout, type Session } from "./matrix/api";
 import { clearCache, clearCryptoStore } from "./matrix/cache";
 import { openRoom, startClient, state, stopClient } from "./matrix/client";
-import { saveSession } from "./matrix/session";
+import { saveSession, session } from "./matrix/session";
 import { MenuHost } from "./menu";
 import { Mentions } from "./Mentions";
 import { forgetLastRoom, page, roomId } from "./nav";
@@ -41,10 +41,11 @@ export function Shell(props: { session: Session }) {
   };
 
   const signOut = async () => {
+    const current = session() ?? props.session;
     stopClient();
     forgetLastRoom();
     saveSession(undefined);
-    await Promise.allSettled([logout(props.session), clearCache(), clearCryptoStore(props.session)]);
+    await Promise.allSettled([logout(current), clearCache(), clearCryptoStore(current)]);
   };
 
   startClient(props.session);
