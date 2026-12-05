@@ -4,6 +4,7 @@ import { readCache, writeCache } from "./cache";
 import { applyTimeline } from "./timeline";
 import type {
   Member,
+  Receipt,
   Room,
   Snapshot,
   Status,
@@ -24,6 +25,8 @@ type RawEvent = {
   redacts?: string;
   unsigned?: { transaction_id?: string; redacted_because?: unknown; prev_content?: Record<string, any> };
 };
+
+type ReadReceipt = { ts?: number; thread_id?: string };
 
 type Hero = { user_id: string; displayname?: string; avatar_url?: string };
 
@@ -48,7 +51,11 @@ type SyncResponse = {
   pos: string;
   lists?: Record<string, { count: number }>;
   rooms?: Record<string, SyncRoom>;
-  extensions?: { account_data?: { global?: RawEvent[] } };
+  extensions?: {
+    account_data?: { global?: RawEvent[] };
+    receipts?: { rooms?: Record<string, RawEvent> };
+    typing?: { rooms?: Record<string, RawEvent> };
+  };
 };
 
 type RoomState = {
@@ -91,6 +98,7 @@ const roomStates = new Map<string, RoomState>();
 const rooms = new Map<string, Room>();
 const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
+const receipts = new Map<string, Map<string, Receipt>>();
 const loadingOlder = new Set<string>();
 
 const post = (event: WorkerEvent) => postMessage(event);
@@ -120,6 +128,7 @@ function scheduleCache() {
       rooms: [...rooms.values()],
       profile,
       members: Object.fromEntries([...members].map(([id, map]) => [id, Object.fromEntries(map)])),
+      receipts: Object.fromEntries([...receipts].map(([id, map]) => [id, Object.fromEntries(map)])),
       timelines: Object.fromEntries(
         [...timelines].map(([id, timeline]) => {
           const events = timeline.events.filter((event) => !event.status);
@@ -146,16 +155,47 @@ function applyOp(roomId: string, op: TimelineOp) {
 }
 
 function updateMembers(roomId: string, events: RawEvent[]) {
+  const map = members.get(roomId) ?? new Map<string, Member>();
   const changed: Record<string, Member> = {};
   for (const event of events) {
     if (event.type !== "m.room.member" || !event.state_key) continue;
-    changed[event.state_key] = { name: event.content?.displayname, avatar: event.content?.avatar_url };
+    const member = { name: event.content?.displayname, avatar: event.content?.avatar_url };
+    const known = map.get(event.state_key);
+    if (known?.name !== member.name || known?.avatar !== member.avatar) changed[event.state_key] = member;
   }
   if (!Object.keys(changed).length) return;
-  const map = members.get(roomId) ?? new Map<string, Member>();
   for (const [userId, member] of Object.entries(changed)) map.set(userId, member);
   members.set(roomId, map);
   post({ type: "members", roomId, members: changed });
+}
+
+function setReceipts(roomId: string, incoming: [string, Receipt][]) {
+  const map = receipts.get(roomId) ?? new Map<string, Receipt>();
+  receipts.set(roomId, map);
+  const changed = incoming.filter(([userId, receipt]) => receipt.ts >= (map.get(userId)?.ts ?? 0));
+  if (!changed.length) return;
+  for (const [userId, receipt] of changed) map.set(userId, receipt);
+  post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
+  scheduleCache();
+}
+
+function applyReceipts(rooms: Record<string, RawEvent>) {
+  for (const [roomId, event] of Object.entries(rooms)) {
+    const content = (event.content ?? {}) as Record<string, { "m.read"?: Record<string, ReadReceipt> }>;
+    const incoming = Object.entries(content).flatMap(([eventId, types]) =>
+      Object.entries(types["m.read"] ?? {})
+        .filter(([, receipt]) => !receipt.thread_id || receipt.thread_id === "main")
+        .map(([userId, receipt]): [string, Receipt] => [userId, { eventId, ts: receipt.ts ?? 0 }]),
+    );
+    setReceipts(roomId, incoming);
+  }
+}
+
+function applyTyping(rooms: Record<string, RawEvent>) {
+  for (const [roomId, event] of Object.entries(rooms)) {
+    const userIds = (event.content?.user_ids ?? []) as string[];
+    post({ type: "typing", roomId, userIds: userIds.filter((id) => id !== session.userId) });
+  }
 }
 
 function buildRoom(id: string, room: RoomState): Room {
@@ -273,6 +313,8 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
       removed.push(id);
     }
   }
+  applyReceipts(response.extensions?.receipts?.rooms ?? {});
+  applyTyping(response.extensions?.typing?.rooms ?? {});
   if (changed.length || removed.length) {
     post({ type: "rooms", rooms: changed, removed });
     scheduleCache();
@@ -309,7 +351,11 @@ async function syncLoop() {
       room_subscriptions: openRoom
         ? { [openRoom]: { timeline_limit: 30, required_state: roomState } }
         : {},
-      extensions: { account_data: { enabled: true } },
+      extensions: {
+        account_data: { enabled: true },
+        receipts: { enabled: true, lists: ["all"], rooms: ["*"] },
+        typing: { enabled: true, lists: ["all"], rooms: ["*"] },
+      },
     };
     const query = new URLSearchParams({ timeout: fresh || !pos ? "0" : "30000" });
     if (pos) query.set("pos", pos);
@@ -408,6 +454,7 @@ async function fetchEvent(roomId: string, eventId: string) {
 }
 
 async function markRead(roomId: string, eventId: string) {
+  setReceipts(roomId, [[session.userId, { eventId, ts: Date.now() }]]);
   const state = roomStates.get(roomId);
   if (state) {
     state.unread = 0;
@@ -453,6 +500,7 @@ async function start(next: Session) {
     for (const room of cached.rooms) rooms.set(room.id, room);
     for (const [id, timeline] of Object.entries(cached.timelines)) timelines.set(id, timeline);
     for (const [id, map] of Object.entries(cached.members)) members.set(id, new Map(Object.entries(map)));
+    for (const [id, map] of Object.entries(cached.receipts ?? {})) receipts.set(id, new Map(Object.entries(map)));
     profile = cached.profile;
     post({ type: "snapshot", ...cached });
   }

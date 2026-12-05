@@ -1,0 +1,131 @@
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--bg-deep) 94%, transparent);
+  backdrop-filter: blur(6px);
+  animation: lightbox-in 0.18s var(--ease);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lightbox-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 4rem;
+  padding: 0 1rem;
+}
+
+.lightbox-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.lightbox-meta span {
+  display: grid;
+  line-height: 1.25;
+}
+
+.lightbox-meta strong {
+  color: var(--text);
+  font-size: 0.92rem;
+}
+
+.lightbox-meta time {
+  color: var(--gray);
+  font-size: 0.76rem;
+}
+
+.lightbox-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.lightbox-actions .icon-button {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--text-soft);
+}
+
+.lightbox-stage {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  padding-bottom: 4rem;
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+}
+
+.lightbox-stage.zoomed {
+  cursor: grab;
+}
+
+.lightbox-stage.zoomed.dragging {
+  cursor: grabbing;
+}
+
+.lightbox-image {
+  max-width: none;
+  border-radius: 4px;
+  object-fit: contain;
+  box-shadow: 0 12px 48px color-mix(in srgb, var(--bg-deep) 80%, transparent);
+  transform-origin: center;
+  will-change: transform;
+  animation: lightbox-image-in 0.22s var(--ease);
+}
+
+.lightbox-image.smooth {
+  transition: transform 0.25s var(--ease);
+}
+
+.lightbox-step {
+  position: absolute;
+  top: calc(50% - 2rem);
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: background var(--quick) var(--ease), color var(--quick) var(--ease);
+}
+
+.lightbox-step:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.lightbox-step.previous {
+  left: 1rem;
+}
+
+.lightbox-step.next {
+  right: 1rem;
+}
+
+@keyframes lightbox-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes lightbox-image-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}

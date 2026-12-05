@@ -1,0 +1,228 @@
+import { createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { Portal } from "solid-js/web";
+import { ChevronLeft, ChevronRight, Download, X } from "lucide-solid";
+import { Avatar } from "./Avatar";
+import { memberOf, state } from "./matrix/client";
+import { mediaUrl } from "./matrix/media";
+import type { TimelineEvent } from "./matrix/types";
+import { download, thumbnailUrl } from "./Media";
+import "./Lightbox.css";
+
+type Point = { x: number; y: number };
+
+const [viewing, setViewing] = createSignal<{ roomId: string; eventId: string }>();
+
+export const openLightbox = (roomId: string, eventId: string) => setViewing({ roomId, eventId });
+
+export const isImage = (event: TimelineEvent) =>
+  !event.redacted &&
+  typeof event.content.url === "string" &&
+  (event.type === "m.sticker" || event.content.msgtype === "m.image");
+
+const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const maxScale = 8;
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const middle = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+function Viewer(props: { roomId: string; eventId: string }) {
+  let stage!: HTMLDivElement;
+  const images = createMemo(() => (state.timelines[props.roomId]?.events ?? []).filter(isImage));
+  const index = () => images().findIndex((event) => event.id === props.eventId);
+  const event = () => images()[index()] ?? state.timelines[props.roomId]?.events.find((e) => e.id === props.eventId);
+  const content = () => event()?.content ?? {};
+  const [thumb] = createResource(() => content().url as string | undefined, thumbnailUrl);
+  const [full] = createResource(() => content().url as string | undefined, (mxc) => mediaUrl(mxc));
+  const [scale, setScale] = createSignal(1);
+  const [offset, setOffset] = createSignal<Point>({ x: 0, y: 0 });
+  const [smooth, setSmooth] = createSignal(false);
+  const [dragging, setDragging] = createSignal(false);
+  const pointers = new Map<number, Point>();
+  let moved = false;
+
+  const size = () => {
+    const info = content().info ?? {};
+    const width = info.w || 800;
+    const height = info.h || 600;
+    const fit = Math.min(1, (innerWidth * 0.92) / width, (innerHeight - 128) / height);
+    return { width: Math.round(width * fit), height: Math.round(height * fit) };
+  };
+
+  const clamp = (point: Point, zoom: number) => {
+    const limitX = Math.max(0, (size().width * zoom - stage.clientWidth) / 2);
+    const limitY = Math.max(0, (size().height * zoom - stage.clientHeight) / 2);
+    return {
+      x: Math.min(limitX, Math.max(-limitX, point.x)),
+      y: Math.min(limitY, Math.max(-limitY, point.y)),
+    };
+  };
+
+  const local = (point: Point) => {
+    const rect = stage.getBoundingClientRect();
+    return { x: point.x - rect.left - rect.width / 2, y: point.y - rect.top - rect.height / 2 };
+  };
+
+  const zoomAt = (next: number, at: Point) => {
+    const zoom = Math.min(maxScale, Math.max(1, next));
+    const ratio = zoom / scale();
+    const anchor = local(at);
+    const current = offset();
+    setOffset(clamp({ x: anchor.x - (anchor.x - current.x) * ratio, y: anchor.y - (anchor.y - current.y) * ratio }, zoom));
+    setScale(zoom);
+  };
+
+  const reset = () => {
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
+  };
+
+  const step = (delta: number) => {
+    const next = images()[index() + delta];
+    if (!next) return;
+    setSmooth(false);
+    reset();
+    setViewing({ roomId: props.roomId, eventId: next.id });
+  };
+
+  const close = () => setViewing(undefined);
+
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") close();
+    else if (event.key === "ArrowLeft") step(-1);
+    else if (event.key === "ArrowRight") step(1);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const onPointerDown = (event: PointerEvent) => {
+    if ((event.target as HTMLElement).closest("button")) return;
+    stage.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    moved = false;
+    setSmooth(false);
+    setDragging(true);
+  };
+
+  const onPointerMove = (event: PointerEvent) => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const next = { x: event.clientX, y: event.clientY };
+    if (distance(previous, next) > 2) moved = true;
+    if (pointers.size === 2) {
+      const other = [...pointers].find(([id]) => id !== event.pointerId)![1];
+      const before = middle(previous, other);
+      const after = middle(next, other);
+      zoomAt(scale() * (distance(next, other) / Math.max(1, distance(previous, other))), after);
+      setOffset((current) => clamp({ x: current.x + after.x - before.x, y: current.y + after.y - before.y }, scale()));
+    } else if (scale() > 1) {
+      setOffset((current) => clamp({ x: current.x + next.x - previous.x, y: current.y + next.y - previous.y }, scale()));
+    }
+    pointers.set(event.pointerId, next);
+  };
+
+  const onPointerUp = (event: PointerEvent) => {
+    pointers.delete(event.pointerId);
+    setDragging(pointers.size > 0);
+    if (!moved && !pointers.size && event.target === stage && scale() === 1) close();
+  };
+
+  const onWheel = (event: WheelEvent) => {
+    event.preventDefault();
+    setSmooth(false);
+    const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+    zoomAt(scale() * Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0015)), { x: event.clientX, y: event.clientY });
+  };
+
+  const onDoubleClick = (event: MouseEvent) => {
+    setSmooth(true);
+    if (scale() > 1) reset();
+    else zoomAt(2.5, { x: event.clientX, y: event.clientY });
+  };
+
+  createEffect(on(() => props.eventId, reset));
+  onMount(() => {
+    addEventListener("keydown", onKey, true);
+    stage.addEventListener("wheel", onWheel, { passive: false });
+  });
+  onCleanup(() => removeEventListener("keydown", onKey, true));
+
+  const sender = () => event()?.sender ?? "";
+  const name = () => memberOf(props.roomId, sender()).name || localpart(sender());
+
+  return (
+    <div class="lightbox" role="dialog" aria-modal="true" aria-label={String(content().body ?? "Image")}>
+      <header class="lightbox-bar">
+        <Show when={event()}>
+          {(current) => (
+            <div class="lightbox-meta">
+              <Avatar id={sender()} name={name()} mxc={memberOf(props.roomId, sender()).avatar} size={32} />
+              <span>
+                <strong>{name()}</strong>
+                <time>{dateFormat.format(current().ts)}</time>
+              </span>
+            </div>
+          )}
+        </Show>
+        <div class="lightbox-actions">
+          <button class="icon-button" type="button" aria-label="Download" title="Download" onClick={() => download(content())}>
+            <Download size={20} />
+          </button>
+          <button class="icon-button" type="button" aria-label="Close" title="Close" onClick={close}>
+            <X size={22} />
+          </button>
+        </div>
+      </header>
+      <div
+        class="lightbox-stage"
+        classList={{ zoomed: scale() > 1, dragging: dragging() }}
+        ref={stage}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onDblClick={onDoubleClick}
+      >
+        <Show when={full() ?? thumb()}>
+          {(src) => (
+            <img
+              class="lightbox-image"
+              classList={{ smooth: smooth() }}
+              src={src()}
+              alt={String(content().body ?? "")}
+              draggable={false}
+              style={{
+                width: `${size().width}px`,
+                height: `${size().height}px`,
+                transform: `translate(${offset().x}px, ${offset().y}px) scale(${scale()})`,
+              }}
+            />
+          )}
+        </Show>
+        <Show when={index() > 0}>
+          <button class="lightbox-step previous" type="button" aria-label="Previous image" onClick={() => step(-1)}>
+            <ChevronLeft size={26} />
+          </button>
+        </Show>
+        <Show when={index() >= 0 && index() < images().length - 1}>
+          <button class="lightbox-step next" type="button" aria-label="Next image" onClick={() => step(1)}>
+            <ChevronRight size={26} />
+          </button>
+        </Show>
+      </div>
+    </div>
+  );
+}
+
+export function Lightbox(props: { roomId: string }) {
+  return (
+    <Show when={viewing()?.roomId === props.roomId && viewing()}>
+      {(current) => (
+        <Portal>
+          <Viewer roomId={current().roomId} eventId={current().eventId} />
+        </Portal>
+      )}
+    </Show>
+  );
+}

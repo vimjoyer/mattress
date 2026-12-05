@@ -1,4 +1,5 @@
 import {
+  createComputed,
   createContext,
   createEffect,
   createMemo,
@@ -12,12 +13,14 @@ import {
   Show,
   Switch,
   useContext,
+  untrack,
   type Accessor,
 } from "solid-js";
 import {
+  ArrowDown,
+  ChevronRight,
   Copy,
   Ellipsis,
-  File,
   ImageIcon,
   Link,
   Lock,
@@ -27,16 +30,19 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-solid";
+import { createStore, reconcile, unwrap } from "solid-js/store";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { setReplyTo } from "./compose";
 import { openEmojiPicker } from "./EmojiPicker";
 import { linkify, plainText, sanitize } from "./html";
 import { fetchEvent, loadOlder, markRead, memberOf, react, redact, state } from "./matrix/client";
+import { Lightbox, openLightbox } from "./Lightbox";
 import { mediaUrl } from "./matrix/media";
 import { latestContent, relations, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
+import { FileCard, Image, Video } from "./Media";
 import { openMenu, type MenuItem } from "./menu";
 import { openProfile } from "./Profile";
 import "./Timeline.css";
@@ -92,9 +98,17 @@ const textOf = (content: Record<string, any>) =>
 
 const focusComposer = () => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
 
+type Run = { start: string; events: TimelineEvent[] };
+
 type View = {
   roomId: string;
-  related: Accessor<Relations>;
+  related: Relations;
+  readers: Record<string, string[]>;
+  byId: Accessor<Map<string, TimelineEvent>>;
+  runs: Accessor<Map<string, Run>>;
+  expanded: (id: string) => boolean;
+  toggleRun: (id: string) => void;
+  isDivider: (id: string) => boolean;
   hovered: (id: string) => boolean;
   jumpTo: (id: string) => void;
 };
@@ -121,34 +135,12 @@ const revealSpoiler = (event: MouseEvent) => {
   spoiler.classList.add("revealed");
 };
 
-function Image(props: { content: Record<string, any>; alt: string }) {
-  const info = () => props.content.info ?? {};
-  const size = () => {
-    const width = info().w || 320;
-    const height = info().h || 240;
-    const scale = Math.min(1, 400 / width, 320 / height);
-    return { width: Math.round(width * scale), height: Math.round(height * scale) };
-  };
-  const [url] = createResource(
-    () => props.content.url as string | undefined,
-    (mxc) => mediaUrl(mxc, 800, "scale"),
-  );
-  return (
-    <div
-      class="media"
-      style={{ width: `${size().width}px`, "aspect-ratio": `${size().width} / ${size().height}` }}
-    >
-      <Show when={url()}>{(src) => <img src={src()} alt={props.alt} />}</Show>
-    </div>
-  );
-}
-
 function Body(props: { event: TimelineEvent; name: string }) {
   const view = useView();
-  const edit = () => view.related().edits.get(props.event.id);
-  const content = createMemo(() => latestContent(props.event, view.related()));
+  const edit = () => view.related.edits[props.event.id];
+  const content = createMemo(() => latestContent(props.event, view.related));
   const text = () => stripReplyFallback(String(content().body ?? ""));
-  const deleted = () => props.event.redacted || view.related().redacted.has(props.event.id);
+  const deleted = () => props.event.redacted || view.related.redacted[props.event.id];
   return (
     <Switch
       fallback={
@@ -188,13 +180,13 @@ function Body(props: { event: TimelineEvent; name: string }) {
         </div>
       </Match>
       <Match when={props.event.type === "m.sticker" || content().msgtype === "m.image"}>
-        <Image content={content()} alt={String(content().body ?? "")} />
+        <Image content={content()} onOpen={() => openLightbox(view.roomId, props.event.id)} />
+      </Match>
+      <Match when={content().msgtype === "m.video" && content().url}>
+        <Video content={content()} />
       </Match>
       <Match when={["m.file", "m.video", "m.audio"].includes(content().msgtype)}>
-        <div class="file">
-          <File size={18} />
-          <span>{content().body}</span>
-        </div>
+        <FileCard content={content()} />
       </Match>
     </Switch>
   );
@@ -202,14 +194,14 @@ function Body(props: { event: TimelineEvent; name: string }) {
 
 function ReplyPreview(props: { eventId: string }) {
   const view = useView();
-  const target = () => view.related().byId.get(props.eventId) ?? state.events[props.eventId];
+  const target = () => view.byId().get(props.eventId) ?? state.events[props.eventId];
   createEffect(() => {
     if (!target()) fetchEvent(view.roomId, props.eventId);
   });
   const preview = () => {
     const event = target()!;
-    if (event.redacted || view.related().redacted.has(event.id)) return "Message deleted";
-    const content = latestContent(event, view.related());
+    if (event.redacted || view.related.redacted[event.id]) return "Message deleted";
+    const content = latestContent(event, view.related);
     if (event.type === "m.sticker" || content.msgtype === "m.image") return "Image";
     return textOf(content).replace(/\s+/g, " ").trim();
   };
@@ -251,7 +243,7 @@ function ReactionKey(props: { value: string }) {
 }
 
 function toggleReaction(roomId: string, related: Relations, eventId: string, key: string) {
-  const mine = related.reactions.get(eventId)?.find((reaction) => reaction.key === key)?.mine;
+  const mine = related.reactions[eventId]?.find((reaction) => reaction.key === key)?.mine;
   if (!mine) react(roomId, eventId, key);
   else if (mine.startsWith("$")) redact(roomId, mine);
 }
@@ -262,16 +254,7 @@ function pickReaction(anchor: HTMLElement, roomId: string, related: Relations, e
 
 function Reactions(props: { event: TimelineEvent }) {
   const view = useView();
-  const reactions = createMemo(() => view.related().reactions.get(props.event.id) ?? [], [], {
-    equals: (a, b) =>
-      a.length === b.length &&
-      a.every(
-        (reaction, index) =>
-          reaction.key === b[index]!.key &&
-          reaction.mine === b[index]!.mine &&
-          reaction.senders.join() === b[index]!.senders.join(),
-      ),
-  });
+  const reactions = () => view.related.reactions[props.event.id] ?? [];
   return (
     <Show when={reactions().length}>
       <div class="reactions">
@@ -283,7 +266,7 @@ function Reactions(props: { event: TimelineEvent }) {
               type="button"
               aria-pressed={reaction.mine !== undefined}
               title={`${listFormat.format(reaction.senders.map((id) => nameOf(view.roomId, id)))} reacted with ${reaction.key}`}
-              onClick={() => toggleReaction(view.roomId, view.related(), props.event.id, reaction.key)}
+              onClick={() => toggleReaction(view.roomId, view.related, props.event.id, reaction.key)}
             >
               <ReactionKey value={reaction.key} />
               <span class="reaction-count">{reaction.senders.length}</span>
@@ -295,7 +278,7 @@ function Reactions(props: { event: TimelineEvent }) {
           type="button"
           aria-label="Add reaction"
           title="Add reaction"
-          onClick={(event) => pickReaction(event.currentTarget, view.roomId, view.related(), props.event.id)}
+          onClick={(event) => pickReaction(event.currentTarget, view.roomId, view.related, props.event.id)}
         >
           <SmilePlus size={16} />
         </button>
@@ -305,7 +288,7 @@ function Reactions(props: { event: TimelineEvent }) {
 }
 
 function menuItems(view: View, event: TimelineEvent): MenuItem[] {
-  const content = latestContent(event, view.related());
+  const content = latestContent(event, view.related);
   const own = event.sender === session()?.userId;
   return [
     { label: "Reply", icon: Reply, action: () => startReply(event) },
@@ -334,7 +317,7 @@ function Toolbar(props: { event: TimelineEvent }) {
             class="toolbar-emoji"
             type="button"
             title={`React with ${key}`}
-            onClick={() => toggleReaction(view.roomId, view.related(), props.event.id, key)}
+            onClick={() => toggleReaction(view.roomId, view.related, props.event.id, key)}
           >
             {key}
           </button>
@@ -346,7 +329,7 @@ function Toolbar(props: { event: TimelineEvent }) {
         type="button"
         aria-label="Add reaction"
         title="Add reaction"
-        onClick={(event) => pickReaction(event.currentTarget, view.roomId, view.related(), props.event.id)}
+        onClick={(event) => pickReaction(event.currentTarget, view.roomId, view.related, props.event.id)}
       >
         <SmilePlus size={18} />
       </button>
@@ -389,21 +372,85 @@ function noticeText(event: TimelineEvent, name: string) {
   }
 }
 
+const names = (roomId: string, userIds: string[]) => {
+  const unique = [...new Set(userIds)].map((id) => nameOf(roomId, id));
+  return unique.length > 3
+    ? listFormat.format([...unique.slice(0, 2), `${unique.length - 2} others`])
+    : listFormat.format(unique);
+};
+
+function runSummary(roomId: string, events: TimelineEvent[]) {
+  const target = (event: TimelineEvent) => event.stateKey ?? event.sender;
+  const members = events.filter((event) => event.type === "m.room.member");
+  const by = (membership: string) => members.filter((event) => event.content.membership === membership).map(target);
+  const left = members.filter((event) => event.content.membership === "leave" && event.sender === event.stateKey);
+  const removed = members.filter((event) => event.content.membership === "leave" && event.sender !== event.stateKey);
+  const changes = events.length - members.length;
+  return [
+    by("join").length ? `${names(roomId, by("join"))} joined` : "",
+    by("invite").length ? `${names(roomId, by("invite"))} ${by("invite").length > 1 ? "were" : "was"} invited` : "",
+    left.length ? `${names(roomId, left.map(target))} left` : "",
+    removed.length ? `${names(roomId, removed.map(target))} ${removed.length > 1 ? "were" : "was"} removed` : "",
+    by("ban").length ? `${names(roomId, by("ban"))} ${by("ban").length > 1 ? "were" : "was"} banned` : "",
+    changes ? `${changes} room ${changes > 1 ? "changes" : "change"}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function Notice(props: { event: TimelineEvent; name: string }) {
+  const view = useView();
+  const run = () => view.runs().get(props.event.id);
+  const notice = () => (
+    <div class="notice-row" classList={{ nested: run() !== undefined }}>
+      <span>{noticeText(props.event, props.name)}</span>
+      <time title={fullFormat.format(props.event.ts)}>{timeFormat.format(props.event.ts)}</time>
+    </div>
+  );
+  return (
+    <Show when={run()} fallback={notice()}>
+      {(run) => (
+        <>
+          <Show when={run().start === props.event.id}>
+            <button
+              class="notice-summary"
+              type="button"
+              aria-expanded={view.expanded(run().start)}
+              onClick={() => view.toggleRun(run().start)}
+            >
+              <ChevronRight size={14} class="notice-chevron" />
+              <span>{runSummary(view.roomId, run().events)}</span>
+              <time>{timeFormat.format(run().events.at(-1)!.ts)}</time>
+            </button>
+          </Show>
+          <Show when={view.expanded(run().start)}>{notice()}</Show>
+        </>
+      )}
+    </Show>
+  );
+}
+
 function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
   const view = useView();
+  const previous = createMemo(() => props.previous);
   const member = () => memberOf(view.roomId, props.event.sender);
   const name = () => member().name || localpart(props.event.sender);
   const reply = () => replyId(props.event);
   const actionable = () =>
-    props.event.id.startsWith("$") && !props.event.redacted && !view.related().redacted.has(props.event.id);
-  const newDay = () => !props.previous || !sameDay(props.previous.ts, props.event.ts);
-  const head = () =>
-    newDay() ||
-    !props.previous ||
-    reply() !== undefined ||
-    !isMessage(props.previous) ||
-    props.previous.sender !== props.event.sender ||
-    props.event.ts - props.previous.ts > groupGap;
+    props.event.id.startsWith("$") && !props.event.redacted && !view.related.redacted[props.event.id];
+  const newDay = createMemo(() => !previous() || !sameDay(previous()!.ts, props.event.ts));
+  const head = createMemo(() => {
+    const before = previous();
+    return (
+      newDay() ||
+      view.isDivider(props.event.id) ||
+      !before ||
+      reply() !== undefined ||
+      !isMessage(before) ||
+      before.sender !== props.event.sender ||
+      props.event.ts - before.ts > groupGap
+    );
+  });
   const profile = (event: MouseEvent & { currentTarget: HTMLElement }) =>
     openProfile(props.event.sender, event.currentTarget, view.roomId);
 
@@ -414,15 +461,12 @@ function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
           <span>{dayLabel(props.event.ts)}</span>
         </div>
       </Show>
-      <Show
-        when={isMessage(props.event)}
-        fallback={
-          <div class="notice-row">
-            <span>{noticeText(props.event, name())}</span>
-            <time title={fullFormat.format(props.event.ts)}>{timeFormat.format(props.event.ts)}</time>
-          </div>
-        }
-      >
+      <Show when={view.isDivider(props.event.id)}>
+        <div class="new-divider" role="separator">
+          <span>New messages</span>
+        </div>
+      </Show>
+      <Show when={isMessage(props.event)} fallback={<Notice event={props.event} name={name()} />}>
         <article
           class="message"
           data-id={props.event.id}
@@ -476,12 +520,55 @@ function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
               </div>
             </Show>
           </div>
+          <ReadBy eventId={props.event.id} />
           <Show when={actionable() && view.hovered(props.event.id)}>
             <Toolbar event={props.event} />
           </Show>
         </article>
       </Show>
     </>
+  );
+}
+
+const nobody: string[] = [];
+
+function ReadBy(props: { eventId: string }) {
+  const view = useView();
+  const userIds = () => view.readers[props.eventId] ?? nobody;
+  const names = () => listFormat.format(userIds().map((id) => nameOf(view.roomId, id)));
+  return (
+    <Show when={userIds().length}>
+      <div class="read-by" title={`Seen by ${names()}`}>
+        <For each={userIds().slice(0, 3)}>
+          {(id) => <Avatar id={id} name={nameOf(view.roomId, id)} mxc={memberOf(view.roomId, id).avatar} size={16} />}
+        </For>
+        <Show when={userIds().length > 3}>
+          <span class="read-more">+{userIds().length - 3}</span>
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
+function Typing(props: { roomId: string }) {
+  const names = () => (state.typing[props.roomId] ?? []).map((id) => nameOf(props.roomId, id));
+  const parts = () => (names().length > 3 ? [] : listFormat.formatToParts(names()));
+  return (
+    <div class="typing" aria-live="polite">
+      <Show when={names().length}>
+        <span class="typing-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span class="typing-label">
+          <Show when={parts().length} fallback="Several people are typing">
+            <For each={parts()}>{(part) => (part.type === "element" ? <b>{part.value}</b> : part.value)}</For>
+            {names().length === 1 ? " is typing" : " are typing"}
+          </Show>
+        </span>
+      </Show>
+    </div>
   );
 }
 
@@ -494,10 +581,60 @@ function flash(element: Element) {
 export function Timeline(props: { roomId: string; name: string }) {
   let scroller!: HTMLDivElement;
   const timeline = () => state.timelines[props.roomId];
-  const events = createMemo(() => (timeline()?.events ?? []).filter(isVisible));
-  const related = createMemo(() => relations(timeline()?.events ?? [], session()?.userId ?? ""));
+  const all = () => unwrap(timeline()?.events ?? []);
+  const events = createMemo(() => all().filter(isVisible));
+  const byId = createMemo(() => new Map(all().map((event) => [event.id, event])));
+  const [related, setRelated] = createStore<Relations>({ redacted: {}, edits: {}, reactions: {} });
+  createComputed(() => setRelated(reconcile(relations(all(), session()?.userId ?? ""))));
+  const [readers, setReaders] = createStore<Record<string, string[]>>({});
   const [hoveredId, setHoveredId] = createSignal<string>();
+  createComputed(() => {
+    const events = all();
+    const index = new Map(events.map((event, position) => [event.id, position]));
+    const result: Record<string, string[]> = {};
+    for (const [userId, receipt] of Object.entries(state.receipts[props.roomId] ?? {})) {
+      if (userId === session()?.userId) continue;
+      let position = index.get(receipt.eventId) ?? -1;
+      while (position >= 0 && !(isMessage(events[position]!) && isVisible(events[position]!))) position--;
+      const target = events[position];
+      if (target) (result[target.id] ??= []).push(userId);
+    }
+    setReaders(reconcile(result));
+  });
   const [seeking, setSeeking] = createSignal<string>();
+  const [expandedRuns, setExpandedRuns] = createSignal(new Set<string>());
+  const [away, setAway] = createSignal(false);
+  const runs = createMemo(() => {
+    const result = new Map<string, Run>();
+    let run: TimelineEvent[] = [];
+    const close = () => {
+      if (run.length >= 3) for (const event of run) result.set(event.id, { start: run[0]!.id, events: run });
+      run = [];
+    };
+    for (const event of events()) {
+      if (isMessage(event) || (run.length && !sameDay(run[0]!.ts, event.ts))) close();
+      if (!isMessage(event)) run.push(event);
+    }
+    close();
+    return result;
+  });
+  const me = session()?.userId ?? "";
+  const openedAt = Date.now();
+  const unreadAtOpen = untrack(() => state.rooms[props.roomId]?.unread ?? 0);
+  let reading = false;
+  const readAtOpen = createMemo<string | undefined>((previous) =>
+    reading ? previous : state.receipts[props.roomId]?.[me]?.eventId,
+  );
+  const divider = createMemo(() => {
+    const all = timeline()?.events ?? [];
+    const anchor = readAtOpen();
+    const position = anchor ? all.findIndex((event) => event.id === anchor) : -1;
+    const unread = all
+      .slice(position + 1)
+      .filter((event) => isMessage(event) && isVisible(event) && event.sender !== me && event.ts < openedAt);
+    if (anchor) return position < 0 ? undefined : unread[0]?.id;
+    return unreadAtOpen ? unread.at(-unreadAtOpen)?.id : undefined;
+  });
 
   const fillOrLoad = () => {
     if (!scroller || timeline()?.start) return;
@@ -507,7 +644,9 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const readLatest = () => {
     const last = timeline()?.events.at(-1);
-    if (last && document.hasFocus() && scroller.scrollTop > -80) markRead(props.roomId, last.id);
+    if (!last || !document.hasFocus() || scroller.scrollTop <= -80) return;
+    reading = true;
+    markRead(props.roomId, last.id);
   };
 
   const seek = () => {
@@ -519,16 +658,32 @@ export function Timeline(props: { roomId: string; name: string }) {
       element.scrollIntoView({ block: "center" });
       requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
       flash(element);
-    } else if (timeline()?.start || related().byId.has(id)) {
+    } else if (timeline()?.start || byId().has(id)) {
       setSeeking(undefined);
     } else {
       loadOlder(props.roomId);
     }
   };
 
+  const unreadCount = () => state.rooms[props.roomId]?.unread ?? 0;
+
+  const jumpToLatest = () =>
+    scroller.scrollTo({ top: 0, behavior: scroller.scrollTop > -3000 ? "smooth" : "instant" });
+
   const view: View = {
     roomId: props.roomId,
     related,
+    readers,
+    byId,
+    runs,
+    expanded: (id) => expandedRuns().has(id),
+    toggleRun: (id) =>
+      setExpandedRuns((current) => {
+        const next = new Set(current);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    isDivider: createSelector(divider),
     hovered: createSelector(hoveredId),
     jumpTo: (id) => {
       setSeeking(id);
@@ -552,37 +707,55 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   return (
     <ViewContext.Provider value={view}>
-      <div
-        class="timeline"
-        ref={scroller}
-        onScroll={() => {
-          fillOrLoad();
-          readLatest();
-        }}
-        onMouseOver={(event) =>
-          setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
-        }
-        onMouseLeave={() => setHoveredId(undefined)}
-        onFocusIn={(event) =>
-          setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
-        }
-      >
-        <div class="timeline-content">
-          <Show
-            when={timeline()?.start}
-            fallback={
-              <div class="timeline-loading">
-                <LoaderCircle size={20} class="spin" />
+      <div class="timeline-frame">
+        <div
+          class="timeline"
+          ref={scroller}
+          onScroll={() => {
+            fillOrLoad();
+            readLatest();
+            setAway(scroller.scrollTop < -400);
+          }}
+          onMouseOver={(event) =>
+            setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
+          }
+          onMouseLeave={() => setHoveredId(undefined)}
+          onFocusIn={(event) =>
+            setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
+          }
+        >
+          <div class="timeline-content">
+            <Show
+              when={timeline()?.start}
+              fallback={
+                <div class="timeline-loading">
+                  <LoaderCircle size={20} class="spin" />
+                </div>
+              }
+            >
+              <div class="timeline-start">
+                <h2>{props.name}</h2>
+                <p>Start of the conversation</p>
               </div>
-            }
-          >
-            <div class="timeline-start">
-              <h2>{props.name}</h2>
-              <p>Start of the conversation</p>
-            </div>
-          </Show>
-          <For each={events()}>{(event, index) => <Row event={event} previous={events()[index() - 1]} />}</For>
+            </Show>
+            <For each={events()}>{(event, index) => <Row event={event} previous={events()[index() - 1]} />}</For>
+          </div>
         </div>
+        <Show when={away()}>
+          <button
+            class="jump-latest"
+            classList={{ unread: unreadCount() > 0 }}
+            type="button"
+            onClick={jumpToLatest}
+          >
+            <Show when={unreadCount() > 0}>
+              <span>{unreadCount() > 99 ? "99+" : unreadCount()} new</span>
+            </Show>
+            <ArrowDown size={18} />
+          </button>
+        </Show>
+        <Typing roomId={props.roomId} />
+        <Lightbox roomId={props.roomId} />
       </div>
     </ViewContext.Provider>
   );

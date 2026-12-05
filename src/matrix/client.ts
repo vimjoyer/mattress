@@ -2,13 +2,15 @@ import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { saveSession } from "./session";
 import { applyTimeline } from "./timeline";
-import type { Member, Room, Status, Timeline, TimelineEvent, WorkerCommand, WorkerEvent } from "./types";
+import type { Member, Receipt, Room, Status, Timeline, TimelineEvent, WorkerCommand, WorkerEvent } from "./types";
 
 type State = {
   rooms: Record<string, Room>;
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
   events: Record<string, TimelineEvent>;
+  receipts: Record<string, Record<string, Receipt>>;
+  typing: Record<string, string[]>;
   profile: Member;
   status: Status;
 };
@@ -18,6 +20,8 @@ const empty = (): State => ({
   timelines: {},
   members: {},
   events: {},
+  receipts: {},
+  typing: {},
   profile: {},
   status: "connecting",
 });
@@ -40,6 +44,7 @@ function handle(event: WorkerEvent) {
         rooms: Object.fromEntries(event.rooms.map((room) => [room.id, room])),
         timelines: event.timelines,
         members: event.members,
+        receipts: event.receipts ?? {},
         profile: event.profile,
       });
       break;
@@ -60,6 +65,12 @@ function handle(event: WorkerEvent) {
       break;
     case "event":
       setState("events", event.event.id, event.event);
+      break;
+    case "receipts":
+      setState("receipts", event.roomId, (receipts) => ({ ...receipts, ...event.receipts }));
+      break;
+    case "typing":
+      setState("typing", event.roomId, event.userIds);
       break;
     case "profile":
       setState("profile", reconcile(event.profile));

@@ -46,12 +46,18 @@ export type Member = {
   avatar?: string;
 };
 
+export type Receipt = {
+  eventId: string;
+  ts: number;
+};
+
 export type Status = "connecting" | "live" | "offline";
 
 export type Snapshot = {
   rooms: Room[];
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
+  receipts?: Record<string, Record<string, Receipt>>;
   profile: Member;
 };
 
@@ -61,6 +67,8 @@ export type WorkerEvent =
   | { type: "timeline"; roomId: string; op: TimelineOp }
   | { type: "members"; roomId: string; members: Record<string, Member> }
   | { type: "event"; roomId: string; event: TimelineEvent }
+  | { type: "receipts"; roomId: string; receipts: Record<string, Receipt> }
+  | { type: "typing"; roomId: string; userIds: string[] }
   | { type: "profile"; profile: Member }
   | { type: "status"; status: Status }
   | { type: "signedOut" };
