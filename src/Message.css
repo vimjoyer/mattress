@@ -824,3 +824,10 @@
     padding-right: 2rem;
   }
 }
+
+@container (max-width: 22rem) {
+  .toolbar-emoji,
+  .toolbar-divider {
+    display: none;
+  }
+}

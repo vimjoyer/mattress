@@ -26,8 +26,8 @@ export function EncryptionBanner() {
       return {
         id: `new:${fresh.map((device) => device.id).join(",")}`,
         icon: MonitorSmartphone,
-        title: fresh.length === 1 ? "New session signed in" : `${fresh.length} new sessions signed in`,
-        hint: fresh.length === 1 ? (fresh[0]!.name ?? fresh[0]!.id) : "Verify or sign them out",
+        title: fresh.length === 1 ? "New session" : `${fresh.length} new sessions`,
+        hint: fresh.length === 1 ? `${fresh[0]!.name ?? fresh[0]!.id} signed in` : "Verify or sign them out",
         section: "sessions",
         warning: true,
       };

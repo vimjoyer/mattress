@@ -2,6 +2,7 @@ import { For, onMount, Show } from "solid-js";
 import { AtSign, CheckCheck } from "lucide-solid";
 import { EventCard, EventCardSkeleton } from "./EventCard";
 import { loadMentions, markAllMentionsRead, state } from "./matrix/client";
+import { BackButton } from "./Room";
 import "./Pages.css";
 
 export function Mentions() {
@@ -11,6 +12,7 @@ export function Mentions() {
   return (
     <section class="page">
       <header class="room-header">
+        <BackButton />
         <AtSign size={20} class="page-icon" />
         <h2>Mentions</h2>
         <Show when={unread()}>

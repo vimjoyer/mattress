@@ -49,6 +49,7 @@ export function Editor(props: {
   let input!: HTMLTextAreaElement;
   let overlay!: HTMLDivElement;
   let root!: HTMLDivElement;
+  let listbox: HTMLDivElement | undefined;
   const [text, setText] = createSignal(props.initial?.text ?? "");
   const [caret, setCaret] = createSignal(text().length);
   const [mentions, setMentions] = createSignal<Mention[]>(props.initial?.mentions ?? []);
@@ -108,18 +109,21 @@ export function Editor(props: {
   });
 
   createEffect(on(items, () => setSelected(0)));
+  createEffect(on(active, () => listbox?.querySelector(".active")?.scrollIntoView({ block: "nearest" })));
 
   const open = () => items().length > 0 || !!hint() || !!props.status;
   const [anchor, setAnchor] = createSignal<DOMRect>();
-  createEffect(() => props.float && open() && setAnchor(root.getBoundingClientRect()));
+  createEffect(() => open() && setAnchor((props.float ? root : (root.offsetParent ?? root)).getBoundingClientRect()));
   const floating = (): JSX.CSSProperties | undefined => {
     const rect = anchor();
-    if (!props.float || !rect) return undefined;
+    if (!rect) return undefined;
+    if (!props.float) return { "max-height": `${rect.top - 16}px` };
     const above = rect.top > innerHeight - rect.bottom;
     return {
       position: "fixed",
       left: `${rect.left}px`,
       width: `${rect.width}px`,
+      "max-height": `${(above ? rect.top : innerHeight - rect.bottom) - 16}px`,
       ...(above ? { bottom: `${innerHeight - rect.top + 8}px` } : { top: `${rect.bottom + 8}px` }),
     };
   };
@@ -223,7 +227,7 @@ export function Editor(props: {
     <div class="completion" style={floating()}>
       <Show when={items().length}>
         <div class="completion-menu">
-          <div class="completion-list" role="listbox" aria-label="Suggestions">
+          <div class="completion-list" ref={listbox} role="listbox" aria-label="Suggestions">
             <For each={items()}>
               {(item, index) => (
                 <button

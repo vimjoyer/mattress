@@ -994,6 +994,25 @@
   .row {
     flex-wrap: wrap;
   }
+
+  .list-row:has(> .segmented) {
+    flex-wrap: wrap;
+  }
+
+  .row:has(> .segmented) > .row-text {
+    flex-basis: calc(100% - 2rem);
+  }
+
+  .row > .segmented,
+  .list-row > .segmented {
+    display: flex;
+    flex: 1 1 100%;
+  }
+
+  .segmented button {
+    flex: 1;
+    white-space: normal;
+  }
 }
 
 .settings-search {

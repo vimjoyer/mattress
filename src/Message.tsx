@@ -194,6 +194,11 @@ const textOf = (content: Record<string, any>) =>
 
 export function eventPreview(event: TimelineEvent, related?: Relations) {
   if (event.redacted || related?.redacted[event.id]) return "Message deleted";
+  if (event.type === "m.room.encrypted") return "Encrypted message";
+  if (event.type === "m.reaction") {
+    const key = event.content["m.relates_to"]?.key;
+    return typeof key === "string" && !key.startsWith("mxc://") ? `Reacted ${key}` : "Reaction";
+  }
   const content = related ? latestContent(event, related) : event.content;
   const poll = pollOf(content);
   if (poll) return `Poll: ${pollText(poll.question)}`;

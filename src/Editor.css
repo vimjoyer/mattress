@@ -134,7 +134,8 @@
   bottom: calc(100% + 0.5rem);
   left: 0;
   z-index: 5;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border-radius: var(--corner);
   background: var(--floating, var(--bg-mid));
@@ -152,12 +153,16 @@
 .completion-menu {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 16rem);
+  min-height: 0;
 }
 
 .completion-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   padding: 0.3rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .completion-item {
@@ -238,11 +243,13 @@
 }
 
 .completion-detail {
-  margin-left: auto;
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
   padding-left: 0.5rem;
   color: var(--gray);
   font-size: 0.82rem;
+  text-align: right;
   white-space: nowrap;
   text-overflow: ellipsis;
 }

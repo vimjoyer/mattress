@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Check, ChevronLeft, Lock, Settings, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
@@ -14,6 +14,8 @@ import { ThreadPanel } from "./Thread";
 import { Timeline } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
+
+const roomMin = 480;
 
 function MemberSkeleton() {
   return (
@@ -110,15 +112,29 @@ function Invite(props: { roomId: string }) {
   );
 }
 
+export const BackButton = () => (
+  <button class="icon-button room-back" onClick={() => goToRoom(undefined)} aria-label="Back">
+    <ChevronLeft size={22} />
+  </button>
+);
+
 export function RoomView(props: { roomId: string; membersOpen: boolean; onToggleMembers: () => void }) {
   const room = () => state.rooms[props.roomId]!;
+  const [bodyWidth, setBodyWidth] = createSignal(Infinity);
+  const overlay = createMemo<boolean>(
+    (previous) => (membersPane.dragging() ? previous : bodyWidth() - membersPane.width() < roomMin),
+    false,
+  );
+  const measure = (element: HTMLDivElement) => {
+    const observer = new ResizeObserver(([entry]) => setBodyWidth(entry!.contentRect.width));
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  };
 
   return (
     <section class="room">
       <header class="room-header">
-        <button class="icon-button room-back" onClick={() => goToRoom(undefined)} aria-label="Back">
-          <ChevronLeft size={22} />
-        </button>
+        <BackButton />
         <Avatar
           id={room().dmUser ?? room().id}
           name={room().name}
@@ -158,7 +174,11 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
         </div>
       </header>
       <Show when={!room().invite} fallback={<Invite roomId={props.roomId} />}>
-        <div class="room-body" classList={{ "collapsing-members": membersPane.collapsing() }}>
+        <div
+          ref={measure}
+          class="room-body"
+          classList={{ "collapsing-members": membersPane.collapsing(), "overlay-members": overlay() }}
+        >
           <div class="room-main">
             <Timeline roomId={props.roomId} name={room().name} />
             <Composer roomId={props.roomId} name={room().name} />

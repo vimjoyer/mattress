@@ -1,15 +1,16 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { Pin, PinOff } from "lucide-solid";
+import { MessageSquareOff, Pin, PinOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { fetchEvent, memberOf, setPinned, state } from "./matrix/client";
 import type { TimelineEvent } from "./matrix/types";
 import { eventPreview, nameOf } from "./Message";
+import { dismiss, place } from "./popover";
 import { jumpToEvent } from "./Timeline";
 import "./Pins.css";
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 const findEvent = (roomId: string, eventId: string): TimelineEvent | null | undefined =>
   state.timelines[roomId]?.events.find((event) => event.id === eventId) ?? state.events[eventId];
@@ -39,7 +40,12 @@ function PinnedItem(props: { roomId: string; eventId: string; onJump: () => void
                 </span>
               }
             >
-              <span class="pinned-preview">Message unavailable</span>
+              <span class="pinned-missing">
+                <span class="pinned-missing-icon">
+                  <MessageSquareOff size={15} />
+                </span>
+                Message unavailable
+              </span>
             </Show>
           }
         >
@@ -58,7 +64,7 @@ function PinnedItem(props: { roomId: string; eventId: string; onJump: () => void
                   </strong>
                   <time>{dateFormat.format(current().ts)}</time>
                 </span>
-                <span class="pinned-preview">{eventPreview(current()) || current().type}</span>
+                <span class="pinned-preview">{eventPreview(current()) || "Message"}</span>
               </span>
             </>
           )}
@@ -73,26 +79,17 @@ function PinnedItem(props: { roomId: string; eventId: string; onJump: () => void
 
 export function PinsButton(props: { roomId: string }) {
   let button!: HTMLButtonElement;
+  let panel: HTMLElement | undefined;
   const [open, setOpen] = createSignal(false);
   const pinned = () => [...(state.rooms[props.roomId]?.pinnedEvents ?? [])].reverse();
   const close = () => setOpen(false);
-  const onPointer = (event: PointerEvent) => {
-    if (open() && !(event.target as HTMLElement).closest(".pins, .pins-button")) close();
-  };
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !open()) return;
-    event.stopPropagation();
-    close();
-  };
-  addEventListener("pointerdown", onPointer, true);
-  addEventListener("keydown", onKey, true);
-  onCleanup(() => {
-    removeEventListener("pointerdown", onPointer, true);
-    removeEventListener("keydown", onKey, true);
+  createEffect(() => {
+    if (open()) onCleanup(dismiss(() => panel, () => button, close));
   });
-  const place = () => {
-    const rect = button.getBoundingClientRect();
-    return { top: `${rect.bottom + 8}px`, right: `${innerWidth - rect.right}px` };
+  const position = () => {
+    const width = Math.min(384, innerWidth - 16);
+    const { left, top } = place(button.getBoundingClientRect(), width, 0, "bottom");
+    return { left: `${left}px`, top: `${top}px`, width: `${width}px`, "max-height": `min(32rem, ${innerHeight - top - 8}px)` };
   };
   return (
     <>
@@ -110,7 +107,7 @@ export function PinsButton(props: { roomId: string }) {
       </button>
       <Show when={open()}>
         <Portal>
-          <section class="pins" style={place()} aria-label="Pinned messages">
+          <section ref={panel} class="pins" style={position()} aria-label="Pinned messages">
             <h3>Pinned messages</h3>
             <Show
               when={pinned().length}

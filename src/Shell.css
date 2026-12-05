@@ -346,9 +346,23 @@
 }
 
 .room-body {
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
+}
+
+.overlay-members .pane-edge {
+  display: none;
+}
+
+.overlay-members .members {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.4);
 }
 
 .room-main {
@@ -494,7 +508,7 @@
 
   .members {
     position: absolute;
-    top: var(--header);
+    top: 0;
     right: 0;
     bottom: 0;
     width: min(85vw, 18rem);
@@ -560,15 +574,21 @@
   animation: menu-in 0.14s var(--ease) both;
 }
 
-.status-popover {
+.status-popover,
+.theme-popover {
   bottom: calc(var(--dock) + 0.5rem);
   left: 0.5rem;
+  max-width: calc(100vw - var(--rail) - 1rem);
+  max-height: calc(100dvh - var(--dock) - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.status-popover {
   padding: 0;
 }
 
 .theme-popover {
-  bottom: calc(var(--dock) + 0.5rem);
-  left: 0.5rem;
   width: 20rem;
 }
 

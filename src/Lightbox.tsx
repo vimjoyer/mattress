@@ -69,6 +69,7 @@ function Viewer(props: { roomId: string; eventId: string; events: TimelineEvent[
   const [smooth, setSmooth] = createSignal(false);
   const [dragging, setDragging] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
+  const [viewport, setViewport] = createSignal({ width: innerWidth, height: innerHeight });
   const pointers = new Map<number, Point>();
   let velocity: Point = { x: 0, y: 0 };
   let lastMove = 0;
@@ -81,7 +82,7 @@ function Viewer(props: { roomId: string; eventId: string; events: TimelineEvent[
     const info = content().info ?? {};
     const width = info.w || 800;
     const height = info.h || 600;
-    const fit = Math.min(1, (innerWidth * 0.92) / width, (innerHeight - 128) / height);
+    const fit = Math.min(1, (viewport().width * 0.92) / width, (viewport().height - 128) / height);
     return { width: Math.round(width * fit), height: Math.round(height * fit) };
   };
 
@@ -248,14 +249,22 @@ function Viewer(props: { roomId: string; eventId: string; events: TimelineEvent[
     else zoomAt(actualScale() > 1.1 ? actualScale() : 2.5, at);
   };
 
+  const onResize = () => {
+    setSmooth(false);
+    reset();
+    setViewport({ width: innerWidth, height: innerHeight });
+  };
+
   createEffect(on(() => props.eventId, reset));
   onMount(() => {
     addEventListener("keydown", onKey, true);
+    addEventListener("resize", onResize);
     stage.addEventListener("wheel", onWheel, { passive: false });
   });
   onCleanup(() => {
     stopGlide();
     removeEventListener("keydown", onKey, true);
+    removeEventListener("resize", onResize);
   });
 
   const sender = () => event()?.sender ?? "";

@@ -4,6 +4,7 @@ import { Avatar } from "./Avatar";
 import { EventCard, EventCardSkeleton } from "./EventCard";
 import { runSearch, searchMore, state } from "./matrix/client";
 import { searchScope, setSearchScope } from "./nav";
+import { BackButton } from "./Room";
 import "./Pages.css";
 
 export { openSearch } from "./nav";
@@ -30,6 +31,7 @@ export function Search() {
   return (
     <section class="page">
       <header class="room-header search-header">
+        <BackButton />
         <label class="search-field">
           <SearchIcon size={18} />
           <Show when={scope()}>
