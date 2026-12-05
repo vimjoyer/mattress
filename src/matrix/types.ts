@@ -224,6 +224,8 @@ export type WorkerCommand =
   | { type: "start"; session: Session }
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }
+  | { type: "typing"; roomId: string; typing: boolean }
+  | { type: "prepare"; roomId: string }
   | { type: "send"; roomId: string; txnId: string; eventType: string; content: Record<string, unknown> }
   | { type: "upload"; roomId: string; txnId: string; file: File | RemoteFile; content: Record<string, unknown> }
   | { type: "download"; id: number; url: string }

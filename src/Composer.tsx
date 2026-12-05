@@ -9,7 +9,7 @@ import { Editor, type EditorHandle } from "./Editor";
 import type { Picked } from "./emoji";
 import { openEmojiPicker, preloadEmojis, type PickerMode } from "./EmojiPicker";
 import { toHtml } from "./markdown";
-import { callApi, memberOf, sendMessage, state, uploadFile } from "./matrix/client";
+import { callApi, composing, memberOf, sendMessage, state, uploadFile } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
 import { roomId as currentRoom } from "./nav";
@@ -219,6 +219,7 @@ export function Composer(props: { roomId: string; name: string }) {
 
   const onInput = (value: string, mentions: Mention[]) => {
     setText(value);
+    composing(props.roomId, value.trim() !== "");
     setError(undefined);
     updateSed(value);
     saveDraft(props.roomId, { text: value, mentions });
@@ -278,6 +279,7 @@ export function Composer(props: { roomId: string; name: string }) {
 
   const submit = async (raw: string, mentions: Mention[]) => {
     const body = raw.trim();
+    composing(props.roomId, false);
     if (isSed(body)) {
       const target = sedTarget();
       const preview = editPreview();
@@ -383,7 +385,10 @@ export function Composer(props: { roomId: string; name: string }) {
     ),
   );
 
+  createEffect(on(() => props.roomId, (_, previous) => previous && composing(previous, false), { defer: true }));
+
   onCleanup(() => {
+    composing(props.roomId, false);
     insertTarget = undefined;
     if (pickerTarget === showPicker) pickerTarget = undefined;
     removeEventListener("dragover", onDragOver);

@@ -1,6 +1,6 @@
 import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
-import { sendReadReceipts } from "../settings";
+import { sendReadReceipts, sendTyping } from "../settings";
 import { clearCache, clearCryptoStore } from "./cache";
 import { saveExpired, saveSession, session } from "./session";
 import { applyHistory, applyTimeline } from "./timeline";
@@ -400,4 +400,23 @@ async function signedOut(soft: boolean) {
   if (soft) saveExpired({ homeserver, userId, deviceId });
   saveSession(undefined);
   if (!soft) await Promise.allSettled([clearCache(), clearCryptoStore(current)]);
+}
+
+const composers = new Map<string, { announced: number; idle: ReturnType<typeof setTimeout> }>();
+
+export function composing(roomId: string, active: boolean) {
+  const current = composers.get(roomId);
+  if (current) clearTimeout(current.idle);
+  if (!active) {
+    composers.delete(roomId);
+    if (current?.announced) command({ type: "typing", roomId, typing: false });
+    return;
+  }
+  if (!current) command({ type: "prepare", roomId });
+  const announce = sendTyping() && Date.now() - (current?.announced ?? 0) > 20000;
+  if (announce) command({ type: "typing", roomId, typing: true });
+  composers.set(roomId, {
+    announced: announce ? Date.now() : (current?.announced ?? 0),
+    idle: setTimeout(() => composing(roomId, false), 5000),
+  });
 }

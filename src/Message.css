@@ -17,7 +17,13 @@
 }
 
 .message.sending .body {
-  opacity: 0.55;
+  animation: message-pending 0.2s var(--ease) 1s both;
+}
+
+@keyframes message-pending {
+  to {
+    opacity: 0.55;
+  }
 }
 
 .message.failed .body {

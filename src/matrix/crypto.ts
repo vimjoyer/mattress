@@ -238,6 +238,12 @@ export function encrypt(roomId: string, type: string, content: Record<string, un
   return next;
 }
 
+export function prepare(roomId: string, room: RoomEncryption) {
+  const next = (roomQueues.get(roomId) ?? Promise.resolve()).catch(() => {}).then(() => shareRoomKey(roomId, room));
+  roomQueues.set(roomId, next);
+  return next;
+}
+
 export const membersChanged = (roomId: string) => roomUsers.delete(roomId);
 
 async function roomMembers(roomId: string, visibility?: string) {
@@ -265,7 +271,7 @@ async function shareRoomKey(roomId: string, room: RoomEncryption) {
   settings.historyVisibility = visibilities[room.visibility ?? "shared"] ?? HistoryVisibility.Shared;
   if (room.encryption.rotation_period_ms) settings.rotationPeriod = BigInt(room.encryption.rotation_period_ms * 1000);
   if (room.encryption.rotation_period_msgs) settings.rotationPeriodMessages = BigInt(room.encryption.rotation_period_msgs);
-  for (const share of await machine.shareRoomKey(new RoomId(roomId), ids(), settings)) await send(share);
+  await Promise.all((await machine.shareRoomKey(new RoomId(roomId), ids(), settings)).map(send));
 }
 
 function deliver(outgoing: Outgoing) {

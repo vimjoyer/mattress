@@ -819,6 +819,14 @@ function loadPreview(url: string) {
   previews.set(url, result);
 }
 
+const roomEncryption = (roomId: string) => {
+  const state = roomStates.get(roomId)?.state;
+  return {
+    encryption: state?.get(stateKey("m.room.encryption"))?.content ?? {},
+    visibility: state?.get(stateKey("m.room.history_visibility"))?.content?.history_visibility,
+  };
+};
+
 async function encryptFor(
   roomId: string,
   type: string,
@@ -827,13 +835,20 @@ async function encryptFor(
   if (!rooms.get(roomId)?.encrypted) return [type, content];
   await olmReady;
   if (!olm) throw new Error("Encryption is unavailable");
-  const state = roomStates.get(roomId)?.state;
-  const encrypted = await olm.encrypt(roomId, type, content, {
-    encryption: state?.get(stateKey("m.room.encryption"))?.content ?? {},
-    visibility: state?.get(stateKey("m.room.history_visibility"))?.content?.history_visibility,
-  });
-  return ["m.room.encrypted", encrypted];
+  return ["m.room.encrypted", await olm.encrypt(roomId, type, content, roomEncryption(roomId))];
 }
+
+async function prepareEncryption(roomId: string) {
+  if (!rooms.get(roomId)?.encrypted) return;
+  await olmReady;
+  await olm?.prepare(roomId, roomEncryption(roomId));
+}
+
+const setTyping = (roomId: string, typing: boolean) =>
+  api(`/_matrix/client/v3/rooms/${encode(roomId)}/typing/${encode(session.userId)}`, {
+    method: "PUT",
+    body: JSON.stringify(typing ? { typing, timeout: 30000 } : { typing }),
+  });
 
 async function send(roomId: string, txnId: string, type: string, content: Record<string, unknown>, path: string) {
   const echo: TimelineEvent = {
@@ -1340,6 +1355,8 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
     controller?.abort();
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});
+  if (command.type === "typing") void setTyping(command.roomId, command.typing).catch(() => {});
+  if (command.type === "prepare") void prepareEncryption(command.roomId).catch(() => {});
   if (command.type === "send") {
     const { roomId, txnId, eventType, content } = command;
     void send(roomId, txnId, eventType, content, `send/${encode(eventType)}/${encode(txnId)}`);
