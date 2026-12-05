@@ -49,7 +49,7 @@ function createPane(options: Options) {
 
 type Pane = ReturnType<typeof createPane>;
 
-export const sidebarPane = createPane({ key: "mattress.sidebarWidth", fallback: 264, min: 232, max: 400, share: 0.3 });
+export const sidebarPane = createPane({ key: "mattress.sidebarWidth", fallback: 264, min: 248, max: 400, share: 0.3 });
 
 export const membersPane = createPane({ key: "mattress.membersWidth", fallback: 240, min: 208, max: 360, share: 0.25 });
 

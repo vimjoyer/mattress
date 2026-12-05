@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { AtSign, CheckCheck, ChevronDown, Code, DoorOpen, EyeOff, House, Link, LoaderCircle, Palette, Pin, PinOff, Search, Settings, WifiOff } from "lucide-solid";
+import { AtSign, CheckCheck, ChevronDown, Code, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Pin, PinOff, Search, Settings, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { ask } from "./controls";
 import { openDevtools } from "./Devtools";
 import { EncryptionBanner } from "./EncryptionBanner";
 import { leaveRoom, markRead, markUnread, pinRoom, sortedRooms, state } from "./matrix/client";
@@ -10,13 +11,13 @@ import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { PaneHandle, sidebarPane } from "./panes";
 import { StatusPanel } from "./Presence";
-import { developerMode } from "./settings";
+import { compactRoomList, confirmLeave, developerMode, dmSort, openOnPress, roomAvatars, unreadStyle } from "./settings";
 import { openRoomSettings, openSettings } from "./SettingsHost";
 import { sortable } from "./sortable";
 import { ThemePicker } from "./ThemePicker";
 
-const openOnPress = (id: string) => (event: PointerEvent) => {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+const pressOpen = (id: string) => (event: PointerEvent) => {
+  if (!openOnPress() || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
   goToRoom(id);
 };
 
@@ -50,10 +51,18 @@ function roomMenu(room: Room, x: number, y: number) {
         label: room.invite ? "Decline" : "Leave",
         icon: DoorOpen,
         danger: true,
-        action: () => leaveRoom(room.id),
+        action: () => void leave(room),
       },
     ],
   });
+}
+
+async function leave(room: Room) {
+  if (!room.invite && confirmLeave()) {
+    const answer = await ask({ title: `Leave ${room.name}?`, confirm: "Leave", danger: true });
+    if (answer === undefined) return;
+  }
+  leaveRoom(room.id);
 }
 
 function RoomItem(props: { room: Room }) {
@@ -62,26 +71,40 @@ function RoomItem(props: { room: Room }) {
       class="room-item"
       classList={{ active: roomId() === props.room.id, unread: props.room.unread > 0 || props.room.invite }}
       href={roomHref(props.room.id)}
-      onPointerDown={openOnPress(props.room.id)}
+      onPointerDown={pressOpen(props.room.id)}
       onContextMenu={(event) => {
         event.preventDefault();
         roomMenu(props.room, event.clientX, event.clientY);
       }}
       draggable={false}
     >
-      <Avatar
-        id={props.room.dmUser ?? props.room.id}
-        name={props.room.name}
-        mxc={props.room.avatar}
-        size={32}
-        square={!props.room.dm}
-        presence={props.room.dm && !props.room.invite ? props.room.dmUser : undefined}
-      />
+      <Show
+        when={roomAvatars() || props.room.dm}
+        fallback={
+          <span class="room-item-icon">
+            <Hash size={compactRoomList() ? 18 : 20} />
+          </span>
+        }
+      >
+        <Avatar
+          id={props.room.dmUser ?? props.room.id}
+          name={props.room.name}
+          mxc={props.room.avatar}
+          size={compactRoomList() ? 24 : 32}
+          square={!props.room.dm}
+          presence={props.room.dm && !props.room.invite ? props.room.dmUser : undefined}
+        />
+      </Show>
       <span class="room-item-name">{props.room.name}</span>
       <Show when={props.room.unread > 0}>
-        <span class="badge" classList={{ mention: props.room.highlights > 0 }}>
-          {props.room.unread > 99 ? "99+" : props.room.unread}
-        </span>
+        <Show
+          when={unreadStyle() === "count" || props.room.highlights > 0}
+          fallback={<span class="unread-dot" aria-label="Unread" />}
+        >
+          <span class="badge" classList={{ mention: props.room.highlights > 0 }}>
+            {props.room.unread > 99 ? "99+" : props.room.unread}
+          </span>
+        </Show>
       </Show>
     </a>
   );
@@ -272,13 +295,16 @@ export function Sidebar() {
   const sectionRooms: Record<SectionId, () => Room[]> = {
     invites,
     pinned,
-    dms: createMemo(() => unpinned().filter((room) => room.dm)),
+    dms: createMemo(() => {
+      const dms = unpinned().filter((room) => room.dm);
+      return dmSort() === "name" ? dms.toSorted((a, b) => a.name.localeCompare(b.name)) : dms;
+    }),
     rooms: createMemo(() => unpinned().filter((room) => !room.dm)),
   };
   const visibleSections = createMemo(() => sectionOrder().filter((id) => sectionRooms[id]().length));
 
   return (
-    <aside class="sidebar">
+    <aside class="sidebar" classList={{ "compact-list": compactRoomList() }}>
       <PaneHandle pane={sidebarPane} side="end" label="Resize sidebar" />
       <header class="sidebar-header">
         <h2>{space()?.name ?? "Home"}</h2>
@@ -295,7 +321,7 @@ export function Sidebar() {
           class="room-item nav-item"
           classList={{ active: roomId() === "mentions" }}
           href="#mentions"
-          onPointerDown={openOnPress("mentions")}
+          onPointerDown={pressOpen("mentions")}
           draggable={false}
         >
           <span class="nav-icon">
@@ -310,7 +336,7 @@ export function Sidebar() {
           class="room-item nav-item"
           classList={{ active: roomId() === "search" }}
           href="#search"
-          onPointerDown={openOnPress("search")}
+          onPointerDown={pressOpen("search")}
           draggable={false}
         >
           <span class="nav-icon">

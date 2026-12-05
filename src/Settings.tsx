@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { ask, AskHost, isAsking, warm } from "./controls";
+import { ask, isAsking, warm } from "./controls";
 import { EmojiSettings, RoomEmojiSettings } from "./EmojiSettings";
 import { ignoredUsers, pushRules, threePids } from "./matrix/actions";
 import { call, leaveRoom, state } from "./matrix/client";
@@ -302,7 +302,6 @@ export function Settings(props: { target: SettingsTarget; onSignOut: () => void 
             <kbd>Esc</kbd>
           </button>
         </main>
-        <AskHost />
       </div>
     </Portal>
   );

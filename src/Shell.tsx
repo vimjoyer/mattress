@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
+import { AskHost } from "./controls";
 import { DevtoolsHost } from "./Devtools";
 import { trackNotifications } from "./notify";
 import { trackPresence } from "./Presence";
@@ -14,28 +15,22 @@ import { forgetLastRoom, page, roomId } from "./nav";
 import { RoomView } from "./Room";
 import { membersPane, sidebarPane } from "./panes";
 import { Search } from "./Search";
+import { membersByDefault, setSetting } from "./settings";
 import { SettingsHost, settingsTarget } from "./SettingsHost";
 import { Sidebar, SpaceRail } from "./Sidebar";
 import "./Shell.css";
-
-const membersKey = "mattress.members";
 
 const typingTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
 export function Shell(props: { session: Session }) {
-  const [membersOpen, setMembersOpen] = createSignal(localStorage.getItem(membersKey) === "1");
   const room = () => (roomId() ? state.rooms[roomId()!] : undefined);
   const narrow = matchMedia("(max-width: 767px)");
   const [mobile, setMobile] = createSignal(narrow.matches);
   const shown = createMemo<string | undefined>((previous) => room()?.id ?? (mobile() ? previous : undefined));
 
-  const toggleMembers = () => {
-    const next = !membersOpen();
-    setMembersOpen(next);
-    localStorage.setItem(membersKey, next ? "1" : "0");
-  };
+  const toggleMembers = () => setSetting("membersByDefault", !membersByDefault());
 
   const focusComposer = (event: KeyboardEvent) => {
     if (settingsTarget() || state.verification) return;
@@ -86,7 +81,7 @@ export function Shell(props: { session: Session }) {
                 </div>
               }
             >
-              {(id) => <RoomView roomId={id} membersOpen={membersOpen()} onToggleMembers={toggleMembers} />}
+              {(id) => <RoomView roomId={id} membersOpen={membersByDefault()} onToggleMembers={toggleMembers} />}
             </Show>
           }
         >
@@ -100,6 +95,7 @@ export function Shell(props: { session: Session }) {
       </main>
       <MenuHost />
       <DevtoolsHost />
+      <AskHost />
       <SettingsHost onSignOut={signOut} />
     </div>
   );
