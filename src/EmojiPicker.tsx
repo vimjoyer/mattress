@@ -650,7 +650,7 @@ function Picker() {
           </Show>
         </div>
       </header>
-      <nav class="picker-rail" aria-label="Categories" ref={rail} hidden={currentMode() === "gifs"} onKeyDown={onRailKeyDown}>
+      <nav class="picker-rail" aria-label="Categories" ref={rail} hidden={currentMode() === "gifs" || !browse().length} onKeyDown={onRailKeyDown}>
         <For each={browse()}>
           {(section, index) => (
             <>
@@ -745,7 +745,7 @@ function Picker() {
               </Show>
             </Show>
           </div>
-          <footer class="picker-preview">
+          <footer class="picker-preview" hidden={!browse().length}>
             <Show when={preview()}>
               {(picked) => (
                 <>

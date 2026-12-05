@@ -15,11 +15,12 @@
 }
 
 .picker[hidden],
-.picker-rail[hidden] {
+.picker-rail[hidden],
+.picker-preview[hidden] {
   display: none;
 }
 
-.picker[data-mode="gifs"] .picker-main {
+.picker:has(> .picker-rail[hidden]) .picker-main {
   grid-column: 1 / -1;
 }
 
