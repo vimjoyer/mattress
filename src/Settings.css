@@ -298,6 +298,10 @@
   margin-bottom: 0.75rem;
 }
 
+.setting-field input {
+  background: var(--bg-deep);
+}
+
 .field-label {
   display: flex;
   align-items: center;
@@ -510,6 +514,7 @@
   align-items: center;
   gap: 0.25rem;
   min-width: 0;
+  font-weight: 400;
 }
 
 .row > .copyable {
@@ -713,6 +718,12 @@
 .device-main input {
   grid-area: name;
   padding-block: 0.2rem;
+  background: none;
+}
+
+.device-main input:hover,
+.device-main input:focus {
+  background: var(--bg-deep);
 }
 
 .device-main .field-label {
