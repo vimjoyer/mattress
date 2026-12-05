@@ -1,20 +1,3 @@
-.dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: start center;
-  padding: 14vh 1rem 1rem;
-  background: rgb(0 0 0 / 0.55);
-  animation: backdrop-in var(--quick) var(--ease);
-}
-
-@keyframes backdrop-in {
-  from {
-    opacity: 0;
-  }
-}
-
 .switcher,
 .sheet {
   width: min(36rem, 100%);
@@ -22,13 +5,6 @@
   background: var(--floating, var(--bg-mid));
   box-shadow: 0 0 0 1px var(--line), 0 24px 64px rgb(0 0 0 / 0.55);
   animation: dialog-in 0.16s var(--ease);
-}
-
-@keyframes dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.98);
-  }
 }
 
 .switcher-search {

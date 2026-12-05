@@ -556,6 +556,15 @@ async function openDirect(userId: string) {
   }
 }
 
+async function call(id: number, method: string, path: string, body: unknown) {
+  try {
+    const result = await api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    post({ type: "called", id, result });
+  } catch (error) {
+    post({ type: "called", id, error: error instanceof Error ? error.message : "Request failed" });
+  }
+}
+
 async function membership(roomId: string, action: "join" | "leave") {
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" }).catch(
     () => {},
@@ -598,6 +607,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "dm") void openDirect(command.userId);
+  if (command.type === "call") void call(command.id, command.method, command.path, command.body);
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");
 };

@@ -31,9 +31,9 @@ export type EmojiPickerRequest = {
 type Item = { key: string; pick: () => Picked };
 type Section = { id: string; title: string; icon: () => JSX.Element; items: Item[] };
 
-const width = 424;
-const height = 472;
-const columns = 9;
+const fullWidth = 424;
+const fullHeight = 472;
+const cell = 40;
 const toneHands = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
 const groupIcons = [Smile, Hand, Smile, PawPrint, Apple, Car, Trophy, Lightbulb, Heart, Flag];
 
@@ -92,7 +92,12 @@ function Picker() {
   const [active, setActive] = createSignal(0);
   const [current, setCurrent] = createSignal("");
   const [tones, setTones] = createSignal(false);
-  const [position, setPosition] = createSignal({ left: 0, top: 0 });
+  const [box, setBox] = createSignal({ left: 0, top: 0, width: fullWidth, height: fullHeight });
+  const [cellColumns, setCellColumns] = createSignal(9);
+  const measure = () => {
+    const cells = grid.querySelector(".emoji-cells");
+    if (cells) setCellColumns(Math.max(1, Math.floor(cells.clientWidth / cell)));
+  };
   let restoreFocus: HTMLElement | undefined;
 
   const roomId = () => request()?.roomId;
@@ -158,6 +163,7 @@ function Picker() {
   const move = (key: string) => {
     const list = sections();
     if (!flat().length) return;
+    const columns = cellColumns();
     const { section, offset } = locate(active());
     const size = list[section]!.items.length;
     const column = offset % columns;
@@ -211,12 +217,15 @@ function Picker() {
         return;
       }
       restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-      setPosition(place(next.anchor.getBoundingClientRect(), width, height, next.side ?? "top"));
+      const width = Math.min(fullWidth, innerWidth - 16);
+      const height = Math.min(fullHeight, innerHeight - 16);
+      setBox({ ...place(next.anchor.getBoundingClientRect(), width, height, next.side ?? "top"), width, height });
       setQuery("");
       setActive(0);
       grid.scrollTop = 0;
       trackScroll();
       search.focus();
+      requestAnimationFrame(measure);
       const stop = dismiss(
         () => panel,
         () => next.anchor,
@@ -231,14 +240,21 @@ function Picker() {
     grid.scrollTop = 0;
   }, { defer: true }));
 
-  createEffect(on(sections, () => requestAnimationFrame(trackScroll)));
+  createEffect(
+    on(sections, () =>
+      requestAnimationFrame(() => {
+        trackScroll();
+        measure();
+      }),
+    ),
+  );
 
   return (
     <div
       ref={panel}
       class="emoji-picker"
       hidden={!request()}
-      style={{ left: `${position().left}px`, top: `${position().top}px`, width: `${width}px`, height: `${height}px` }}
+      style={{ left: `${box().left}px`, top: `${box().top}px`, width: `${box().width}px`, height: `${box().height}px` }}
       role="dialog"
       aria-label="Emoji"
     >
@@ -320,7 +336,7 @@ function Picker() {
                 <section
                   class="emoji-section"
                   data-section={section.id}
-                  style={{ "--rows": Math.ceil(section.items.length / columns) }}
+                  style={{ "--rows": Math.ceil(section.items.length / cellColumns()) }}
                 >
                   <h4>{section.title}</h4>
                   <div class="emoji-cells">

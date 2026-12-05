@@ -1,15 +1,17 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { CornerDownLeft, Search } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { fuzzy, splitMarks, type FuzzyMatch } from "./fuzzy";
 import { markRead, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { goToRoom, roomId } from "./nav";
+import "./Dialog.css";
 import "./Shortcuts.css";
 
 const recentKey = "mattress.recent";
 const recentLimit = 40;
 
-type Match = { room: Room; score: number; marks: number[] };
+type Match = FuzzyMatch & { room: Room };
 
 const isMac = navigator.platform.startsWith("Mac");
 const mod = isMac ? "⌘" : "Ctrl";
@@ -56,40 +58,10 @@ const [recent, setRecent] = createSignal<string[]>(JSON.parse(localStorage.getIt
 export const openSwitcher = () => setSwitcherOpen(true);
 export const openShortcuts = () => setSheetOpen(true);
 
-function fuzzy(text: string, query: string): Omit<Match, "room"> | undefined {
-  const haystack = text.toLowerCase();
-  const needle = query.toLowerCase().replace(/\s+/g, "");
-  if (!needle) return { score: 0, marks: [] };
-  const marks: number[] = [];
-  let score = 0;
-  let from = 0;
-  for (const char of needle) {
-    const index = haystack.indexOf(char, from);
-    if (index < 0) return undefined;
-    const boundary = index === 0 || /[\s_\-#@:.!/]/.test(haystack[index - 1]!);
-    score += index === marks.at(-1)! + 1 ? 4 : boundary ? 3 : 1;
-    score -= Math.min(index - from, 6) * 0.15;
-    marks.push(index);
-    from = index + 1;
-  }
-  if (haystack.startsWith(needle)) score += 8;
-  return { score: score - haystack.length * 0.02, marks };
-}
-
 const pinned = (room: Room) => ("pinned" in room && room.pinned !== undefined ? 1 : 0);
 
-function Highlighted(props: { text: string; marks: number[] }) {
-  const parts = () => {
-    const marked = new Set(props.marks);
-    return [...props.text].reduce<{ text: string; mark: boolean }[]>((list, char, index) => {
-      const mark = marked.has(index);
-      const last = list.at(-1);
-      if (last && last.mark === mark) last.text += char;
-      else list.push({ text: char, mark });
-      return list;
-    }, []);
-  };
-  return <For each={parts()}>{(part) => (part.mark ? <mark>{part.text}</mark> : part.text)}</For>;
+export function Highlighted(props: { text: string; marks: number[] }) {
+  return <For each={splitMarks(props.text, props.marks)}>{(part) => (part.mark ? <mark>{part.text}</mark> : part.text)}</For>;
 }
 
 function Switcher() {

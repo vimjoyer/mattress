@@ -6,6 +6,8 @@ import { loadOlder, markRead, memberOf, state } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { openProfile } from "./Profile";
+import { editing, editPreview } from "./compose";
+import { InlineEditor } from "./Composer";
 import "./Timeline.css";
 
 const groupGap = 7 * 60 * 1000;
@@ -213,7 +215,18 @@ function Row(props: { roomId: string; event: TimelineEvent; previous?: TimelineE
                 <time title={fullFormat.format(props.event.ts)}>{timeFormat.format(props.event.ts)}</time>
               </header>
             </Show>
-            <Body event={props.event} name={name()} />
+            <Switch fallback={<Body event={props.event} name={name()} />}>
+              <Match when={editing()?.id === props.event.id}>
+                <InlineEditor event={props.event} />
+              </Match>
+              <Match when={editPreview()?.eventId === props.event.id && editPreview()}>
+                {(preview) => (
+                  <div class="body">
+                    <For each={preview().parts}>{(part) => <span class={`edit-${part.kind}`}>{part.text}</span>}</For>
+                  </div>
+                )}
+              </Match>
+            </Switch>
             <Show when={props.event.status === "failed"}>
               <div class="send-error">
                 <TriangleAlert size={14} />

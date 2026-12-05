@@ -216,3 +216,12 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 1.4rem;
 }
+
+.edit-removed {
+  color: var(--red);
+  text-decoration: line-through;
+}
+
+.edit-added {
+  color: var(--green);
+}

@@ -140,15 +140,21 @@ export function searchEmojis(query: string, roomId?: string, limit = 120): Picke
   if (!needle) return [];
   const words = needle.split(/\s+/);
   const score = (text: string, codes: string[]) => {
-    if (codes.some((code) => code === needle)) return 0;
-    if (codes.some((code) => code.startsWith(needle))) return 1;
+    const prefixed = codes.filter((code) => code.startsWith(needle));
+    if (prefixed.length) return (prefixed.includes(needle) ? 0 : 1) + Math.min(...prefixed.map((code) => code.length)) / 1000;
     if (text.split(/[\s_]+/).some((word) => word.startsWith(needle))) return 2;
     return words.every((word) => text.includes(word)) ? 3 : 4;
   };
   const custom = customEmojis(roomId)
     .flatMap((pack) => pack.emotes)
-    .map((emote) => ({ pick: customPick(emote), score: score(`${emote.shortcode} ${emote.label ?? ""}`.toLowerCase(), [emote.shortcode.toLowerCase()]) }));
-  const unicode = (emojis() ?? []).map((emoji) => ({ pick: unicodePick(emoji), score: score(emoji.search, emoji.shortcodes) }));
+    .map((emote) => {
+      const code = emote.shortcode.toLowerCase();
+      return { pick: customPick(emote), score: score(`${code} ${emote.label ?? ""}`.toLowerCase(), [code]) };
+    });
+  const unicode = (emojis() ?? []).map((emoji) => ({
+    pick: unicodePick(emoji),
+    score: score(emoji.search, emoji.shortcodes),
+  }));
   return [...custom, ...unicode]
     .filter((entry) => entry.score < 4)
     .sort((a, b) => a.score - b.score)

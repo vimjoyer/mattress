@@ -19,6 +19,8 @@ const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
 const readUpTo = new Map<string, string>();
 const directWaiters = new Map<string, (roomId?: string) => void>();
+const calls = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
+let nextCall = 0;
 
 export { state };
 
@@ -64,6 +66,13 @@ function handle(event: WorkerEvent) {
       directWaiters.get(event.userId)?.(event.roomId);
       directWaiters.delete(event.userId);
       break;
+    case "called": {
+      const pending = calls.get(event.id);
+      calls.delete(event.id);
+      if (event.error === undefined) pending?.resolve(event.result);
+      else pending?.reject(new Error(event.error));
+      break;
+    }
     case "signedOut":
       saveSession(undefined);
       break;
@@ -114,4 +123,11 @@ export const openDirect = (userId: string) =>
   new Promise<string | undefined>((resolve) => {
     directWaiters.set(userId, resolve);
     command({ type: "dm", userId });
+  });
+
+export const call = <T = unknown>(method: string, path: string, body?: unknown) =>
+  new Promise<T>((resolve, reject) => {
+    const id = ++nextCall;
+    calls.set(id, { resolve: resolve as (result: unknown) => void, reject });
+    command({ type: "call", id, method, path, body });
   });
