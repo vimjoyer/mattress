@@ -81,7 +81,7 @@
 
 .sidebar {
   display: grid;
-  grid-template-rows: var(--header) minmax(0, 1fr) auto;
+  grid-template-rows: var(--header) auto minmax(0, 1fr) auto;
   min-width: 0;
   background: var(--panel);
 }
@@ -536,4 +536,26 @@
 .skeleton-line {
   height: 0.7rem;
   border-radius: 999px;
+}
+
+.sidebar-nav {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.5rem 0.5rem 0;
+}
+
+.nav-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.nav-item.active .nav-icon {
+  background: var(--accent);
+  color: var(--accent-ink);
 }

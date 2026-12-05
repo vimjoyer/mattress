@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
 import { logout, type Session } from "./matrix/api";
@@ -6,8 +6,10 @@ import { clearCache } from "./matrix/cache";
 import { openRoom, startClient, state, stopClient } from "./matrix/client";
 import { saveSession } from "./matrix/session";
 import { MenuHost } from "./menu";
-import { forgetLastRoom, roomId } from "./nav";
+import { Mentions } from "./Mentions";
+import { forgetLastRoom, page, roomId } from "./nav";
 import { RoomView } from "./Room";
+import { Search } from "./Search";
 import { Sidebar, SpaceRail } from "./Sidebar";
 import "./Shell.css";
 
@@ -43,7 +45,7 @@ export function Shell(props: { session: Session }) {
     await Promise.allSettled([logout(props.session), clearCache()]);
   };
 
-  onMount(() => startClient(props.session));
+  startClient(props.session);
   trackUnread();
   onCleanup(() => {
     stopClient();
@@ -57,21 +59,32 @@ export function Shell(props: { session: Session }) {
   onCleanup(() => removeEventListener("keydown", focusComposer));
 
   return (
-    <div class="shell" classList={{ "has-room": !!room() }}>
+    <div class="shell" classList={{ "has-room": !!room() || !!page() }}>
       <SpaceRail />
       <Sidebar onSignOut={signOut} />
       <main class="main">
-        <Show
-          when={shown()}
-          keyed
+        <Switch
           fallback={
-            <div class="main-empty">
-              <MessagesSquare size={56} />
-            </div>
+            <Show
+              when={shown()}
+              keyed
+              fallback={
+                <div class="main-empty">
+                  <MessagesSquare size={56} />
+                </div>
+              }
+            >
+              {(id) => <RoomView roomId={id} membersOpen={membersOpen()} onToggleMembers={toggleMembers} />}
+            </Show>
           }
         >
-          {(id) => <RoomView roomId={id} membersOpen={membersOpen()} onToggleMembers={toggleMembers} />}
-        </Show>
+          <Match when={page() === "mentions"}>
+            <Mentions />
+          </Match>
+          <Match when={page() === "search"}>
+            <Search />
+          </Match>
+        </Switch>
       </main>
       <MenuHost />
     </div>

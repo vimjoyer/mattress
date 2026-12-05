@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { CheckCheck, ChevronDown, DoorOpen, House, Palette, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
+import { AtSign, CheckCheck, ChevronDown, DoorOpen, House, Palette, Search, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { leaveRoom, markRead, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
@@ -239,6 +239,9 @@ export function Sidebar(props: { onSignOut: () => void }) {
     return all.filter((room) => ids.has(room.id));
   });
 
+  const mentionCount = createMemo(() =>
+    Object.values(state.rooms).reduce((total, room) => total + room.highlights, 0),
+  );
   const [themesOpen, setThemesOpen] = createSignal(false);
   let themeButton!: HTMLButtonElement;
   const pinned = createMemo(() =>
@@ -268,6 +271,35 @@ export function Sidebar(props: { onSignOut: () => void }) {
           </span>
         </Show>
       </header>
+      <nav class="sidebar-nav">
+        <a
+          class="room-item nav-item"
+          classList={{ active: roomId() === "mentions" }}
+          href="#mentions"
+          onPointerDown={openOnPress("mentions")}
+          draggable={false}
+        >
+          <span class="nav-icon">
+            <AtSign size={18} />
+          </span>
+          <span class="room-item-name">Mentions</span>
+          <Show when={mentionCount()}>
+            <span class="badge mention">{mentionCount() > 99 ? "99+" : mentionCount()}</span>
+          </Show>
+        </a>
+        <a
+          class="room-item nav-item"
+          classList={{ active: roomId() === "search" }}
+          href="#search"
+          onPointerDown={openOnPress("search")}
+          draggable={false}
+        >
+          <span class="nav-icon">
+            <Search size={18} />
+          </span>
+          <span class="room-item-name">Search</span>
+        </a>
+      </nav>
       <div
         class="room-list"
         ref={(element) =>

@@ -94,6 +94,8 @@ const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
 const joining = new Set<string>();
 const leaving = new Set<string>();
+let syncedOnce: () => void;
+const firstSync = new Promise<void>((resolve) => (syncedOnce = resolve));
 
 const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
@@ -356,6 +358,7 @@ async function syncLoop() {
       });
       pos = response.pos;
       handleSync(response, seen);
+      syncedOnce();
       setStatus("live");
       backoff = 1000;
       const count = response.lists?.all?.count ?? 0;
@@ -452,6 +455,92 @@ async function markRead(roomId: string, eventId: string) {
   }).catch(() => {});
 }
 
+const mentionsMe = (event: RawEvent) => {
+  if (event.sender === session.userId) return false;
+  if (event.content?.["m.mentions"]?.user_ids?.includes(session.userId)) return true;
+  const body = String(event.content?.body ?? "").toLowerCase();
+  return [profile.name, localpart(session.userId)].some((name) => name && body.includes(name.toLowerCase()));
+};
+
+async function scanMentions() {
+  await firstSync;
+  const candidates = [...rooms.values()]
+    .filter((room) => !room.invite && !room.space)
+    .sort((a, b) => b.bump - a.bump)
+    .slice(0, 25);
+  const batches = await Promise.all(
+    candidates.map(async (room) => {
+      const query = new URLSearchParams({ dir: "b", limit: "100" });
+      const { chunk } = await api<{ chunk: RawEvent[] }>(
+        `/_matrix/client/v3/rooms/${encode(room.id)}/messages?${query}`,
+      ).catch(() => ({ chunk: [] as RawEvent[] }));
+      return chunk
+        .filter((event) => event.type === "m.room.message" && mentionsMe(event))
+        .map((event, index) => ({ roomId: room.id, event: normalize(event), read: index >= room.highlights }));
+    }),
+  );
+  post({
+    type: "mentions",
+    reset: true,
+    items: batches
+      .flat()
+      .sort((a, b) => b.event.ts - a.event.ts)
+      .slice(0, 50),
+  });
+}
+
+async function loadMentions(from?: string) {
+  const query = new URLSearchParams({ only: "highlight", limit: "30" });
+  if (from) query.set("from", from);
+  const response = await api<{
+    notifications: { room_id: string; event: RawEvent; read: boolean }[];
+    next_token?: string;
+  }>(`/_matrix/client/v3/notifications?${query}`);
+  post({
+    type: "mentions",
+    reset: !from,
+    next: response.next_token,
+    items: response.notifications.map((item) => ({
+      roomId: item.room_id,
+      event: normalize(item.event),
+      read: item.read,
+    })),
+  });
+}
+
+async function search(term: string, roomId?: string, from?: string) {
+  const response = await api<{
+    search_categories: {
+      room_events: {
+        count?: number;
+        next_batch?: string;
+        results?: { result: RawEvent & { room_id: string } }[];
+      };
+    };
+  }>(`/_matrix/client/v3/search${from ? `?next_batch=${encode(from)}` : ""}`, {
+    method: "POST",
+    body: JSON.stringify({
+      search_categories: {
+        room_events: {
+          search_term: term,
+          keys: ["content.body"],
+          order_by: "recent",
+          filter: roomId ? { rooms: [roomId] } : {},
+        },
+      },
+    }),
+  });
+  const events = response.search_categories.room_events;
+  post({
+    type: "search",
+    query: term,
+    reset: !from,
+    count: events.count ?? 0,
+    next: events.next_batch,
+    items: (events.results ?? []).map(({ result }) => ({ roomId: result.room_id, event: normalize(result) })),
+  });
+}
+
 async function loadMembers(roomId: string) {
   const { joined } = await api<{
     joined: Record<string, { display_name?: string; avatar_url?: string }>;
@@ -537,4 +626,16 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");
   if (command.type === "pin") void pin(command.roomId, command.order);
+  if (command.type === "mentions") {
+    void loadMentions(command.from).catch((error) =>
+      error instanceof MatrixError && error.errcode === "M_UNRECOGNIZED" && !command.from
+        ? scanMentions()
+        : post({ type: "mentions", reset: !command.from, items: [] }),
+    );
+  }
+  if (command.type === "search") {
+    void search(command.query, command.roomId, command.from).catch(() =>
+      post({ type: "search", query: command.query, reset: !command.from, count: 0, items: [] }),
+    );
+  }
 };

@@ -57,7 +57,20 @@ export type Snapshot = {
   profile: Member;
 };
 
+export type Mention = {
+  roomId: string;
+  event: TimelineEvent;
+  read: boolean;
+};
+
+export type SearchHit = {
+  roomId: string;
+  event: TimelineEvent;
+};
+
 export type WorkerEvent =
+  | { type: "mentions"; items: Mention[]; next?: string; reset: boolean }
+  | { type: "search"; query: string; items: SearchHit[]; next?: string; count: number; reset: boolean }
   | ({ type: "snapshot" } & Snapshot)
   | { type: "rooms"; rooms: Room[]; removed: string[] }
   | { type: "timeline"; roomId: string; op: TimelineOp }
@@ -67,6 +80,8 @@ export type WorkerEvent =
   | { type: "signedOut" };
 
 export type WorkerCommand =
+  | { type: "mentions"; from?: string }
+  | { type: "search"; query: string; roomId?: string; from?: string }
   | { type: "start"; session: Session }
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }

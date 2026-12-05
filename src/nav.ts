@@ -30,3 +30,20 @@ export function goToRoom(id: string | undefined) {
 }
 
 export const forgetLastRoom = () => localStorage.removeItem(lastRoomKey);
+
+export const pages = ["mentions", "search"] as const;
+
+export type Page = (typeof pages)[number];
+
+export const page = () => pages.find((name) => name === roomId());
+
+const [searchScope, setSearchScope] = createSignal<string>();
+
+export { searchScope, setSearchScope };
+
+export function openSearch(roomId?: string) {
+  setSearchScope(roomId);
+  goToRoom("search");
+}
+
+export const openEvent = (roomId: string, _eventId: string) => goToRoom(roomId);

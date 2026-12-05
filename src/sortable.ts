@@ -35,8 +35,9 @@ export function sortable(container: HTMLElement, options: Options) {
         container.classList.add("sorting");
         item.classList.add("dragging");
       }
-      const center = middle(from) + offset;
-      to = items.filter((_, index) => index !== from && middle(index) < center).length;
+      const top = rects[from]!.top + offset;
+      const bottom = rects[from]!.bottom + offset;
+      to = items.filter((_, index) => index !== from && middle(index) < (index > from ? bottom : top)).length;
       item.style.transform = `translateY(${offset}px)`;
       items.forEach((element, index) => {
         if (index === from) return;

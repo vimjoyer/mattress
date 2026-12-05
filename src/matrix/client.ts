@@ -2,7 +2,7 @@ import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { saveSession } from "./session";
 import { applyTimeline } from "./timeline";
-import type { Member, Room, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
+import type { Member, Mention, Room, SearchHit, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
 
 type State = {
   rooms: Record<string, Room>;
@@ -10,9 +10,19 @@ type State = {
   members: Record<string, Record<string, Member>>;
   profile: Member;
   status: Status;
+  mentions: { items: Mention[]; next?: string; loaded: boolean };
+  search: { query: string; roomId?: string; items: SearchHit[]; next?: string; count: number; loading: boolean };
 };
 
-const empty = (): State => ({ rooms: {}, timelines: {}, members: {}, profile: {}, status: "connecting" });
+const empty = (): State => ({
+  rooms: {},
+  timelines: {},
+  members: {},
+  profile: {},
+  status: "connecting",
+  mentions: { items: [], loaded: false },
+  search: { query: "", items: [], count: 0, loading: false },
+});
 
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
@@ -54,6 +64,23 @@ function handle(event: WorkerEvent) {
       break;
     case "status":
       setState("status", event.status);
+      break;
+    case "mentions":
+      setState("mentions", (mentions) => ({
+        items: event.reset ? event.items : [...mentions.items, ...event.items],
+        next: event.next,
+        loaded: true,
+      }));
+      break;
+    case "search":
+      if (event.query !== state.search.query) break;
+      setState("search", (search) => ({
+        ...search,
+        items: event.reset ? event.items : [...search.items, ...event.items],
+        next: event.next,
+        count: event.count,
+        loading: false,
+      }));
       break;
     case "signedOut":
       saveSession(undefined);
@@ -99,4 +126,28 @@ export const leaveRoom = (roomId: string) => command({ type: "leave", roomId });
 export function pinRoom(roomId: string, order: number | undefined) {
   setState("rooms", roomId, "pinned", order);
   command({ type: "pin", roomId, order });
+}
+
+export const loadMentions = (more = false) =>
+  command({ type: "mentions", from: more ? state.mentions.next : undefined });
+
+export function runSearch(query: string, roomId?: string) {
+  const trimmed = query.trim();
+  setState("search", { query: trimmed, roomId, items: [], next: undefined, count: 0, loading: !!trimmed });
+  if (trimmed) command({ type: "search", query: trimmed, roomId });
+}
+
+export function searchMore() {
+  const { query, roomId, next, loading } = state.search;
+  if (!next || loading) return;
+  setState("search", "loading", true);
+  command({ type: "search", query, roomId, from: next });
+}
+
+export function markAllMentionsRead() {
+  setState("mentions", "items", (items) => items.map((item) => ({ ...item, read: true })));
+  for (const room of Object.values(state.rooms)) {
+    const last = state.timelines[room.id]?.events.at(-1);
+    if (room.highlights > 0 && last) markRead(room.id, last.id);
+  }
 }
