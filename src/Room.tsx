@@ -1,55 +1,11 @@
 import { createMemo, For, onMount, Show } from "solid-js";
 import { Check, Lock, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { joinRoom, leaveRoom, loadMembers, sendMessage, state } from "./matrix/client";
+import { Composer } from "./Composer";
+import { joinRoom, leaveRoom, loadMembers, state } from "./matrix/client";
 import { Timeline } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
-
-function Composer(props: { roomId: string; name: string }) {
-  let input!: HTMLTextAreaElement;
-
-  const resize = () => {
-    input.style.height = "auto";
-    input.style.height = `${input.scrollHeight}px`;
-  };
-
-  const send = () => {
-    const body = input.value.trim();
-    if (!body) return;
-    sendMessage(props.roomId, { msgtype: "m.text", body });
-    input.value = "";
-    resize();
-  };
-
-  onMount(() => {
-    if (matchMedia("(pointer: fine)").matches) input.focus();
-  });
-
-  return (
-    <form
-      class="composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-      }}
-    >
-      <textarea
-        ref={input}
-        rows={1}
-        placeholder={`Message ${props.name}`}
-        aria-label={`Message ${props.name}`}
-        onInput={resize}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-            event.preventDefault();
-            send();
-          }
-        }}
-      />
-    </form>
-  );
-}
 
 function MemberList(props: { roomId: string }) {
   onMount(() => loadMembers(props.roomId));

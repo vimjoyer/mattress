@@ -5,6 +5,7 @@ export type Room = {
   name: string;
   avatar?: string;
   topic?: string;
+  alias?: string;
   invite: boolean;
   dm: boolean;
   space: boolean;
@@ -69,6 +70,7 @@ export type WorkerCommand =
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }
   | { type: "send"; roomId: string; txnId: string; content: Record<string, unknown> }
+  | { type: "upload"; roomId: string; txnId: string; file: File; content: Record<string, unknown> }
   | { type: "read"; roomId: string; eventId: string }
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }

@@ -80,8 +80,13 @@ export const loadOlder = (roomId: string) => command({ type: "older", roomId });
 
 export const loadMembers = (roomId: string) => command({ type: "members", roomId });
 
+const newTxnId = () => `m${Date.now()}.${Math.random().toString(36).slice(2)}`;
+
 export const sendMessage = (roomId: string, content: Record<string, unknown>) =>
-  command({ type: "send", roomId, txnId: `m${Date.now()}.${Math.random().toString(36).slice(2)}`, content });
+  command({ type: "send", roomId, txnId: newTxnId(), content });
+
+export const uploadFile = (roomId: string, file: File, content: Record<string, unknown> = {}) =>
+  command({ type: "upload", roomId, txnId: newTxnId(), file, content });
 
 export function markRead(roomId: string, eventId: string) {
   if (!eventId.startsWith("$") || readUpTo.get(roomId) === eventId) return;

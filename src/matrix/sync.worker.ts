@@ -91,6 +91,7 @@ const rooms = new Map<string, Room>();
 const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
 const loadingOlder = new Set<string>();
+const sendQueues = new Map<string, Promise<unknown>>();
 
 const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
@@ -177,6 +178,7 @@ function buildRoom(id: string, room: RoomState): Room {
       content("m.room.avatar")?.url ||
       (others.length === 1 ? others[0]!.avatar_url : undefined),
     topic: content("m.room.topic")?.topic,
+    alias: content("m.room.canonical_alias")?.alias,
     invite: room.invite,
     dm: room.dm || direct.has(id),
     space: content("m.room.create")?.type === "m.space",
@@ -375,7 +377,12 @@ async function loadOlder(roomId: string) {
   }
 }
 
-async function send(roomId: string, txnId: string, content: Record<string, unknown>) {
+async function send(
+  roomId: string,
+  txnId: string,
+  content: Record<string, unknown>,
+  prepare = async () => content,
+) {
   const echo: TimelineEvent = {
     id: txnId,
     txnId,
@@ -388,17 +395,58 @@ async function send(roomId: string, txnId: string, content: Record<string, unkno
   applyOp(roomId, { mode: "append", events: [echo] });
   const pending = () =>
     timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "sending");
-  try {
+  const previous = sendQueues.get(roomId);
+  const sent = (async () => {
+    const final = await prepare();
+    await previous?.catch(() => {});
     const { event_id } = await api<{ event_id: string }>(
       `/_matrix/client/v3/rooms/${encode(roomId)}/send/m.room.message/${encode(txnId)}`,
-      { method: "PUT", body: JSON.stringify(content) },
+      { method: "PUT", body: JSON.stringify(final) },
     );
+    return { final, event_id };
+  })();
+  sendQueues.set(roomId, sent);
+  try {
+    const { final, event_id } = await sent;
     const current = pending();
-    if (current) applyOp(roomId, { mode: "append", events: [{ ...current, id: event_id, status: undefined }] });
+    if (current) {
+      applyOp(roomId, { mode: "append", events: [{ ...current, id: event_id, content: final, status: undefined }] });
+    }
   } catch {
     const current = pending();
     if (current) applyOp(roomId, { mode: "append", events: [{ ...current, status: "failed" }] });
   }
+}
+
+const msgtypeFor = (mime: string) =>
+  ["image", "video", "audio"].includes(mime.split("/")[0]!) ? `m.${mime.split("/")[0]}` : "m.file";
+
+const dimensions = (file: File) =>
+  createImageBitmap(file)
+    .then((bitmap) => {
+      const size = { w: bitmap.width, h: bitmap.height };
+      bitmap.close();
+      return size;
+    })
+    .catch(() => ({}));
+
+async function upload(roomId: string, txnId: string, file: File, extra: Record<string, unknown>) {
+  const msgtype = msgtypeFor(file.type);
+  const size = msgtype === "m.image" ? await dimensions(file) : {};
+  const content = {
+    ...extra,
+    msgtype,
+    body: file.name,
+    filename: file.name,
+    info: { mimetype: file.type || undefined, size: file.size, ...size },
+  };
+  await send(roomId, txnId, content, async () => {
+    const { content_uri } = await api<{ content_uri: string }>(
+      `/_matrix/media/v3/upload?${new URLSearchParams({ filename: file.name })}`,
+      { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } },
+    );
+    return { ...content, url: content_uri };
+  });
 }
 
 async function markRead(roomId: string, eventId: string) {
@@ -470,6 +518,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});
   if (command.type === "send") void send(command.roomId, command.txnId, command.content);
+  if (command.type === "upload") void upload(command.roomId, command.txnId, command.file, command.content);
   if (command.type === "read") void markRead(command.roomId, command.eventId);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "join") void membership(command.roomId, "join");
