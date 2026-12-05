@@ -1,13 +1,28 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
 import { render } from "solid-js/web";
-import { Apple, Car, Clock, Flag, Hand, Heart, ImagePlay, Lightbulb, PawPrint, Search, Smile, Sticker, Trophy } from "lucide-solid";
+import {
+  Apple,
+  Car,
+  ChevronDown,
+  Clock,
+  Flag,
+  Gamepad2,
+  Heart,
+  Leaf,
+  Lightbulb,
+  Search,
+  SearchX,
+  Smile,
+  SmilePlus,
+  Sticker,
+  X,
+} from "lucide-solid";
 import { replyTo, setReplyTo } from "./compose";
 import {
   customEmojis,
   customPick,
   emojis,
   frequentEmoji,
-  groups,
   loadEmojis,
   pickedKey,
   remember,
@@ -21,9 +36,10 @@ import {
 import { GifPanel, type GifHandle } from "./Gifs";
 import { klipyKey, refreshKlipyKey, searchGifs, type Gif } from "./klipy";
 import { gifSearch } from "./settings";
+import { openSettings } from "./SettingsHost";
 import { sendEvent, sendRemoteFile } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
-import type { Emote } from "./matrix/types";
+import type { Emote, Pack } from "./matrix/types";
 import { dismiss, place, type Side } from "./popover";
 import "./EmojiPicker.css";
 
@@ -38,23 +54,43 @@ export type EmojiPickerRequest = {
 };
 
 type Mode = "emoji" | "stickers" | "gifs";
+type Source = { name: string; icon: string };
 type Item = { key: string; pick: () => Picked; sticker?: Emote };
-type Section = { id: string; title: string; icon: () => JSX.Element; items: Item[] };
+type Section = {
+  id: string;
+  kind: "frequent" | "pack" | "unicode" | "search";
+  title: string;
+  icon: (size: number) => JSX.Element;
+  items: Item[];
+  source?: Source;
+};
 
-const fullWidth = 424;
-const fullHeight = 472;
-const cellSizes: Record<Mode, number> = { emoji: 40, stickers: 76, gifs: 0 };
+const panelWidth = 500;
+const panelHeight = 440;
+const sheetHeight = 480;
+const sheetQuery = "(max-width: 767px)";
+const cellSizes: Record<Mode, number> = { emoji: 44, stickers: 100, gifs: 0 };
 const toneHands = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
-const groupIcons = [Smile, Hand, Smile, PawPrint, Apple, Car, Trophy, Lightbulb, Heart, Flag];
-const modes: { id: Mode; label: string; icon: () => JSX.Element }[] = [
-  { id: "emoji", label: "Emoji", icon: () => <Smile size={16} /> },
-  { id: "stickers", label: "Stickers", icon: () => <Sticker size={16} /> },
-  { id: "gifs", label: "GIFs", icon: () => <ImagePlay size={16} /> },
+const categories = [
+  { title: "Smileys & people", groups: [0, 1], icon: Smile },
+  { title: "Animals & nature", groups: [3], icon: Leaf },
+  { title: "Food & drink", groups: [4], icon: Apple },
+  { title: "Activities", groups: [6], icon: Gamepad2 },
+  { title: "Travel & places", groups: [5], icon: Car },
+  { title: "Objects", groups: [7], icon: Lightbulb },
+  { title: "Symbols", groups: [8], icon: Heart },
+  { title: "Flags", groups: [9], icon: Flag },
+];
+const modes: { id: Mode; label: string }[] = [
+  { id: "gifs", label: "GIFs" },
+  { id: "stickers", label: "Stickers" },
+  { id: "emoji", label: "Emoji" },
 ];
 const placeholders: Record<Mode, string> = { emoji: "Search emoji", stickers: "Search stickers", gifs: "Search Klipy" };
 
 const [request, setRequest] = createSignal<EmojiPickerRequest>();
 const [mode, setMode] = createSignal<Mode>("emoji");
+const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
 let host: HTMLElement | undefined;
 
 function mount() {
@@ -99,7 +135,7 @@ function Glyph(props: { picked: Picked; size: number }) {
   return (
     <Show
       when={props.picked.kind === "custom" ? props.picked : undefined}
-      fallback={<span class="glyph">{props.picked.kind === "unicode" ? props.picked.unicode : ""}</span>}
+      fallback={<span class="picker-glyph">{props.picked.kind === "unicode" ? props.picked.unicode : ""}</span>}
     >
       {(custom) => <CustomEmoji url={custom().url} label={`:${custom().shortcode}:`} size={props.size} />}
     </Show>
@@ -123,24 +159,49 @@ const sendSticker = (roomId: string, emote: Emote) =>
 
 const sendGif = (roomId: string, gif: Gif) => sendRemoteFile(roomId, gif.file, gif.preview.url, replyRelation());
 
-const packIcon = (pack: { name: string; avatar?: string }) => () => (
-  <CustomEmoji url={pack.avatar ?? ""} label={pack.name} size={22} />
-);
+const packSection = (pack: Pack, prefix: string, sticker: boolean): Section => {
+  const source = { name: pack.name, icon: pack.avatar ?? pack.emotes[0]?.url ?? "" };
+  return {
+    id: `${prefix}-${pack.id}`,
+    kind: "pack",
+    title: pack.name,
+    icon: (size) => <CustomEmoji url={source.icon} label={pack.name} size={size} />,
+    source,
+    items: pack.emotes.map((emote) => {
+      const picked = customPick(emote);
+      return { key: pickedKey(picked), pick: () => picked, sticker: sticker ? emote : undefined };
+    }),
+  };
+};
+
+const toggleSection = (id: string) =>
+  setCollapsed((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
+const expandSection = (id: string) =>
+  setCollapsed((current) => (current.has(id) ? new Set([...current].filter((other) => other !== id)) : current));
+
+const arrowKeys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 
 function Picker() {
   let panel!: HTMLDivElement;
-  let grid!: HTMLDivElement;
+  let grid: HTMLDivElement | undefined;
   let search!: HTMLInputElement;
   let rail!: HTMLElement;
   let tabs: HTMLDivElement | undefined;
-  let toneWrap!: HTMLSpanElement;
-  let toneButton!: HTMLButtonElement;
+  let toneWrap: HTMLSpanElement | undefined;
+  let toneButton: HTMLButtonElement | undefined;
+  let addButton: HTMLButtonElement | undefined;
   let gifs: GifHandle | undefined;
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
   const [current, setCurrent] = createSignal("");
   const [tones, setTones] = createSignal(false);
-  const [box, setBox] = createSignal({ left: 0, top: 0, width: fullWidth, height: fullHeight });
+  const [sheet, setSheet] = createSignal(false);
+  const [box, setBox] = createSignal({ left: 0, top: 0, width: panelWidth, height: panelHeight });
   const [cellColumns, setCellColumns] = createSignal(9);
   let restoreFocus: HTMLElement | undefined;
 
@@ -148,53 +209,48 @@ function Picker() {
   const media = () => !!request()?.media && !!roomId();
   const visibleModes = () => modes.filter((item) => item.id !== "gifs" || gifSearch());
   const currentMode = () => (media() && visibleModes().some((item) => item.id === mode()) ? mode() : "emoji");
+  const canSearch = () => currentMode() !== "gifs" || !!klipyKey();
 
   const measure = () => {
-    const cells = grid?.querySelector(".emoji-cells");
+    const cells = grid?.querySelector(".picker-cells");
     const size = cellSizes[currentMode()];
     if (cells && size) setCellColumns(Math.max(1, Math.floor(cells.clientWidth / size)));
   };
 
-  const unicodeSections = createMemo<Section[]>(() => {
+  const unicodeSections = createMemo(() => {
     const list = emojis() ?? [];
-    return groups.flatMap((title, group) => {
-      const items = list
-        .filter((emoji) => emoji.group === group)
-        .map((emoji) => ({ key: emoji.unicode, pick: () => unicodePick(emoji) }));
-      const Icon = groupIcons[group]!;
-      return items.length ? [{ id: `group-${group}`, title, icon: () => <Icon size={20} />, items }] : [];
-    });
+    return categories
+      .map(
+        (category, index): Section => ({
+          id: `group-${index}`,
+          kind: "unicode",
+          title: category.title,
+          icon: (size) => <category.icon size={size} />,
+          items: list
+            .filter((emoji) => category.groups.includes(emoji.group))
+            .map((emoji) => ({ key: emoji.unicode, pick: () => unicodePick(emoji) })),
+        }),
+      )
+      .filter((section) => section.items.length);
   });
 
-  const customSections = createMemo<Section[]>(() =>
-    customEmojis(roomId()).map((pack) => ({
-      id: `pack-${pack.id}`,
-      title: pack.name,
-      icon: packIcon(pack),
-      items: pack.emotes.map((emote) => {
-        const picked = customPick(emote);
-        return { key: pickedKey(picked), pick: () => picked };
-      }),
-    })),
+  const customSections = createMemo(() => customEmojis(roomId()).map((pack) => packSection(pack, "pack", false)));
+
+  const stickerSections = createMemo(() => stickerPacks(roomId()).map((pack) => packSection(pack, "stickers", true)));
+
+  const sources = createMemo(
+    () =>
+      new Map(
+        [...customSections(), ...stickerSections()].flatMap((section) => section.items.map((item) => [item.key, section.source!])),
+      ),
   );
 
   const frequentSection = createMemo<Section[]>(() => {
     if (!emojis()) return [];
     const items = frequentEmoji(cellColumns() * 2, roomId()).map((picked) => ({ key: pickedKey(picked), pick: () => picked }));
-    return items.length ? [{ id: "frequent", title: "Frequently used", icon: () => <Clock size={20} />, items }] : [];
+    const icon = (size: number) => <Clock size={size} />;
+    return items.length ? [{ id: "frequent", kind: "frequent", title: "Frequently used", icon, items }] : [];
   });
-
-  const stickerSections = createMemo<Section[]>(() =>
-    stickerPacks(roomId()).map((pack) => ({
-      id: `stickers-${pack.id}`,
-      title: pack.name,
-      icon: packIcon(pack),
-      items: pack.emotes.map((emote) => {
-        const picked = customPick(emote);
-        return { key: pickedKey(picked), pick: () => picked, sticker: emote };
-      }),
-    })),
-  );
 
   const searchSection = createMemo<Section[] | undefined>(() => {
     const needle = query().trim().toLowerCase();
@@ -205,24 +261,34 @@ function Picker() {
             .flatMap((section) => section.items)
             .filter((item) => `${item.sticker!.shortcode} ${item.sticker!.label ?? ""}`.toLowerCase().includes(needle))
         : (emojis(), searchEmojis(query(), roomId()).map((picked) => ({ key: pickedKey(picked), pick: () => picked })));
-    const empty = currentMode() === "stickers" ? "No stickers found" : "No emoji found";
-    return [{ id: "search", title: items.length ? "Results" : empty, icon: () => <Search size={20} />, items }];
+    return items.length ? [{ id: "search", kind: "search", title: "Results", icon: (size) => <Search size={size} />, items }] : [];
   });
 
   const browse = createMemo(() =>
     currentMode() === "stickers" ? stickerSections() : [...frequentSection(), ...customSections(), ...unicodeSections()],
   );
   const sections = createMemo(() => searchSection() ?? browse());
+  const isCollapsed = (section: Section) => section.kind !== "search" && collapsed().has(section.id);
+  const lists = createMemo(() => sections().map((section) => (isCollapsed(section) ? [] : section.items)));
 
-  const flat = createMemo(() => sections().flatMap((section) => section.items));
-  const activeItem = () => flat()[active()];
+  const flat = createMemo(() => lists().flat());
+  const activeItem = () => (currentMode() === "gifs" ? undefined : flat()[active()]);
   const preview = () => activeItem()?.pick();
+  const previewSource = () => {
+    const item = activeItem();
+    return item && sources().get(item.key);
+  };
+  const emptyText = () => (currentMode() === "stickers" ? "No stickers found" : "No emoji found");
+  const placeholder = () => {
+    const shortcode = preview()?.shortcode;
+    return shortcode ? `:${shortcode}:` : placeholders[currentMode()];
+  };
 
   const offsets = createMemo(() => {
     let total = 0;
-    return sections().map((section) => {
+    return lists().map((items) => {
       const start = total;
-      total += section.items.length;
+      total += items.length;
       return start;
     });
   });
@@ -234,27 +300,29 @@ function Picker() {
   };
 
   const move = (key: string) => {
-    const list = sections();
-    if (!flat().length) return;
+    const all = lists();
+    const total = flat().length;
+    if (!total) return;
     const columns = cellColumns();
     const { section, offset } = locate(active());
-    const size = list[section]!.items.length;
+    const size = all[section]!.length;
     const column = offset % columns;
     const starts = offsets();
     if (key === "ArrowLeft") return setActive(Math.max(0, active() - 1));
-    if (key === "ArrowRight") return setActive(Math.min(flat().length - 1, active() + 1));
+    if (key === "ArrowRight") return setActive(Math.min(total - 1, active() + 1));
     if (key === "ArrowDown") {
       if (offset + columns < size) return setActive(active() + columns);
       if (Math.floor(offset / columns) < Math.floor((size - 1) / columns)) return setActive(starts[section]! + size - 1);
-      const next = list[section + 1];
-      if (next) setActive(starts[section + 1]! + Math.min(column, next.items.length - 1));
+      const next = all.findIndex((items, index) => index > section && items.length);
+      if (next >= 0) setActive(starts[next]! + Math.min(column, all[next]!.length - 1));
       return;
     }
     if (offset >= columns) return setActive(active() - columns);
-    const previous = list[section - 1];
-    if (!previous) return;
-    const lastRow = Math.floor((previous.items.length - 1) / columns) * columns;
-    setActive(starts[section - 1]! + Math.min(lastRow + column, previous.items.length - 1));
+    const previous = all.findLastIndex((items, index) => index < section && items.length);
+    if (previous < 0) return;
+    const count = all[previous]!.length;
+    const lastRow = Math.floor((count - 1) / columns) * columns;
+    setActive(starts[previous]! + Math.min(lastRow + column, count - 1));
   };
 
   const scrollToActive = () => grid?.querySelector(`[data-index="${active()}"]`)?.scrollIntoView({ block: "nearest" });
@@ -281,19 +349,29 @@ function Picker() {
 
   const jump = (id: string) => {
     setQuery("");
+    expandSection(id);
     requestAnimationFrame(() => {
       const index = sections().findIndex((section) => section.id === id);
       if (index >= 0) setActive(offsets()[index]!);
       const element = grid?.querySelector<HTMLElement>(`[data-section="${CSS.escape(id)}"]`);
-      if (element) grid.scrollTop = element.offsetTop;
+      if (grid && element) grid.scrollTop = element.offsetTop;
     });
+  };
+
+  const collapse = (id: string, index: number) => {
+    toggleSection(id);
+    setActive(Math.max(0, Math.min(offsets()[index]!, flat().length - 1)));
   };
 
   const trackScroll = () => {
     if (!grid) return;
-    const sections = [...grid.querySelectorAll<HTMLElement>("[data-section]")];
-    const visible = sections.findLast((section) => section.offsetTop <= grid.scrollTop + 4) ?? sections[0];
+    const list = [...grid.querySelectorAll<HTMLElement>("[data-section]")];
+    const visible = list.findLast((section) => section.offsetTop <= grid!.scrollTop + 4) ?? list[0];
     setCurrent(visible?.dataset.section ?? "");
+  };
+
+  const focusSearch = () => {
+    if (!sheet()) (panel.querySelector<HTMLElement>(".gif-key-input") ?? search)?.focus();
   };
 
   const switchMode = (next: Mode, focusTab = false) => {
@@ -303,33 +381,39 @@ function Picker() {
     setTones(false);
     if (grid) grid.scrollTop = 0;
     requestAnimationFrame(() => {
-      if (focusTab) tabs?.querySelector<HTMLElement>(".emoji-tab.active")?.focus();
-      else (panel.querySelector<HTMLElement>(".gif-key-input") ?? search)?.focus();
+      if (focusTab) tabs?.querySelector<HTMLElement>(".picker-tab.active")?.focus();
+      else focusSearch();
       measure();
       trackScroll();
     });
   };
 
+  const addEmoji = () => {
+    setRequest(undefined);
+    openSettings("emoji");
+  };
+
   const closeTones = () => {
     setTones(false);
-    toneButton.focus();
+    toneButton?.focus();
   };
 
   const zones = () =>
     [
-      media() && tabs ? { container: tabs, target: tabs.querySelector<HTMLElement>(".emoji-tab.active") } : undefined,
+      media() && tabs ? { container: tabs, target: tabs.querySelector<HTMLElement>(".picker-tab.active") } : undefined,
       ...[...panel.querySelectorAll<HTMLElement>(".gif-key input, .gif-key a, .gif-key button")].map((element) => ({
         container: element,
         target: element,
       })),
-      search?.isConnected ? { container: search, target: search } : undefined,
-      currentMode() !== "gifs" && rail.querySelector(".emoji-rail-item")
+      canSearch() ? { container: search, target: search } : undefined,
+      toneWrap?.isConnected ? { container: toneWrap, target: toneButton } : undefined,
+      addButton?.isConnected ? { container: addButton, target: addButton } : undefined,
+      currentMode() !== "gifs" && rail.querySelector(".picker-rail-item")
         ? {
             container: rail,
-            target: rail.querySelector<HTMLElement>(".emoji-rail-item.active") ?? rail.querySelector<HTMLElement>(".emoji-rail-item"),
+            target: rail.querySelector<HTMLElement>(".picker-rail-item.active") ?? rail.querySelector<HTMLElement>(".picker-rail-item"),
           }
         : undefined,
-      currentMode() === "emoji" ? { container: toneWrap, target: toneButton } : undefined,
     ].filter((zone): zone is { container: HTMLElement; target: HTMLElement } => !!zone?.target);
 
   const onPanelKeyDown = (event: KeyboardEvent) => {
@@ -346,7 +430,7 @@ function Picker() {
   const onRailKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
-    const items = [...rail.querySelectorAll<HTMLElement>(".emoji-rail-item")];
+    const items = [...rail.querySelectorAll<HTMLElement>(".picker-rail-item")];
     const index = items.indexOf(document.activeElement as HTMLElement);
     items[Math.min(items.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
   };
@@ -361,11 +445,24 @@ function Picker() {
   };
 
   const onTonesKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const options = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("button")];
     const index = options.indexOf(document.activeElement as HTMLElement);
-    options[Math.min(options.length - 1, Math.max(0, index + (event.key === "ArrowRight" ? 1 : -1)))]?.focus();
+    options[Math.min(options.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
+  };
+
+  const onSearchKeyDown = (event: KeyboardEvent) => {
+    if (arrowKeys.includes(event.key)) {
+      event.preventDefault();
+      if (currentMode() === "gifs") return gifs?.move(event.key);
+      move(event.key);
+      scrollToActive();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (currentMode() === "gifs") gifs?.choose();
+      else choose(activeItem(), event.shiftKey);
+    }
   };
 
   createEffect(
@@ -377,14 +474,20 @@ function Picker() {
         return;
       }
       restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-      const width = Math.min(fullWidth, innerWidth - 16);
-      const height = Math.min(fullHeight, innerHeight - 16);
-      setBox({ ...place(next.anchor.getBoundingClientRect(), width, height, next.side ?? "top"), width, height });
+      setSheet(matchMedia(sheetQuery).matches);
+      if (sheet()) {
+        const height = Math.min(sheetHeight, innerHeight - 48);
+        setBox({ left: 0, top: innerHeight - height, width: innerWidth, height });
+      } else {
+        const width = Math.min(panelWidth, innerWidth - 16);
+        const height = Math.min(panelHeight, innerHeight - 16);
+        setBox({ ...place(next.anchor.getBoundingClientRect(), width, height, next.side ?? "top"), width, height });
+      }
       setQuery("");
       setActive(0);
       if (grid) grid.scrollTop = 0;
       trackScroll();
-      (panel.querySelector<HTMLElement>(".gif-key-input") ?? search)?.focus();
+      focusSearch();
       requestAnimationFrame(measure);
       const stop = dismiss(
         () => panel,
@@ -408,9 +511,13 @@ function Picker() {
   );
 
   createEffect(
-    on(tones, (open) => open && requestAnimationFrame(() => toneWrap.querySelector<HTMLElement>(".emoji-tones .active")?.focus()), {
+    on(tones, (open) => open && requestAnimationFrame(() => toneWrap?.querySelector<HTMLElement>(".picker-tones .active")?.focus()), {
       defer: true,
     }),
+  );
+
+  createEffect(
+    on(current, () => rail.querySelector(".picker-rail-item.active")?.scrollIntoView({ block: "nearest" }), { defer: true }),
   );
 
   createEffect(
@@ -422,190 +529,240 @@ function Picker() {
     ),
   );
 
-  const showSearch = () => currentMode() !== "gifs" || !!klipyKey();
-
   return (
     <div
       ref={panel}
-      classList={{ "emoji-picker": true, [currentMode()]: true, "with-tabs": media() }}
+      class="picker"
+      classList={{ "picker-sheet": sheet(), "picker-media": media() }}
+      data-mode={currentMode()}
       hidden={!request()}
       style={{ left: `${box().left}px`, top: `${box().top}px`, width: `${box().width}px`, height: `${box().height}px` }}
       role="dialog"
       aria-label="Emoji"
       onKeyDown={onPanelKeyDown}
     >
-      <Show when={media()}>
-        <div class="emoji-tabs" role="tablist" aria-label="Picker" ref={tabs} onKeyDown={onTabsKeyDown}>
-          <For each={visibleModes()}>
-            {(item) => (
-              <button
-                type="button"
-                role="tab"
-                class="emoji-tab"
-                classList={{ active: currentMode() === item.id }}
-                aria-selected={currentMode() === item.id}
-                tabIndex={-1}
-                onClick={() => switchMode(item.id)}
-              >
-                {item.icon()}
-                <span>{item.label}</span>
-              </button>
-            )}
-          </For>
-        </div>
-      </Show>
-      <nav class="emoji-rail" aria-label="Categories" ref={rail} hidden={currentMode() === "gifs"} onKeyDown={onRailKeyDown}>
-        <For each={browse()}>
-          {(section) => (
-            <button
-              type="button"
-              class="emoji-rail-item"
-              classList={{ active: current() === section.id }}
-              title={section.title}
-              aria-label={section.title}
-              tabIndex={-1}
-              onClick={() => jump(section.id)}
-            >
-              {section.icon()}
-            </button>
-          )}
-        </For>
-      </nav>
-      <div class="emoji-main">
-        <Show when={showSearch()}>
-          <div class="emoji-search">
-            <Search size={16} />
+      <header class="picker-head">
+        <Show when={media()}>
+          <div class="picker-tabs" role="tablist" aria-label="Picker" ref={tabs} onKeyDown={onTabsKeyDown}>
+            <For each={visibleModes()}>
+              {(item) => (
+                <button
+                  type="button"
+                  role="tab"
+                  class="picker-tab"
+                  classList={{ active: currentMode() === item.id }}
+                  aria-selected={currentMode() === item.id}
+                  tabIndex={-1}
+                  onClick={() => switchMode(item.id)}
+                >
+                  {item.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <div class="picker-tools">
+          <label class="picker-search" classList={{ disabled: !canSearch() }}>
             <input
               ref={search}
               value={query()}
-              placeholder={placeholders[currentMode()]}
+              disabled={!canSearch()}
+              placeholder={placeholder()}
               aria-label={placeholders[currentMode()]}
-              aria-activedescendant={currentMode() !== "gifs" && activeItem() ? `emoji-${active()}` : undefined}
+              aria-activedescendant={activeItem() ? `picker-item-${active()}` : undefined}
               onInput={(event) => setQuery(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-                  event.preventDefault();
-                  if (currentMode() === "gifs") return gifs?.move(event.key);
-                  move(event.key);
-                  scrollToActive();
-                } else if (event.key === "Enter") {
-                  event.preventDefault();
-                  if (currentMode() === "gifs") gifs?.choose();
-                  else choose(activeItem(), event.shiftKey);
-                }
-              }}
+              onKeyDown={onSearchKeyDown}
             />
-            <Show when={currentMode() === "emoji"}>
-              <span class="emoji-tone-wrap" ref={toneWrap}>
-                <button
-                  ref={toneButton}
-                  type="button"
-                  class="emoji-tone"
-                  classList={{ open: tones() }}
-                  title="Skin tone"
-                  aria-label="Skin tone"
-                  aria-expanded={tones()}
-                  tabIndex={-1}
-                  onClick={() => setTones(!tones())}
-                >
-                  {toneHands[tone()]}
-                </button>
-                <Show when={tones()}>
-                  <div class="emoji-tones" role="listbox" aria-label="Skin tone" onKeyDown={onTonesKeyDown}>
-                    <For each={toneHands}>
-                      {(hand, index) => (
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={tone() === index()}
-                          classList={{ active: tone() === index() }}
-                          tabIndex={-1}
-                          onClick={() => {
-                            setTone(index());
-                            closeTones();
-                          }}
-                        >
-                          {hand}
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-              </span>
+            <Show when={query()} fallback={<Search size={18} />}>
+              <button
+                type="button"
+                class="picker-clear"
+                aria-label="Clear search"
+                title="Clear search"
+                tabIndex={-1}
+                onClick={() => {
+                  setQuery("");
+                  search.focus();
+                }}
+              >
+                <X size={18} />
+              </button>
             </Show>
+          </label>
+          <Show when={currentMode() === "emoji"}>
+            <span class="picker-tone-wrap" ref={toneWrap}>
+              <button
+                ref={toneButton}
+                type="button"
+                class="picker-tone"
+                classList={{ open: tones() }}
+                title="Skin tone"
+                aria-label="Skin tone"
+                aria-expanded={tones()}
+                tabIndex={-1}
+                onClick={() => setTones(!tones())}
+              >
+                {toneHands[tone()]}
+              </button>
+              <Show when={tones()}>
+                <div class="picker-tones" role="listbox" aria-label="Skin tone" onKeyDown={onTonesKeyDown}>
+                  <For each={toneHands}>
+                    {(hand, index) => (
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={tone() === index()}
+                        classList={{ active: tone() === index() }}
+                        tabIndex={-1}
+                        onClick={() => {
+                          setTone(index());
+                          closeTones();
+                        }}
+                      >
+                        {hand}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </span>
+          </Show>
+          <Show when={currentMode() !== "gifs"}>
+            <button ref={addButton} type="button" class="button primary picker-add" tabIndex={-1} onClick={addEmoji}>
+              <Show when={currentMode() === "stickers"} fallback={<SmilePlus size={18} />}>
+                <Sticker size={18} />
+              </Show>
+              <span>{currentMode() === "stickers" ? "Add Sticker" : "Add Emoji"}</span>
+            </button>
+          </Show>
+        </div>
+      </header>
+      <nav class="picker-rail" aria-label="Categories" ref={rail} hidden={currentMode() === "gifs"} onKeyDown={onRailKeyDown}>
+        <For each={browse()}>
+          {(section, index) => (
+            <>
+              <Show when={section.kind === "unicode" && browse()[index() - 1]?.kind === "pack"}>
+                <hr class="picker-rail-rule" />
+              </Show>
+              <button
+                type="button"
+                class="picker-rail-item"
+                classList={{ active: current() === section.id, "picker-rail-pack": section.kind === "pack" }}
+                title={section.title}
+                aria-label={section.title}
+                tabIndex={-1}
+                onClick={() => jump(section.id)}
+              >
+                <span class="picker-rail-icon">{section.icon(section.kind === "pack" ? 32 : 20)}</span>
+              </button>
+            </>
+          )}
+        </For>
+      </nav>
+      <Show
+        when={currentMode() !== "gifs"}
+        fallback={
+          <div class="picker-main">
+            <GifPanel query={query()} onSend={chooseGif} ref={(handle) => (gifs = handle)} />
           </div>
-        </Show>
-        <Show
-          when={currentMode() !== "gifs"}
-          fallback={<GifPanel query={query()} onSend={chooseGif} ref={(handle) => (gifs = handle)} />}
-        >
-          <div class="emoji-grid" ref={grid} onScroll={trackScroll} role="listbox" aria-label={placeholders[currentMode()]}>
-            <Show when={currentMode() === "stickers" || emojis()} fallback={<div class="emoji-loading" />}>
-              <Show when={currentMode() !== "stickers" || stickerSections().length} fallback={<StickerEmpty />}>
-                <For each={sections()}>
-                  {(section, sectionIndex) => (
-                    <section
-                      class="emoji-section"
-                      data-section={section.id}
-                      style={{ "--rows": Math.ceil(section.items.length / cellColumns()) }}
-                    >
-                      <h4>{section.title}</h4>
-                      <div class="emoji-cells">
-                        <For each={section.items}>
-                          {(item, index) => {
-                            const flatIndex = () => offsets()[sectionIndex()]! + index();
-                            return (
-                              <button
-                                type="button"
-                                id={`emoji-${flatIndex()}`}
-                                data-index={flatIndex()}
-                                class="emoji-cell"
-                                classList={{ active: active() === flatIndex() }}
-                                role="option"
-                                aria-label={item.pick().label}
-                                aria-selected={active() === flatIndex()}
-                                tabIndex={-1}
-                                onPointerMove={() => active() !== flatIndex() && setActive(flatIndex())}
-                                onClick={(event) => choose(item, event.shiftKey)}
-                              >
-                                <Glyph picked={item.pick()} size={item.sticker ? 64 : 28} />
-                              </button>
-                            );
-                          }}
-                        </For>
-                      </div>
-                    </section>
-                  )}
-                </For>
+        }
+      >
+        <div class="picker-main">
+          <div class="picker-grid" ref={grid} onScroll={trackScroll} role="listbox" aria-label={placeholders[currentMode()]}>
+            <Show when={currentMode() === "stickers" || emojis()}>
+              <Show
+                when={currentMode() !== "stickers" || stickerSections().length}
+                fallback={<PickerEmpty icon={<Sticker size={32} />} text="No sticker packs yet" />}
+              >
+                <Show
+                  when={sections().length}
+                  fallback={<PickerEmpty icon={<SearchX size={32} />} text={emptyText()} />}
+                >
+                  <For each={sections()}>
+                    {(section, sectionIndex) => (
+                      <section
+                        class="picker-section"
+                        classList={{ collapsed: isCollapsed(section) }}
+                        data-section={section.id}
+                        style={{ "--rows": Math.ceil(lists()[sectionIndex()]!.length / cellColumns()) }}
+                      >
+                        <Show when={section.kind !== "search"}>
+                          <button
+                            type="button"
+                            class="picker-section-head"
+                            aria-expanded={!isCollapsed(section)}
+                            tabIndex={-1}
+                            onClick={() => collapse(section.id, sectionIndex())}
+                          >
+                            <span class="picker-section-icon">{section.icon(16)}</span>
+                            <span class="picker-section-title">{section.title}</span>
+                            <ChevronDown size={16} class="picker-section-chevron" />
+                          </button>
+                        </Show>
+                        <Show when={!isCollapsed(section)}>
+                          <div class="picker-cells">
+                            <For each={section.items}>
+                              {(item, index) => {
+                                const flatIndex = () => offsets()[sectionIndex()]! + index();
+                                return (
+                                  <button
+                                    type="button"
+                                    id={`picker-item-${flatIndex()}`}
+                                    data-index={flatIndex()}
+                                    class="picker-cell"
+                                    classList={{ active: active() === flatIndex() }}
+                                    role="option"
+                                    aria-label={item.pick().label}
+                                    aria-selected={active() === flatIndex()}
+                                    tabIndex={-1}
+                                    onPointerMove={() => active() !== flatIndex() && setActive(flatIndex())}
+                                    onClick={(event) => choose(item, event.shiftKey)}
+                                  >
+                                    <Glyph picked={item.pick()} size={item.sticker ? 84 : 32} />
+                                  </button>
+                                );
+                              }}
+                            </For>
+                          </div>
+                        </Show>
+                      </section>
+                    )}
+                  </For>
+                </Show>
               </Show>
             </Show>
           </div>
-          <footer class="emoji-preview">
+          <footer class="picker-preview">
             <Show when={preview()}>
               {(picked) => (
                 <>
                   <Glyph picked={picked()} size={32} />
-                  <div class="emoji-preview-text">
-                    <span class="emoji-preview-label">{picked().label}</span>
-                    <Show when={picked().shortcode}>
-                      <span class="emoji-preview-code">:{picked().shortcode}:</span>
-                    </Show>
+                  <div class="picker-preview-text">
+                    <strong>{picked().shortcode ? `:${picked().shortcode}:` : picked().label}</strong>
+                    <Show when={previewSource()}>{(source) => <span>from {source().name}</span>}</Show>
                   </div>
+                  <Show when={previewSource()}>
+                    {(source) => (
+                      <span class="picker-preview-source" title={source().name}>
+                        <CustomEmoji url={source().icon} label={source().name} size={28} />
+                      </span>
+                    )}
+                  </Show>
                 </>
               )}
             </Show>
           </footer>
-        </Show>
-      </div>
+        </div>
+      </Show>
     </div>
   );
 }
 
-function StickerEmpty() {
+function PickerEmpty(props: { icon: JSX.Element; text: string }) {
   return (
-    <div class="emoji-empty">
-      <Sticker size={28} />
-      <span>No sticker packs yet</span>
+    <div class="picker-empty">
+      {props.icon}
+      <span>{props.text}</span>
     </div>
   );
 }
