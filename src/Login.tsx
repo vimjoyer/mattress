@@ -93,6 +93,7 @@ export function Login() {
     if (server() !== settledServer() || serverInfo.loading) return "checking";
     if (serverInfo.state === "errored") return "unreachable";
     if (serverInfo.state === "ready" && !serverInfo().password) return "unsupported";
+    if (serverInfo.state === "ready" && !serverInfo().slidingSync) return "outdated";
     return "ready";
   };
 
@@ -123,6 +124,7 @@ export function Login() {
           ? serverInfo()
           : await resolveServer(server());
       if (!info.password) throw new Error(`${server()} needs browser sign-in`);
+      if (!info.slidingSync) throw new Error(`${server()} doesn't support Sliding Sync`);
       saveSession(await login(info.homeserver, identity().user, password(), resuming()?.deviceId));
     } catch (failure) {
       fail(describeFailure(failure));
@@ -223,6 +225,9 @@ export function Login() {
           <Match when={status() === "unsupported"}>
             <p class="server-note">{server()} needs browser sign-in</p>
           </Match>
+          <Match when={status() === "outdated"}>
+            <p class="server-note">{server()} doesn't support Sliding Sync</p>
+          </Match>
         </Switch>
 
         <label class="field">
@@ -294,7 +299,7 @@ export function Login() {
         <button
           class="button primary login-submit"
           type="submit"
-          disabled={busy() || status() === "unreachable" || status() === "unsupported"}
+          disabled={busy() || ["unreachable", "unsupported", "outdated"].includes(status())}
         >
           <Show when={busy()} fallback={<LogIn size={18} />}>
             <LoaderCircle size={18} class="spin" />

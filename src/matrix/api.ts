@@ -11,6 +11,7 @@ export type Expired = Pick<Session, "homeserver" | "userId" | "deviceId">;
 export type Server = {
   homeserver: string;
   password: boolean;
+  slidingSync: boolean;
 };
 
 export class MatrixError extends Error {
@@ -59,12 +60,14 @@ async function discoverHomeserver(server: string): Promise<string> {
 
 export async function resolveServer(server: string): Promise<Server> {
   const homeserver = await discoverHomeserver(server);
-  const { flows } = await request<{ flows: { type: string }[] }>(
-    `${homeserver}/_matrix/client/v3/login`,
-  );
+  const [{ flows }, versions] = await Promise.all([
+    request<{ flows: { type: string }[] }>(`${homeserver}/_matrix/client/v3/login`),
+    request<{ unstable_features?: Record<string, boolean> }>(`${homeserver}/_matrix/client/versions`).catch(() => undefined),
+  ]);
   return {
     homeserver,
     password: flows.some((flow) => flow.type === "m.login.password"),
+    slidingSync: !versions || versions.unstable_features?.["org.matrix.simplified_msc3575"] === true,
   };
 }
 
