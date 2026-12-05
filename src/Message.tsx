@@ -40,6 +40,7 @@ import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { InlineEditor, insertMention } from "./Composer";
 import { openSource } from "./Devtools";
+import { confirmDelete } from "./dialog";
 import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./compose";
 import { findUnicode } from "./emoji";
 import { openEmojiPicker } from "./EmojiPicker";
@@ -51,6 +52,7 @@ import { emojiUrl, sourceOf } from "./matrix/media";
 import { latestContent, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
+import { keyName } from "./keymap";
 import { FileCard, Image, Video } from "./Media";
 import { openMenu, type MenuItem } from "./menu";
 import { Poll, pollOf, pollText } from "./Poll";
@@ -663,6 +665,50 @@ function menuItems(view: View, event: TimelineEvent): MenuItem[] {
   ];
 }
 
+function stepMessage(article: HTMLElement, view: View, step: 1 | -1) {
+  const messages = [...(article.closest(".timeline")?.querySelectorAll<HTMLElement>(".message") ?? [])];
+  const next = messages[messages.indexOf(article) + step];
+  if (!next) return step > 0 && focusComposer(view);
+  next.focus({ preventScroll: true });
+  next.scrollIntoView({ block: "nearest" });
+}
+
+async function deleteSelected(view: View, event: TimelineEvent, ask: boolean) {
+  const confirmed =
+    !ask || (await confirmDelete({ title: "Delete message", preview: eventPreview(event, view.related), confirm: "Delete" }));
+  if (confirmed) redact(view.roomId, event.id);
+}
+
+function messageKey(view: View, event: TimelineEvent, key: KeyboardEvent & { currentTarget: HTMLElement }, actionable: boolean) {
+  const article = key.currentTarget;
+  const name = key.key === "+" ? "Plus" : keyName(key);
+  const moves: Record<string, () => void> = {
+    ArrowUp: () => stepMessage(article, view, -1),
+    ArrowDown: () => stepMessage(article, view, 1),
+    Escape: () => focusComposer(view),
+  };
+  const actions: Record<string, () => unknown> = {
+    E: () => isEditable(event) && setEditing(event),
+    R: () => startReply(view, event),
+    T: () => !view.thread && !threadOf(event) && startThread(view.roomId, event),
+    P: () => pinItem(view.roomId, event.id).action(),
+    C: () => copy(textOf(latestContent(event, view.related))),
+    Plus: () =>
+      pickReaction(
+        article.querySelector<HTMLElement>(".toolbar [aria-label='Add reaction']") ?? article,
+        view.roomId,
+        view.related,
+        event.id,
+      ),
+    Delete: () => isOwn(event) && deleteSelected(view, event, !key.shiftKey),
+    Backspace: () => isOwn(event) && deleteSelected(view, event, !key.shiftKey),
+  };
+  const run = moves[name ?? ""] ?? (actionable ? actions[name ?? ""] : undefined);
+  if (!run) return;
+  key.preventDefault();
+  run();
+}
+
 type ToolProps = {
   label: string;
   danger?: boolean;
@@ -907,6 +953,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
       <Show when={isMessage(props.event)} fallback={<Notice event={props.event} name={name()} />}>
         <article
           class="message"
+          tabIndex={-1}
           data-id={props.event.id}
           classList={{
             head: head(),
@@ -914,6 +961,15 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             hovered: view.hovered(props.event.id),
             sending: props.event.status === "sending",
             failed: props.event.status === "failed",
+          }}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
+            messageKey(view, props.event, event, actionable());
+          }}
+          onClick={(event) => {
+            if (!event.altKey || !actionable()) return;
+            event.preventDefault();
+            view.markUnread(props.event.id);
           }}
           onContextMenu={(event) => {
             if (!actionable() || getSelection()?.toString() || (event.target as HTMLElement).closest("a"))

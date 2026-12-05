@@ -1,10 +1,24 @@
-import { createSignal, For, Show } from "solid-js";
-import { BedDouble, Plus, RotateCcw, X } from "lucide-solid";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { ArrowLeftRight, BedDouble, Plus, RotateCcw, TriangleAlert, X } from "lucide-solid";
 import { cached, errorText, Group, Row, Selectable } from "../controls";
 import { ignoredUsers, setIgnoredUsers } from "../matrix/actions";
 import { clearCache } from "../matrix/cache";
 import { state } from "../matrix/client";
 import { session } from "../matrix/session";
+import {
+  actionFor,
+  bind,
+  bindingOf,
+  comboOf,
+  isChanged,
+  keyActions,
+  keyLabel,
+  keyParts,
+  modifiersOf,
+  resetKeys,
+  type KeyAction,
+} from "../keymap";
+import { Keys, shortcutGroups } from "../Shortcuts";
 import { Entries } from "./registry";
 
 function IgnoredUsers() {
@@ -75,29 +89,140 @@ export function Behavior() {
   return <Entries section="behavior" />;
 }
 
-const mod = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl";
-
-const shortcuts = [
-  { label: "Open settings", keys: [mod, ","] },
-  { label: "Close a dialog or menu", keys: ["Esc"] },
-  { label: "Send message", keys: ["Enter"] },
-  { label: "New line", keys: ["Shift", "Enter"] },
-  { label: "Start typing a message", keys: ["Any letter"] },
-];
+function Binding(props: { action: KeyAction }) {
+  let button!: HTMLButtonElement;
+  const [recording, setRecording] = createSignal(false);
+  const [held, setHeld] = createSignal<string[]>([]);
+  const [clash, setClash] = createSignal<{ combo: string; other: KeyAction }>();
+  const stop = () => {
+    setRecording(false);
+    setHeld([]);
+  };
+  const record = (combo: string) => {
+    stop();
+    const other = actionFor(combo);
+    if (!other || other.id === props.action.id) bind(props.action.id, combo);
+    else setClash({ combo, other });
+  };
+  const swap = () => {
+    const current = clash();
+    if (!current) return;
+    bind(current.other.id, bindingOf(props.action.id));
+    bind(props.action.id, current.combo);
+    setClash(undefined);
+  };
+  const onKey = (event: KeyboardEvent) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.type === "keyup") return setHeld(modifiersOf(event));
+    if (event.key === "Escape" && !modifiersOf(event).length) return stop();
+    const combo = comboOf(event);
+    if (combo) record(combo);
+    else setHeld(modifiersOf(event));
+  };
+  const onPointer = (event: PointerEvent) => {
+    if (event.target !== button && !button.contains(event.target as Node)) stop();
+  };
+  createEffect(() => {
+    if (!recording()) return;
+    setClash(undefined);
+    addEventListener("keydown", onKey, true);
+    addEventListener("keyup", onKey, true);
+    addEventListener("pointerdown", onPointer, true);
+    addEventListener("blur", stop);
+    onCleanup(() => {
+      removeEventListener("keydown", onKey, true);
+      removeEventListener("keyup", onKey, true);
+      removeEventListener("pointerdown", onPointer, true);
+      removeEventListener("blur", stop);
+    });
+  });
+  return (
+    <div class="keybind" classList={{ clashing: !!clash() }} data-setting={`key-${props.action.id}`}>
+      <div class="keybind-row">
+        <span class="keybind-label">{props.action.label}</span>
+        <Show when={isChanged(props.action.id) && !recording()}>
+          <button
+            type="button"
+            class="icon-button keybind-reset"
+            aria-label={`Reset ${props.action.label}`}
+            title="Reset to default"
+            onClick={() => bind(props.action.id, keyActions.find((action) => action.id === props.action.id)!.keys)}
+          >
+            <RotateCcw size={15} />
+          </button>
+        </Show>
+        <button
+          ref={button}
+          type="button"
+          class="keybind-keys"
+          classList={{ recording: recording(), changed: isChanged(props.action.id) }}
+          aria-label={recording() ? "Press a new shortcut" : `Change ${props.action.label}, now ${keyLabel(bindingOf(props.action.id))}`}
+          onClick={() => setRecording(!recording())}
+        >
+          <Show
+            when={recording()}
+            fallback={<Keys combo={bindingOf(props.action.id)} />}
+          >
+            <Show when={held().length} fallback={<span class="keybind-prompt">Press keys</span>}>
+              <span class="key-combo">
+                <For each={keyParts(held().join("+"))}>{(part) => <kbd>{part}</kbd>}</For>
+              </span>
+            </Show>
+          </Show>
+        </button>
+      </div>
+      <Show when={clash()}>
+        {(current) => (
+          <div class="keybind-clash" role="alert">
+            <TriangleAlert size={16} />
+            <span class="keybind-clash-text">
+              <Keys combo={current().combo} /> is used by <b>{current().other.label}</b>
+            </span>
+            <button type="button" class="button" onClick={() => setClash(undefined)}>
+              Cancel
+            </button>
+            <button type="button" class="button primary" onClick={swap}>
+              <ArrowLeftRight size={15} />
+              Swap
+            </button>
+          </div>
+        )}
+      </Show>
+    </div>
+  );
+}
 
 export function Keyboard() {
+  const changed = () => keyActions.some((action) => isChanged(action.id));
   return (
-    <Group anchor="shortcuts">
-      <For each={shortcuts}>
-        {(shortcut) => (
-          <Row label={shortcut.label}>
-            <span class="keys">
-              <For each={shortcut.keys}>{(key) => <kbd>{key}</kbd>}</For>
-            </span>
-          </Row>
+    <>
+      <For each={shortcutGroups()}>
+        {(group) => (
+          <Group title={group.title} anchor={group.title === "Navigation" ? "shortcuts" : undefined}>
+            <For each={group.actions}>{(action) => <Binding action={action} />}</For>
+            <For each={group.fixed}>
+              {(key) => (
+                <div class="keybind">
+                  <div class="keybind-row">
+                    <span class="keybind-label">{key.label}</span>
+                    <span class="keybind-fixed">
+                      <For each={key.keys}>{(combo) => <Keys combo={combo} />}</For>
+                    </span>
+                  </div>
+                </div>
+              )}
+            </For>
+          </Group>
         )}
       </For>
-    </Group>
+      <Show when={changed()}>
+        <button type="button" class="button keybind-reset-all" onClick={resetKeys}>
+          <RotateCcw size={16} />
+          Reset all shortcuts
+        </button>
+      </Show>
+    </>
   );
 }
 

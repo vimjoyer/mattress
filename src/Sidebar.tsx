@@ -65,6 +65,23 @@ async function leave(room: Room) {
   leaveRoom(room.id);
 }
 
+export function topSpaces() {
+  const all = sortedRooms().filter((room) => room.space && !room.invite);
+  const nested = new Set(all.flatMap((space) => space.children));
+  return all.filter((space) => !nested.has(space.id));
+}
+
+export function roomsInSpace(id: string | undefined) {
+  const all = sortedRooms().filter((room) => !room.space && !upgraded(room));
+  const current = id ? state.rooms[id] : undefined;
+  if (!current) return all;
+  const ids = new Set(current.children);
+  for (const child of current.children) {
+    for (const nested of state.rooms[child]?.children ?? []) ids.add(nested);
+  }
+  return all.filter((room) => ids.has(room.id));
+}
+
 function RoomItem(props: { room: Room }) {
   return (
     <a
@@ -208,11 +225,7 @@ function Section(props: {
 }
 
 export function SpaceRail() {
-  const spaces = createMemo(() => {
-    const all = sortedRooms().filter((room) => room.space && !room.invite);
-    const nested = new Set(all.flatMap((space) => space.children));
-    return all.filter((space) => !nested.has(space.id));
-  });
+  const spaces = createMemo(topSpaces);
 
   const [tip, setTip] = createSignal<{ name: string; top: number }>();
   const showTip = (name: string) => (event: PointerEvent) => {
@@ -267,16 +280,7 @@ export function SpaceRail() {
 export function Sidebar() {
   const space = () => (spaceId() ? state.rooms[spaceId()!] : undefined);
 
-  const rooms = createMemo(() => {
-    const current = space();
-    const all = sortedRooms().filter((room) => !room.space && !upgraded(room));
-    if (!current) return all;
-    const ids = new Set(current.children);
-    for (const child of current.children) {
-      for (const id of state.rooms[child]?.children ?? []) ids.add(id);
-    }
-    return all.filter((room) => ids.has(room.id));
-  });
+  const rooms = createMemo(() => roomsInSpace(spaceId()));
 
   const mentionCount = createMemo(() =>
     Object.values(state.rooms).reduce((total, room) => total + room.highlights, 0),

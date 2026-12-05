@@ -875,3 +875,12 @@
   color: var(--text);
   font-weight: 650;
 }
+
+.message:focus {
+  outline: none;
+}
+
+.message:focus-visible {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}

@@ -7,7 +7,7 @@ import { emoteMention, userMention, type Mention } from "./complete";
 import { confirmDelete } from "./dialog";
 import { Editor, type EditorHandle } from "./Editor";
 import type { Picked } from "./emoji";
-import { openEmojiPicker, preloadEmojis } from "./EmojiPicker";
+import { openEmojiPicker, preloadEmojis, type PickerMode } from "./EmojiPicker";
 import { toHtml } from "./markdown";
 import { callApi, memberOf, sendMessage, state, uploadFile } from "./matrix/client";
 import { session } from "./matrix/session";
@@ -130,6 +130,9 @@ async function deleteMessage(roomId: string, event: TimelineEvent) {
 }
 
 let insertTarget: EditorHandle | undefined;
+let pickerTarget: ((mode: PickerMode) => void) | undefined;
+
+export const openComposerPicker = (mode: PickerMode) => pickerTarget?.(mode);
 
 export const insertMention = (userId: string, name: string) => {
   const mention = userMention(userId, name);
@@ -190,6 +193,7 @@ export function InlineEditor(props: { event: TimelineEvent }) {
 
 export function Composer(props: { roomId: string; name: string }) {
   let picker!: HTMLInputElement;
+  let emojiButton!: HTMLButtonElement;
   let handle: EditorHandle | undefined;
   const initial = loadDraft(props.roomId);
   const [text, setText] = createSignal(initial.text);
@@ -309,6 +313,13 @@ export function Composer(props: { roomId: string; name: string }) {
 
   const onKeyDown = (event: KeyboardEvent) => {
     const value = handle?.text() ?? "";
+    if (event.key === "ArrowUp" && event.shiftKey && !value) {
+      const last = [...document.querySelectorAll<HTMLElement>(".room-main .timeline .message")].at(-1);
+      if (!last) return false;
+      event.preventDefault();
+      last.focus();
+      return true;
+    }
     if (event.key === "ArrowUp" && !value && !event.altKey && !event.ctrlKey && !event.metaKey) {
       const last = lastOwnMessage(props.roomId);
       if (!last) return false;
@@ -334,6 +345,9 @@ export function Composer(props: { roomId: string; name: string }) {
       ? handle?.insert(picked.unicode)
       : handle?.insert(`:${picked.shortcode}:`, emoteMention(picked.url, picked.shortcode));
 
+  const showPicker = (mode?: PickerMode) =>
+    openEmojiPicker({ anchor: emojiButton, roomId: props.roomId, media: true, mode, onPick: insertPicked });
+
   const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
   const onDragOver = (event: DragEvent) => {
     if (!hasFiles(event)) return;
@@ -351,6 +365,7 @@ export function Composer(props: { roomId: string; name: string }) {
   };
 
   onMount(() => {
+    pickerTarget = showPicker;
     requestIdleCallback(preloadEmojis);
     addEventListener("dragover", onDragOver);
     addEventListener("dragleave", onDragLeave);
@@ -370,6 +385,7 @@ export function Composer(props: { roomId: string; name: string }) {
 
   onCleanup(() => {
     insertTarget = undefined;
+    if (pickerTarget === showPicker) pickerTarget = undefined;
     removeEventListener("dragover", onDragOver);
     removeEventListener("dragleave", onDragLeave);
     removeEventListener("drop", onDrop);
@@ -515,11 +531,12 @@ export function Composer(props: { roomId: string; name: string }) {
             }}
           />
           <button
+            ref={emojiButton}
             type="button"
             class="icon-button"
             aria-label="Emoji"
             title="Emoji"
-            onClick={(event) => openEmojiPicker({ anchor: event.currentTarget, roomId: props.roomId, media: true, onPick: insertPicked })}
+            onClick={() => showPicker()}
           >
             <Smile size={20} />
           </button>

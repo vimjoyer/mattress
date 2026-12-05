@@ -135,13 +135,25 @@
 }
 
 .sheet {
-  width: min(44rem, 100%);
+  width: min(46rem, 100%);
+  max-height: calc(86dvh - 1rem);
   padding: 1.4rem 1.5rem 1.6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   outline: none;
 }
 
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
 .sheet h2 {
-  margin: 0 0 1rem;
+  margin: 0;
+  white-space: nowrap;
   color: var(--text);
   font-size: 1.2rem;
 }
@@ -172,6 +184,12 @@
 .sheet-keys {
   display: flex;
   flex: none;
+  gap: 0.5rem;
+}
+
+.key-combo {
+  display: inline-flex;
+  flex: none;
   gap: 0.25rem;
 }
 
@@ -186,4 +204,10 @@
   font-size: 0.78rem;
   font-weight: 700;
   text-align: center;
+}
+
+@media (max-width: 479px) {
+  .sheet-customize span {
+    display: none;
+  }
 }

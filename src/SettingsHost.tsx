@@ -18,20 +18,10 @@ export const openRoomSettings = (roomId: string, section?: string) => setTarget(
 export const closeSettings = () => setTarget(undefined);
 
 export function SettingsHost(props: { onSignOut: () => void }) {
-  const onKey = (event: KeyboardEvent) => {
-    if ((event.ctrlKey || event.metaKey) && event.key === ",") {
-      event.preventDefault();
-      setTarget((current) => (current ? undefined : {}));
-    }
-  };
   onMount(() => {
-    addEventListener("keydown", onKey);
     requestIdleCallback(() => void loadSettings().then((module) => module.warmSettings()));
   });
-  onCleanup(() => {
-    removeEventListener("keydown", onKey);
-    setTarget(undefined);
-  });
+  onCleanup(() => setTarget(undefined));
   return (
     <>
       <Show when={target()} keyed>

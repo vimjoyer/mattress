@@ -50,10 +50,12 @@ export type EmojiPickerRequest = {
   roomId?: string;
   side?: Side;
   media?: boolean;
+  mode?: PickerMode;
   onPick: (picked: Picked) => void;
 };
 
-type Mode = "emoji" | "stickers" | "gifs";
+export type PickerMode = "emoji" | "stickers" | "gifs";
+type Mode = PickerMode;
 type Source = { name: string; icon: string };
 type Item = { key: string; pick: () => Picked; sticker?: Emote };
 type Section = {
@@ -104,7 +106,10 @@ export function openEmojiPicker(next: EmojiPickerRequest) {
   void loadEmojis();
   refreshKlipyKey();
   mount();
-  setRequest((current) => (current?.anchor === next.anchor ? undefined : next));
+  const same = (current: EmojiPickerRequest | undefined) =>
+    current?.anchor === next.anchor && (!next.mode || next.mode === mode());
+  setRequest((current) => (same(current) ? undefined : next));
+  if (next.mode) setMode(next.mode);
 }
 
 export const closeEmojiPicker = () => setRequest(undefined);
@@ -473,7 +478,8 @@ function Picker() {
         restoreFocus = undefined;
         return;
       }
-      restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+      if (!panel.contains(document.activeElement))
+        restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
       setSheet(matchMedia(sheetQuery).matches);
       if (sheet()) {
         const height = Math.min(sheetHeight, innerHeight - 48);

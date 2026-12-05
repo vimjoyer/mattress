@@ -55,6 +55,7 @@ export type Settings = {
   gifSearch: boolean;
   developerMode: boolean;
   presence: "online" | "unavailable" | "offline";
+  keys: Partial<Record<string, string>>;
 };
 
 const storageKey = "mattress.settings";
@@ -109,6 +110,7 @@ export const defaults = (): Settings => ({
   gifSearch: true,
   developerMode: false,
   presence: "online",
+  keys: {},
 });
 
 const load = (): Settings => {
@@ -182,6 +184,7 @@ export const viewSource = () => settings.viewSource;
 export const gifSearch = () => settings.gifSearch;
 export const developerMode = () => settings.developerMode;
 export const myPresence = () => settings.presence;
+export const keyOverrides = () => settings.keys;
 
 export const { timeFormat, fullTimeFormat } = createRoot(() => {
   createEffect(() => {

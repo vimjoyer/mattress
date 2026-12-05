@@ -1156,3 +1156,109 @@
   background: var(--red);
 }
 
+
+.keybind {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+}
+
+.keybind-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+}
+
+.keybind-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-soft);
+}
+
+.keybind-reset {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+
+.keybind-keys {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.1rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: pointer;
+  transition: box-shadow var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.keybind-keys:hover {
+  background: var(--settings-hover);
+  box-shadow: inset 0 0 0 1px var(--text-faint);
+}
+
+.keybind-keys.changed kbd {
+  color: var(--settings-accent);
+}
+
+.keybind-keys.recording {
+  min-width: 7rem;
+  background: color-mix(in srgb, var(--settings-accent) 8%, transparent);
+  box-shadow: inset 0 0 0 2px var(--settings-accent);
+  animation: keybind-pulse 1.2s var(--ease) infinite alternate;
+}
+
+@keyframes keybind-pulse {
+  to {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--settings-accent) 45%, transparent);
+  }
+}
+
+.keybind-prompt {
+  color: var(--settings-accent);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.keybind-fixed {
+  display: inline-flex;
+  gap: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.keybind-clash {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.6rem 0.55rem 0.8rem;
+  border-radius: var(--corner-small);
+  background: color-mix(in srgb, var(--orange) 10%, transparent);
+  color: var(--orange);
+  animation: settings-in 0.12s var(--ease) both;
+}
+
+.keybind-clash-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-soft);
+  font-size: 0.88rem;
+}
+
+.keybind-clash-text b {
+  color: var(--text);
+}
+
+.keybind-clash-text .key-combo {
+  vertical-align: 0.05rem;
+}
+
+.keybind-clash .button {
+  padding: 0.35rem 0.75rem;
+}
+
+.keybind-reset-all {
+  margin-top: -0.5rem;
+}

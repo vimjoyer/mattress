@@ -29,7 +29,7 @@ const kindIcons: Record<Kind, (props: { size: number }) => JSX.Element> = {
   level: Gauge,
 };
 
-const wrappers: Record<string, string> = { b: "**", i: "*", e: "`" };
+const wrappers: Record<string, string> = { KeyB: "**", KeyI: "*", KeyE: "`" };
 
 export function Editor(props: {
   roomId: string;
@@ -195,9 +195,10 @@ export function Editor(props: {
       setDismissed(context()?.start);
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && wrappers[event.key]) {
+    const selected = input.selectionStart !== input.selectionEnd;
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && selected && wrappers[event.code]) {
       event.preventDefault();
-      wrap(wrappers[event.key]!);
+      wrap(wrappers[event.code]!);
       return;
     }
     if (props.onKeyDown?.(event)) return;
