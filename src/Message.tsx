@@ -87,6 +87,7 @@ const undecryptableText: Record<Undecryptable, string> = {
   unauthorised: "Sender didn't share this message with you",
   unavailable: "Can't decrypt this message",
 };
+const captioned = new Set(["m.image", "m.video", "m.audio", "m.file"]);
 const messageTypes = new Set([
   "m.room.message",
   "m.sticker",
@@ -301,90 +302,105 @@ function Body(props: { event: TimelineEvent; name: string }) {
   const text = () => stripReplyFallback(String(content().body ?? ""));
   const deleted = () => props.event.redacted || view.related.redacted[props.event.id];
   const blocked = () => !!state.rooms[view.roomId]?.encrypted && !encryptedImages();
+  const caption = () => {
+    const current = content();
+    return captioned.has(current.msgtype) && !deleted() && typeof current.filename === "string" && current.body && current.body !== current.filename
+      ? current
+      : undefined;
+  };
   return (
-    <Switch
-      fallback={
-        <div
-          class="body"
-          classList={{
-            jumbo: bigEmoji() && emojiOnly.test(text()),
-            notice: content().msgtype === "m.notice",
-            "server-notice": content().msgtype === "m.server_notice",
-            html: isHtml(content()),
-          }}
-          onClick={(event) => onBodyClick(event, view.roomId)}
-        >
-          <Show when={content().msgtype === "m.emote"}>
-            <span class="emote">* {props.name} </span>
-          </Show>
-          <RichText content={content()} />
-          <Show when={edit()}>
-            {(edit) => (
-              <span class="edited" title={`Edited ${fullTimeFormat().format(edit().ts)}`}>
-                (edited)
-              </span>
-            )}
-          </Show>
-        </div>
-      }
-    >
-      <Match when={selectors.editing(props.event.id)}>
-        <InlineEditor event={props.event} />
-      </Match>
-      <Match when={selectors.previewing(props.event.id)}>
-        <EditPreview />
-      </Match>
-      <Match when={deleted()}>
-        <div class="body muted">
-          <Trash2 size={14} />
-          Message deleted
-        </div>
-      </Match>
-      <Match when={props.event.type === "m.room.encrypted"}>
-        <Show
-          when={!state.crypto.verified || !state.crypto.backup}
-          fallback={
-            <div class="body muted">
+    <>
+      <Switch
+        fallback={
+          <div
+            class="body"
+            classList={{
+              jumbo: bigEmoji() && emojiOnly.test(text()),
+              notice: content().msgtype === "m.notice",
+              "server-notice": content().msgtype === "m.server_notice",
+              html: isHtml(content()),
+            }}
+            onClick={(event) => onBodyClick(event, view.roomId)}
+          >
+            <Show when={content().msgtype === "m.emote"}>
+              <span class="emote">* {props.name} </span>
+            </Show>
+            <RichText content={content()} />
+            <Show when={edit()}>
+              {(edit) => (
+                <span class="edited" title={`Edited ${fullTimeFormat().format(edit().ts)}`}>
+                  (edited)
+                </span>
+              )}
+            </Show>
+          </div>
+        }
+      >
+        <Match when={selectors.editing(props.event.id)}>
+          <InlineEditor event={props.event} />
+        </Match>
+        <Match when={selectors.previewing(props.event.id)}>
+          <EditPreview />
+        </Match>
+        <Match when={deleted()}>
+          <div class="body muted">
+            <Trash2 size={14} />
+            Message deleted
+          </div>
+        </Match>
+        <Match when={props.event.type === "m.room.encrypted"}>
+          <Show
+            when={!state.crypto.verified || !state.crypto.backup}
+            fallback={
+              <div class="body muted">
+                <Lock size={14} />
+                {undecryptableText[props.event.undecryptable ?? "missing"]}
+              </div>
+            }
+          >
+            <button
+              class="body muted key-help"
+              type="button"
+              title="Verify this session or enter your recovery key to read this"
+              onClick={() => openSettings("encryption")}
+            >
               <Lock size={14} />
               {undecryptableText[props.event.undecryptable ?? "missing"]}
-            </div>
-          }
-        >
-          <button
-            class="body muted key-help"
-            type="button"
-            title="Verify this session or enter your recovery key to read this"
-            onClick={() => openSettings("encryption")}
-          >
-            <Lock size={14} />
-            {undecryptableText[props.event.undecryptable ?? "missing"]}
-          </button>
-        </Show>
-      </Match>
-      <Match when={pollOf(content())}>
-        <Poll roomId={view.roomId} event={props.event} content={content()} related={view.related} />
-      </Match>
-      <Match when={props.event.type === "m.sticker" || content().msgtype === "m.image"}>
-        <Image
-          event={props.event}
-          content={content()}
-          blocked={blocked()}
-          onOpen={() => openLightbox(view.roomId, props.event.id, [...view.byId().values()])}
-        />
-      </Match>
-      <Match when={content().msgtype === "m.video" && sourceOf(content())}>
-        <Video event={props.event} content={content()} />
-      </Match>
-      <Match when={content().msgtype === "m.location" && locationOf(content())}>
-        <LocationCard content={content()} />
-      </Match>
-      <Match when={content().msgtype === "m.audio" && sourceOf(content())}>
-        <AudioPlayer event={props.event} content={content()} />
-      </Match>
-      <Match when={["m.file", "m.video", "m.audio"].includes(content().msgtype)}>
-        <FileCard event={props.event} content={content()} />
-      </Match>
-    </Switch>
+            </button>
+          </Show>
+        </Match>
+        <Match when={pollOf(content())}>
+          <Poll roomId={view.roomId} event={props.event} content={content()} related={view.related} />
+        </Match>
+        <Match when={props.event.type === "m.sticker" || content().msgtype === "m.image"}>
+          <Image
+            event={props.event}
+            content={content()}
+            blocked={blocked()}
+            onOpen={() => openLightbox(view.roomId, props.event.id, [...view.byId().values()])}
+          />
+        </Match>
+        <Match when={content().msgtype === "m.video" && sourceOf(content())}>
+          <Video event={props.event} content={content()} />
+        </Match>
+        <Match when={content().msgtype === "m.location" && locationOf(content())}>
+          <LocationCard content={content()} />
+        </Match>
+        <Match when={content().msgtype === "m.audio" && sourceOf(content())}>
+          <AudioPlayer event={props.event} content={content()} />
+        </Match>
+        <Match when={["m.file", "m.video", "m.audio"].includes(content().msgtype)}>
+          <FileCard event={props.event} content={content()} />
+        </Match>
+      </Switch>
+      <Show when={caption()}>
+        {(current) => (
+          <div class="body caption" onClick={(event) => onBodyClick(event, view.roomId)}>
+            <RichText content={current()} />
+          </div>
+        )}
+      </Show>
+    </>
   );
 }
 
