@@ -345,8 +345,8 @@ function buildRoom(id: string, room: RoomState): Room {
       inviterName ||
       "Empty room",
     avatar:
-      room.avatar ||
       content("m.room.avatar")?.url ||
+      (content("m.room.name")?.name || content("m.room.canonical_alias")?.alias ? undefined : room.avatar) ||
       ((room.dm || directRooms.has(id)) && others.length === 1 ? others[0]!.avatar_url : undefined),
     topic: content("m.room.topic")?.topic,
     power: powerOf(room),
