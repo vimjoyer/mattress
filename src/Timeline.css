@@ -297,3 +297,12 @@
   background: var(--surface);
   color: var(--text);
 }
+
+.edit-removed {
+  color: var(--red);
+  text-decoration: line-through;
+}
+
+.edit-added {
+  color: var(--green);
+}

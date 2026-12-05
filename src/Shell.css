@@ -351,34 +351,11 @@
 }
 
 .room-main {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
-}
-
-.composer {
-  padding: 0 1rem calc((var(--dock) - var(--field)) / 2);
-}
-
-.composer textarea {
-  display: block;
-  width: 100%;
-  min-height: var(--field);
-  max-height: 40vh;
-  padding: calc((var(--field) - 1.375rem) / 2) 1rem;
-  border: 0;
-  border-radius: var(--corner);
-  background: var(--surface);
-  color: var(--text-body);
-  font-size: 0.97rem;
-  line-height: 1.375rem;
-  resize: none;
-  outline: none;
-}
-
-.composer textarea::placeholder {
-  color: var(--gray);
 }
 
 .members {
@@ -410,11 +387,34 @@
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  width: 100%;
   height: 2.75rem;
   padding: 0 0.5rem;
+  border: 0;
   border-radius: var(--corner-small);
+  background: none;
   color: var(--text-soft);
   font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.member-skeleton {
+  padding-top: 1.25rem;
+}
+
+.member-skeleton .skeleton-line {
+  flex-shrink: 1;
+  max-width: calc(100% - 1rem);
+}
+
+.member-skeleton > .skeleton-line {
+  display: block;
+  margin: 0 0.5rem 0.75rem;
+}
+
+.member-skeleton .member {
+  cursor: default;
 }
 
 .member-name {
@@ -427,6 +427,18 @@
 
 .member:hover {
   background: var(--hover);
+}
+
+.member span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.member .member-username {
+  margin-left: 0.4rem;
+  color: var(--text-faint);
+  font-weight: 400;
 }
 
 .invite {

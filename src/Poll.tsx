@@ -92,9 +92,9 @@ export function Poll(props: { roomId: string; event: TimelineEvent; content: Con
 
   const summary = () => {
     const votes = tally().voters === 1 ? "1 vote" : `${tally().voters} votes`;
-    if (ended()) return `Final results · ${votes}`;
+    if (ended()) return `Final results, ${votes}`;
     if (!disclosed()) return "Results appear when the poll ends";
-    return results() ? votes : `${votes} · Vote to see results`;
+    return results() ? votes : `${votes}, vote to see results`;
   };
 
   return (

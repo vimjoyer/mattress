@@ -62,7 +62,7 @@ export function PresenceDot(props: { userId: string }) {
       {(current) => (
         <span
           class={`presence-dot ${current().presence}`}
-          title={[presenceLabels[current().presence], current().status].filter(Boolean).join(" · ")}
+          title={[presenceLabels[current().presence], current().status].filter(Boolean).join(": ")}
         />
       )}
     </Show>

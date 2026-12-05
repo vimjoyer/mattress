@@ -5,7 +5,8 @@ export type Room = {
   name: string;
   avatar?: string;
   topic?: string;
-  power?: { users: Record<string, number>; usersDefault: number };
+  power?: { users: Record<string, number>; usersDefault: number; events?: Record<string, number>; stateDefault?: number };
+  alias?: string;
   pinnedEvents?: string[];
   replacement?: string;
   predecessor?: string;
@@ -34,7 +35,6 @@ export type TimelineEvent = {
   redacted?: boolean;
   status?: "sending" | "failed";
   progress?: number;
-  preview?: string;
   thread?: { count: number; latest?: TimelineEvent };
 };
 
@@ -67,7 +67,7 @@ export type LinkPreview = {
 };
 
 export type TimelineOp = {
-  mode: "append" | "prepend" | "reset";
+  mode: "append" | "prepend" | "reset" | "remove";
   events: TimelineEvent[];
   prevBatch?: string | null;
 };
@@ -81,6 +81,23 @@ export type Receipt = {
   eventId: string;
   ts: number;
 };
+
+export type Emote = {
+  shortcode: string;
+  url: string;
+  label?: string;
+  usage: ("emoticon" | "sticker")[];
+  info?: Record<string, unknown>;
+};
+
+export type Pack = {
+  id: string;
+  name: string;
+  avatar?: string;
+  emotes: Emote[];
+};
+
+export type RemoteFile = { url: string; name: string; type: string; size?: number; w?: number; h?: number };
 
 export type Status = "connecting" | "live" | "offline";
 
@@ -183,6 +200,7 @@ export type WorkerEvent =
   | { type: "thread"; roomId: string; rootId: string; events: TimelineEvent[] }
   | { type: "preview"; url: string; preview: LinkPreview | null }
   | { type: "profile"; profile: Member }
+  | { type: "packs"; scope: string; packs: Pack[] }
   | { type: "status"; status: Status }
   | { type: "accountData"; roomId?: string; data: Record<string, Record<string, unknown>> }
   | { type: "crypto"; status: CryptoStatus }
@@ -190,6 +208,9 @@ export type WorkerEvent =
   | { type: "trust"; trust: Record<string, Trust> }
   | { type: "presence"; presence: Record<string, Presence>; supported: boolean }
   | { type: "reply"; id: number; value?: unknown; error?: string }
+  | { type: "dm"; userId: string; roomId?: string }
+  | { type: "ignored"; users: string[] }
+  | { type: "requested"; id: number; result?: unknown; error?: string }
   | { type: "signedOut" };
 
 export type WorkerCommand =
@@ -199,6 +220,10 @@ export type WorkerCommand =
   | { type: "open"; roomId?: string }
   | { type: "older"; roomId: string }
   | { type: "send"; roomId: string; txnId: string; eventType: string; content: Record<string, unknown> }
+  | { type: "upload"; roomId: string; txnId: string; file: File | RemoteFile; content: Record<string, unknown> }
+  | { type: "download"; id: number; url: string }
+  | { type: "media"; id: number; file: File }
+  | { type: "cancel"; txnId: string }
   | { type: "redact"; roomId: string; txnId: string; eventId: string }
   | { type: "fetch"; roomId: string; eventId: string }
   | { type: "markUnread"; roomId: string }
@@ -216,4 +241,6 @@ export type WorkerCommand =
   | { type: "verification"; action: VerificationAction }
   | { type: "trust"; userIds: string[] }
   | { type: "presence"; userIds: string[] }
-  | { type: "call"; id: number; name: keyof Calls; args: unknown[] };
+  | { type: "call"; id: number; name: keyof Calls; args: unknown[] }
+  | { type: "dm"; userId: string }
+  | { type: "request"; id: number; method: string; path: string; body?: unknown };

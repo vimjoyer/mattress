@@ -370,7 +370,11 @@ function toggleReaction(roomId: string, related: Relations, eventId: string, key
 }
 
 function pickReaction(anchor: HTMLElement, roomId: string, related: Relations, eventId: string) {
-  openEmojiPicker({ anchor, roomId, onPick: (emoji) => toggleReaction(roomId, related, eventId, emoji) });
+  openEmojiPicker({
+    anchor,
+    roomId,
+    onPick: (emoji) => toggleReaction(roomId, related, eventId, emoji.kind === "unicode" ? emoji.unicode : emoji.url),
+  });
 }
 
 function Reactions(props: { event: TimelineEvent }) {

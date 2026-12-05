@@ -117,7 +117,7 @@ function SearchResults(props: { hits: Hit[]; selected: number; sections: Section
             onClick={() => props.onPick(hit)}
           >
             <span class="search-hit-label">{hit.label}</span>
-            <span class="search-hit-where">{[sectionLabel(hit.section), hit.group].filter(Boolean).join(" · ")}</span>
+            <span class="search-hit-where">{[sectionLabel(hit.section), hit.group].filter(Boolean).join(" › ")}</span>
           </button>
         )}
       </For>

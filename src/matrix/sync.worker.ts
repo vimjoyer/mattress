@@ -5,10 +5,13 @@ import type { E2ee, ToDevice } from "./crypto";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
+  Emote,
   Member,
+  Pack,
   Presence,
   RawEvent,
   Receipt,
+  RemoteFile,
   Room,
   Snapshot,
   Status,
@@ -84,6 +87,7 @@ const roomState = [
   ["m.room.power_levels", ""],
   ["m.room.history_visibility", ""],
   ["m.room.pinned_events", ""],
+  ["im.ponies.room_emotes", "*"],
 ];
 
 const syncPath = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync";
@@ -94,7 +98,11 @@ let api: ReturnType<typeof authed>;
 let openRoom: string | undefined;
 let controller: AbortController | undefined;
 let profile: Member = {};
-let direct = new Set<string>();
+let direct: Record<string, string[]> = {};
+let directRooms = new Set<string>();
+let userPack: Pack | undefined;
+let emoteRooms: Record<string, Record<string, unknown>> = {};
+const globalPacks = new Map<string, Pack>();
 let cacheTimer: ReturnType<typeof setTimeout> | undefined;
 let olm: typeof import("./crypto") | undefined;
 let olmReady: Promise<void> = Promise.resolve();
@@ -116,6 +124,10 @@ const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread
 const accountData = new Map<string, Map<string, Record<string, any>>>();
 let syncedOnce: () => void;
 const firstSync = new Promise<void>((resolve) => (syncedOnce = resolve));
+const uploadQueues = new Map<string, Promise<unknown>>();
+const uploadEchoes = new Map<string, Promise<unknown>>();
+const uploads = new Map<string, XMLHttpRequest>();
+const cancelled = new Set<string>();
 
 const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
@@ -233,6 +245,8 @@ function powerOf(room: RoomState) {
   return {
     users: { ...(levels?.users ?? (create ? { [create.sender]: 100 } : {})), ...Object.fromEntries(creators) },
     usersDefault: levels?.users_default ?? 0,
+    events: levels?.events ?? {},
+    stateDefault: levels?.state_default ?? (levels ? 50 : 0),
   };
 }
 
@@ -259,15 +273,16 @@ function buildRoom(id: string, room: RoomState): Room {
     avatar:
       room.avatar ||
       content("m.room.avatar")?.url ||
-      ((room.dm || direct.has(id)) && others.length === 1 ? others[0]!.avatar_url : undefined),
+      ((room.dm || directRooms.has(id)) && others.length === 1 ? others[0]!.avatar_url : undefined),
     topic: content("m.room.topic")?.topic,
     power: powerOf(room),
+    alias: content("m.room.canonical_alias")?.alias,
     pinnedEvents: content("m.room.pinned_events")?.pinned,
     replacement: content("m.room.tombstone")?.replacement_room,
     predecessor: content("m.room.create")?.predecessor?.room_id,
     invite: room.invite,
-    dm: room.dm || direct.has(id),
-    dmUser: (room.dm || direct.has(id)) && others.length === 1 ? others[0]!.user_id : undefined,
+    dm: room.dm || directRooms.has(id),
+    dmUser: (room.dm || directRooms.has(id)) && others.length === 1 ? others[0]!.user_id : undefined,
     pinned: pins.get(id),
     space: content("m.room.create")?.type === "m.space",
     encrypted: content("m.room.encryption") !== undefined,
@@ -339,13 +354,113 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     );
   }
 
-  return buildRoom(id, room);
+  const built = buildRoom(id, room);
+  if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
+  return built;
+}
+
+const packType = "im.ponies.room_emotes";
+
+function toPack(id: string, content: Record<string, any>, fallbackName: string): Pack {
+  const packUsage: string[] | undefined = content.pack?.usage;
+  const images: Record<string, any> = content.images ?? content.emoticons ?? {};
+  const order: unknown[] = Array.isArray(content.pack?.["mattress.order"]) ? content.pack["mattress.order"] : [];
+  const rank = (shortcode: string) => (order.includes(shortcode) ? order.indexOf(shortcode) : order.length);
+  const emotes = Object.entries(images)
+    .filter(([, image]) => typeof image?.url === "string")
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([shortcode, image]): Emote => {
+      const usage: string[] = image.usage ?? packUsage ?? [];
+      const known = (["emoticon", "sticker"] as const).filter((kind) => usage.includes(kind));
+      return {
+        shortcode: shortcode.replace(/^:|:$/g, ""),
+        url: image.url,
+        label: image.body,
+        usage: known.length ? known : ["emoticon", "sticker"],
+        info: image.info,
+      };
+    });
+  return {
+    id,
+    name: content.pack?.display_name || fallbackName,
+    avatar: content.pack?.avatar_url ?? emotes[0]?.url,
+    emotes,
+  };
+}
+
+const postGlobalPacks = () =>
+  post({ type: "packs", scope: "", packs: [...(userPack ? [userPack] : []), ...globalPacks.values()] });
+
+function postRoomPacks(roomId: string, room: RoomState, name: string) {
+  const packs = [...room.state.values()]
+    .filter((event) => event.type === packType)
+    .map((event) => toPack(`${roomId}/${event.state_key}`, event.content ?? {}, event.state_key || name));
+  post({ type: "packs", scope: roomId, packs });
+  const keys = Object.keys(emoteRooms[roomId] ?? {});
+  if (!keys.length) return;
+  for (const key of keys) {
+    const pack = packs.find((candidate) => candidate.id === `${roomId}/${key}`);
+    if (pack) globalPacks.set(pack.id, pack);
+  }
+  postGlobalPacks();
+}
+
+async function loadGlobalPacks(next: Record<string, Record<string, unknown>>) {
+  emoteRooms = next;
+  const wanted = Object.entries(next).flatMap(([roomId, keys]) =>
+    Object.keys(keys ?? {}).map((key) => ({ roomId, key, id: `${roomId}/${key}` })),
+  );
+  const loaded = await Promise.all(
+    wanted.map(async ({ roomId, key, id }) => {
+      const local = roomStates.get(roomId)?.state.get(stateKey(packType, key))?.content;
+      const content =
+        local ??
+        (await api<Record<string, any>>(`/_matrix/client/v3/rooms/${encode(roomId)}/state/${packType}/${encode(key)}`).catch(
+          () => undefined,
+        ));
+      return content ? toPack(id, content, rooms.get(roomId)?.name ?? key) : undefined;
+    }),
+  );
+  if (emoteRooms !== next) return;
+  globalPacks.clear();
+  for (const pack of loaded) if (pack) globalPacks.set(pack.id, pack);
+  postGlobalPacks();
+}
+
+function applyUserPacks(events: RawEvent[]) {
+  const user = events.findLast((event) => event.type === "im.ponies.user_emotes")?.content;
+  const enabled = events.findLast((event) => event.type === "im.ponies.emote_rooms")?.content;
+  if (user) userPack = toPack("user", user, "Personal");
+  if (enabled) void loadGlobalPacks(enabled.rooms ?? {});
+  else if (user) postGlobalPacks();
+}
+
+async function uploadOnly(id: number, file: File) {
+  try {
+    const [size, { content_uri }] = await Promise.all([
+      file.type.startsWith("image/") ? dimensions(file) : {},
+      api<{ content_uri: string }>(`/_matrix/media/v3/upload?${new URLSearchParams({ filename: file.name })}`, {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+      }),
+    ]);
+    post({ type: "requested", id, result: { url: content_uri, info: { mimetype: file.type || undefined, size: file.size, ...size } } });
+  } catch (error) {
+    post({ type: "requested", id, error: error instanceof Error ? error.message : "Upload failed" });
+  }
+}
+
+function applyIgnored(events: RawEvent[]) {
+  const content = events.findLast((event) => event.type === "m.ignored_user_list")?.content;
+  if (content) post({ type: "ignored", users: Object.keys(content.ignored_users ?? {}) });
 }
 
 function applyDirect(events: RawEvent[]) {
   const content = events.findLast((event) => event.type === "m.direct")?.content;
   if (!content) return false;
-  direct = new Set(Object.values(content).flat() as string[]);
+  direct = content as Record<string, string[]>;
+  directRooms = new Set(Object.values(direct).flat());
   return true;
 }
 
@@ -429,6 +544,8 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
     storeAccountData(id, events);
   }
   const tagged = applyRoomAccountData(response.extensions?.account_data?.rooms ?? {});
+  applyUserPacks(response.extensions?.account_data?.global ?? []);
+  applyIgnored(response.extensions?.account_data?.global ?? []);
   if (applyDirect(response.extensions?.account_data?.global ?? [])) {
     for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
   }
@@ -718,6 +835,104 @@ async function send(roomId: string, txnId: string, type: string, content: Record
   }
 }
 
+const msgtypeFor = (mime: string) =>
+  ["image", "video", "audio"].includes(mime.split("/")[0]!) ? `m.${mime.split("/")[0]}` : "m.file";
+
+const dimensions = (file: File) =>
+  createImageBitmap(file)
+    .then((bitmap) => {
+      const size = { w: bitmap.width, h: bitmap.height };
+      bitmap.close();
+      return size;
+    })
+    .catch(() => ({}));
+
+const cancelledError = () => new DOMException("Upload cancelled", "AbortError");
+
+async function download(source: RemoteFile) {
+  const response = await fetch(source.url);
+  if (!response.ok) throw new Error("Download failed");
+  return new File([await response.blob()], source.name, { type: source.type });
+}
+
+function uploadMedia(txnId: string, file: File, onProgress: (progress: number) => void) {
+  return new Promise<string>((resolve, reject) => {
+    if (cancelled.delete(txnId)) return reject(cancelledError());
+    const request = new XMLHttpRequest();
+    uploads.set(txnId, request);
+    request.open("POST", `${session.homeserver}/_matrix/media/v3/upload?${new URLSearchParams({ filename: file.name })}`);
+    request.setRequestHeader("Authorization", `Bearer ${session.accessToken}`);
+    request.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    request.responseType = "json";
+    request.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
+    request.onload = () =>
+      request.status < 300 && request.response?.content_uri
+        ? resolve(request.response.content_uri)
+        : reject(new Error(request.response?.error ?? "Upload failed"));
+    request.onerror = () => reject(new Error("Upload failed"));
+    request.onabort = () => reject(cancelledError());
+    request.send(file);
+  }).finally(() => uploads.delete(txnId));
+}
+
+async function upload(roomId: string, txnId: string, source: File | RemoteFile, extra: Record<string, unknown>) {
+  const local = source instanceof File ? source : undefined;
+  const msgtype = msgtypeFor(source.type);
+  const measured = Promise.all([
+    uploadEchoes.get(roomId),
+    local && msgtype === "m.image" ? dimensions(local) : { w: (source as RemoteFile).w, h: (source as RemoteFile).h },
+  ]);
+  uploadEchoes.set(roomId, measured);
+  const [, size] = await measured;
+  const content = {
+    msgtype,
+    body: source.name,
+    filename: source.name,
+    info: { mimetype: source.type || undefined, size: source.size, ...size },
+    ...extra,
+  };
+  const echo: TimelineEvent = {
+    id: txnId,
+    txnId,
+    type: "m.room.message",
+    sender: session.userId,
+    ts: Date.now(),
+    content,
+    status: "sending",
+    progress: 0,
+  };
+  applyOp(roomId, { mode: "append", events: [echo] });
+  const update = (change: Partial<TimelineEvent>) => {
+    const current = timelines.get(roomId)?.events.find((event) => event.txnId === txnId && event.status === "sending");
+    if (current) applyOp(roomId, { mode: "append", events: [{ ...current, ...change }] });
+  };
+  const previous = uploadQueues.get(roomId);
+  const sent = (async () => {
+    let shown = 0;
+    const file = local ?? (await download(source as RemoteFile));
+    const url = await uploadMedia(txnId, file, (progress) => {
+      if (progress - shown < 0.02 && progress < 1) return;
+      shown = progress;
+      update({ progress });
+    });
+    await previous?.catch(() => {});
+    const final = { ...content, url };
+    const { event_id } = await api<{ event_id: string }>(
+      `/_matrix/client/v3/rooms/${encode(roomId)}/send/m.room.message/${encode(txnId)}`,
+      { method: "PUT", body: JSON.stringify(final) },
+    );
+    update({ id: event_id, content: final, status: undefined, progress: undefined });
+  })();
+  uploadQueues.set(roomId, sent);
+  await sent.catch((error) =>
+    error instanceof DOMException && error.name === "AbortError"
+      ? timelines.get(roomId)?.events.some((event) => event.id === echo.id) &&
+        applyOp(roomId, { mode: "remove", events: [echo] })
+      : update({ status: "failed", progress: undefined }),
+  );
+  cancelled.delete(txnId);
+}
+
 async function fetchEvent(roomId: string, eventId: string) {
   const event = await api<RawEvent>(`/_matrix/client/v3/rooms/${encode(roomId)}/event/${encode(eventId)}`)
     .then(normalize)
@@ -875,6 +1090,46 @@ async function pin(roomId: string, order: number | undefined) {
   await api(path, order !== undefined ? { method: "PUT", body: JSON.stringify({ order }) } : { method: "DELETE" }).catch(
     () => {},
   );
+}
+
+async function openDirect(userId: string) {
+  const existing = (direct[userId] ?? []).findLast((id) => rooms.has(id));
+  if (existing) return post({ type: "dm", userId, roomId: existing });
+  try {
+    const { room_id } = await api<{ room_id: string }>("/_matrix/client/v3/createRoom", {
+      method: "POST",
+      body: JSON.stringify({ preset: "trusted_private_chat", is_direct: true, invite: [userId] }),
+    });
+    direct = { ...direct, [userId]: [...(direct[userId] ?? []), room_id] };
+    directRooms.add(room_id);
+    await api(`/_matrix/client/v3/user/${encode(session.userId)}/account_data/m.direct`, {
+      method: "PUT",
+      body: JSON.stringify(direct),
+    }).catch(() => {});
+    post({ type: "dm", userId, roomId: room_id });
+    controller?.abort();
+  } catch {
+    post({ type: "dm", userId });
+  }
+}
+
+async function request(id: number, method: string, path: string, body: unknown) {
+  try {
+    const result = await api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    post({ type: "requested", id, result });
+  } catch (error) {
+    post({ type: "requested", id, error: error instanceof Error ? error.message : "Request failed" });
+  }
+}
+
+async function fetchJson(id: number, url: string) {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    post({ type: "requested", id, result: await response.json() });
+  } catch (error) {
+    post({ type: "requested", id, error: error instanceof Error ? error.message : "Request failed" });
+  }
 }
 
 async function membership(roomId: string, action: "join" | "leave") {
@@ -1067,7 +1322,17 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "thread") void loadThread(command.roomId, command.rootId).catch(() => {});
   if (command.type === "preview") loadPreview(command.url);
   if (command.type === "read") void markRead(command.roomId, command.eventId, command.private);
+  if (command.type === "upload") void upload(command.roomId, command.txnId, command.file, command.content);
+  if (command.type === "cancel") {
+    const request = uploads.get(command.txnId);
+    if (request) request.abort();
+    else cancelled.add(command.txnId);
+  }
+  if (command.type === "download") void fetchJson(command.id, command.url);
+  if (command.type === "media") void uploadOnly(command.id, command.file);
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
+  if (command.type === "dm") void openDirect(command.userId);
+  if (command.type === "request") void request(command.id, command.method, command.path, command.body);
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");
   if (command.type === "pin") void pin(command.roomId, command.order);

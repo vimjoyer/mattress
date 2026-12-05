@@ -20,7 +20,7 @@ function DeviceRow(props: { device: Device; current?: boolean; onSignOut?: () =>
   const details = () =>
     [props.device.id, props.current ? undefined : lastSeen(props.device.lastSeen), props.device.ip]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
   return (
     <div class="device" classList={{ current: props.current }}>
       <span class="device-icon">

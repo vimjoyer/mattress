@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, Show, type JSX } from "solid-js";
 import {
   Download,
   EyeOff,
@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-solid";
 import { blurhashUrl } from "./blurhash";
-import { cancelUpload } from "./matrix/client";
+import { cancelUpload, previewFor, releasePreview } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { autoplayMedia } from "./settings";
@@ -136,10 +136,18 @@ export function Image(props: { event: TimelineEvent; content: Content; onOpen: (
   const animated = () =>
     info().mimetype === "image/gif" && autoplayMedia() && (info().size ?? 0) < autoplayLimit;
   const [remote] = createResource(
-    () => (near() && !props.event.preview ? (props.content.url as string | undefined) : undefined),
-    (mxc) => (animated() ? mediaUrl(mxc) : thumbnailUrl(mxc)),
+    () => (near() ? (props.content.url as string | undefined) : undefined),
+    async (mxc) => {
+      const url = await (animated() ? mediaUrl(mxc) : thumbnailUrl(mxc));
+      if (!url) return undefined;
+      const image = new window.Image();
+      image.src = url;
+      await image.decode().catch(() => {});
+      return url;
+    },
   );
-  const src = () => props.event.preview ?? remote();
+  createEffect(() => remote() && releasePreview(props.event.txnId));
+  const src = () => remote() ?? previewFor(props.event.txnId);
   return (
     <Spoiler content={props.content}>
       {() => (
@@ -189,7 +197,7 @@ export function Video(props: { event: TimelineEvent; content: Content }) {
     () => ((near() && autoplay()) || requested() ? (props.content.url as string | undefined) : undefined),
     (mxc) => mediaUrl(mxc),
   );
-  const source = () => props.event.preview ?? remote();
+  const source = () => remote() ?? previewFor(props.event.txnId);
   const play = () => {
     setRequested(true);
     setControls(true);
@@ -277,7 +285,7 @@ export function FileCard(props: { event: TimelineEvent; content: Content }) {
   const detail = () => {
     const size = props.content.info?.size;
     const extension = /\.([a-z0-9]{1,8})$/i.exec(fileName(props.content))?.[1]?.toUpperCase();
-    return [extension, typeof size === "number" ? formatSize(size) : undefined].filter(Boolean).join(" · ");
+    return [extension, typeof size === "number" ? formatSize(size) : undefined].filter(Boolean).join(", ");
   };
   return (
     <div class="file-card" classList={{ uploading: props.event.progress !== undefined }}>

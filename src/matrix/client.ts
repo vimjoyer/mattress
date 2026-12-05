@@ -10,8 +10,10 @@ import type {
   LinkPreview,
   Member,
   Mention,
+  Pack,
   Presence,
   Receipt,
+  RemoteFile,
   Room,
   SearchHit,
   Status,
@@ -45,6 +47,8 @@ type State = {
   trust: Record<string, Trust>;
   presence: Record<string, Presence>;
   presenceSupported: boolean;
+  packs: Record<string, Pack[]>;
+  ignored: string[];
 };
 
 const empty = (): State => ({
@@ -65,6 +69,8 @@ const empty = (): State => ({
   trust: {},
   presence: {},
   presenceSupported: true,
+  packs: {},
+  ignored: [],
 });
 
 const [state, setState] = createStore<State>(empty());
@@ -74,6 +80,10 @@ const accountDataWaiters = new Map<string, ((data: AccountData) => void)[]>();
 const fetched = new Set<string>();
 const replies = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 let lastCall = 0;
+const directWaiters = new Map<string, (roomId?: string) => void>();
+const requests = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
+let nextRequest = 0;
+const uploadPreviews = new Map<string, { roomId: string; url: string }>();
 
 export { state };
 
@@ -99,10 +109,12 @@ function handle(event: WorkerEvent) {
           for (const id of event.removed) delete rooms[id];
         }),
       );
+      releasePreviews((preview) => event.removed.includes(preview.roomId));
       for (const room of event.rooms) setState("rooms", room.id, reconcile(room));
       break;
     case "timeline":
       setState("timelines", event.roomId, (timeline) => applyTimeline(timeline, event.op));
+      if (event.op.mode === "remove") for (const removed of event.op.events) releasePreview(removed.txnId);
       break;
     case "members":
       setState("members", event.roomId, (members) => ({ ...members, ...event.members }));
@@ -127,6 +139,12 @@ function handle(event: WorkerEvent) {
       break;
     case "profile":
       setState("profile", reconcile(event.profile));
+      break;
+    case "ignored":
+      setState("ignored", event.users);
+      break;
+    case "packs":
+      setState("packs", event.scope, event.packs);
       break;
     case "status":
       setState("status", event.status);
@@ -174,6 +192,17 @@ function handle(event: WorkerEvent) {
       else reply?.reject(new Error(event.error));
       break;
     }
+    case "dm":
+      directWaiters.get(event.userId)?.(event.roomId);
+      directWaiters.delete(event.userId);
+      break;
+    case "requested": {
+      const pending = requests.get(event.id);
+      requests.delete(event.id);
+      if (event.error === undefined) pending?.resolve(event.result);
+      else pending?.reject(new Error(event.error));
+      break;
+    }
     case "signedOut":
       saveSession(undefined);
       break;
@@ -192,6 +221,7 @@ export function stopClient() {
   readUpTo.clear();
   fetched.clear();
   replies.clear();
+  releasePreviews(() => true);
   setState(reconcile(empty()));
 }
 
@@ -215,7 +245,6 @@ export const react = (roomId: string, eventId: string, key: string) =>
 export const redact = (roomId: string, eventId: string) =>
   command({ type: "redact", roomId, txnId: txnId(), eventId });
 
-export const cancelUpload = (_txnId: string) => {};
 
 export function markUnread(roomId: string) {
   readUpTo.delete(roomId);
@@ -244,6 +273,34 @@ export function fetchEvent(roomId: string, eventId: string) {
   if (fetched.has(eventId)) return;
   fetched.add(eventId);
   command({ type: "fetch", roomId, eventId });
+}
+
+export function uploadFile(roomId: string, file: File, content: Record<string, unknown> = {}) {
+  const id = txnId();
+  const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+  if (preview) uploadPreviews.set(id, { roomId, url: preview });
+  command({ type: "upload", roomId, txnId: id, file, content });
+}
+
+export function sendRemoteFile(roomId: string, file: RemoteFile, preview: string, content: Record<string, unknown> = {}) {
+  const id = txnId();
+  uploadPreviews.set(id, { roomId, url: preview });
+  command({ type: "upload", roomId, txnId: id, file, content });
+}
+
+export const cancelUpload = (id: string) => command({ type: "cancel", txnId: id });
+
+export const previewFor = (id?: string) => (id ? uploadPreviews.get(id)?.url : undefined);
+
+export function releasePreview(id?: string) {
+  const preview = id ? uploadPreviews.get(id) : undefined;
+  if (!preview) return;
+  URL.revokeObjectURL(preview.url);
+  uploadPreviews.delete(id!);
+}
+
+function releasePreviews(matches: (preview: { roomId: string; url: string }) => boolean) {
+  for (const [id, preview] of uploadPreviews) if (matches(preview)) releasePreview(id);
 }
 
 export function markRead(roomId: string, eventId: string) {
@@ -309,3 +366,24 @@ export function call<K extends keyof Calls>(name: K, ...args: Parameters<Calls[K
     command({ type: "call", id, name, args });
   }) as ReturnType<Calls[K]>;
 }
+
+export const openDirect = (userId: string) =>
+  new Promise<string | undefined>((resolve) => {
+    directWaiters.set(userId, resolve);
+    command({ type: "dm", userId });
+  });
+
+const request = <T>(message: (id: number) => WorkerCommand) =>
+  new Promise<T>((resolve, reject) => {
+    const id = ++nextRequest;
+    requests.set(id, { resolve: resolve as (result: unknown) => void, reject });
+    command(message(id));
+  });
+
+export const callApi = <T = unknown>(method: string, path: string, body?: unknown) =>
+  request<T>((id) => ({ type: "request", id, method, path, body }));
+
+export const uploadMedia = (file: File) =>
+  request<{ url: string; info: Record<string, unknown> }>((id) => ({ type: "media", id, file }));
+
+export const fetchJson = <T = unknown>(url: string) => request<T>((id) => ({ type: "download", id, url }));

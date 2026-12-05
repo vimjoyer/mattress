@@ -17,6 +17,7 @@ import { membersPane, sidebarPane } from "./panes";
 import { Search } from "./Search";
 import { membersByDefault, setSetting } from "./settings";
 import { SettingsHost, settingsTarget } from "./SettingsHost";
+import { Shortcuts } from "./Shortcuts";
 import { Sidebar, SpaceRail } from "./Sidebar";
 import "./Shell.css";
 
@@ -97,6 +98,7 @@ export function Shell(props: { session: Session }) {
       <DevtoolsHost />
       <AskHost />
       <SettingsHost onSignOut={signOut} />
+      <Shortcuts />
     </div>
   );
 }
