@@ -698,19 +698,40 @@
 .device-main {
   display: grid;
   flex: 1;
-  gap: 0.4rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "name name"
+    "trust details";
+  row-gap: 0.15rem;
   min-width: 0;
 }
 
 .device-main .setting-field {
-  margin: 0;
+  display: contents;
 }
 
-.device-main .field-label,
-.device-details {
+.device-main input {
+  grid-area: name;
+  padding-block: 0.2rem;
+}
+
+.device-main .field-label {
+  grid-area: trust;
   padding-left: 0.8rem;
+}
+
+.device-details {
+  grid-area: details;
+  overflow: hidden;
   color: var(--gray);
   font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-main .skeleton-line {
+  grid-column: 1 / -1;
+  margin-left: 0.8rem;
 }
 
 .trust {
