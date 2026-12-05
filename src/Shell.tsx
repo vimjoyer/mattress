@@ -34,7 +34,7 @@ export function Shell(props: { session: Session }) {
   const toggleMembers = () => setSetting("membersByDefault", !membersByDefault());
 
   const focusComposer = (event: KeyboardEvent) => {
-    if (settingsTarget() || state.verification) return;
+    if (event.defaultPrevented || settingsTarget() || state.verification) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return;
     if (typingTarget(event.target)) return;
     document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();

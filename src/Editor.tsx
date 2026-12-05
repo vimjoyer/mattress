@@ -9,6 +9,7 @@ import { splitMarks } from "./fuzzy";
 import { highlight } from "./markup";
 import { loadMarkdown } from "./markdown";
 import { loadMembers } from "./matrix/client";
+import { Emoji } from "./Twemoji";
 import "./Editor.css";
 
 export type { Mention } from "./complete";
@@ -29,7 +30,7 @@ const kindIcons: Record<Kind, (props: { size: number }) => JSX.Element> = {
   level: Gauge,
 };
 
-const wrappers: Record<string, string> = { b: "**", i: "*", e: "`" };
+const wrappers: Record<string, string> = { KeyB: "**", KeyI: "*", KeyE: "`" };
 
 export function Editor(props: {
   roomId: string;
@@ -49,6 +50,7 @@ export function Editor(props: {
   let input!: HTMLTextAreaElement;
   let overlay!: HTMLDivElement;
   let root!: HTMLDivElement;
+  let listbox: HTMLDivElement | undefined;
   const [text, setText] = createSignal(props.initial?.text ?? "");
   const [caret, setCaret] = createSignal(text().length);
   const [mentions, setMentions] = createSignal<Mention[]>(props.initial?.mentions ?? []);
@@ -108,18 +110,21 @@ export function Editor(props: {
   });
 
   createEffect(on(items, () => setSelected(0)));
+  createEffect(on(active, () => listbox?.querySelector(".active")?.scrollIntoView({ block: "nearest" })));
 
   const open = () => items().length > 0 || !!hint() || !!props.status;
   const [anchor, setAnchor] = createSignal<DOMRect>();
-  createEffect(() => props.float && open() && setAnchor(root.getBoundingClientRect()));
+  createEffect(() => open() && setAnchor((props.float ? root : (root.offsetParent ?? root)).getBoundingClientRect()));
   const floating = (): JSX.CSSProperties | undefined => {
     const rect = anchor();
-    if (!props.float || !rect) return undefined;
+    if (!rect) return undefined;
+    if (!props.float) return { "max-height": `${rect.top - 16}px` };
     const above = rect.top > innerHeight - rect.bottom;
     return {
       position: "fixed",
       left: `${rect.left}px`,
       width: `${rect.width}px`,
+      "max-height": `${(above ? rect.top : innerHeight - rect.bottom) - 16}px`,
       ...(above ? { bottom: `${innerHeight - rect.top + 8}px` } : { top: `${rect.bottom + 8}px` }),
     };
   };
@@ -195,9 +200,10 @@ export function Editor(props: {
       setDismissed(context()?.start);
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && wrappers[event.key]) {
+    const selected = input.selectionStart !== input.selectionEnd;
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && selected && wrappers[event.code]) {
       event.preventDefault();
-      wrap(wrappers[event.key]!);
+      wrap(wrappers[event.code]!);
       return;
     }
     if (props.onKeyDown?.(event)) return;
@@ -223,7 +229,7 @@ export function Editor(props: {
     <div class="completion" style={floating()}>
       <Show when={items().length}>
         <div class="completion-menu">
-          <div class="completion-list" role="listbox" aria-label="Suggestions">
+          <div class="completion-list" ref={listbox} role="listbox" aria-label="Suggestions">
             <For each={items()}>
               {(item, index) => (
                 <button
@@ -245,7 +251,11 @@ export function Editor(props: {
                   <Switch>
                     <Match when={item.avatar}>{(avatar) => <Avatar {...avatar()} size={22} />}</Match>
                     <Match when={item.emoji}>
-                      <span class="completion-glyph">{item.emoji}</span>
+                      {(emoji) => (
+                        <span class="completion-glyph">
+                          <Emoji emoji={emoji()} />
+                        </span>
+                      )}
                     </Match>
                     <Match when={item.emote}>
                       {(url) => <CustomEmoji url={url()} label={item.label} size={22} />}
@@ -268,7 +278,11 @@ export function Editor(props: {
             {(docs) => (
               <aside class="completion-docs">
                 <Show when={docs().emoji}>
-                  <span class="completion-docs-glyph">{docs().emoji}</span>
+                  {(emoji) => (
+                    <span class="completion-docs-glyph">
+                      <Emoji emoji={emoji()} />
+                    </span>
+                  )}
                 </Show>
                 <Show when={docs().emote}>{(url) => <CustomEmoji url={url()} label={docs().title} size={48} />}</Show>
                 <strong>{docs().title}</strong>

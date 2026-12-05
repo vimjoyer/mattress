@@ -11,6 +11,7 @@ export type Settings = {
   markdown: boolean;
   replaceEmoticons: boolean;
   bigEmoji: boolean;
+  emojiStyle: "twemoji" | "system";
   quickReactions: string[];
   learnReactions: boolean;
   showTypingIndicators: boolean;
@@ -55,6 +56,7 @@ export type Settings = {
   gifSearch: boolean;
   developerMode: boolean;
   presence: "online" | "unavailable" | "offline";
+  keys: Partial<Record<string, string>>;
 };
 
 const storageKey = "mattress.settings";
@@ -65,6 +67,7 @@ export const defaults = (): Settings => ({
   markdown: true,
   replaceEmoticons: false,
   bigEmoji: true,
+  emojiStyle: "twemoji",
   quickReactions: ["👍", "❤️", "😂"],
   learnReactions: true,
   showTypingIndicators: true,
@@ -109,6 +112,7 @@ export const defaults = (): Settings => ({
   gifSearch: true,
   developerMode: false,
   presence: "online",
+  keys: {},
 });
 
 const load = (): Settings => {
@@ -137,6 +141,7 @@ export const spellcheck = () => settings.spellcheck;
 export const markdown = () => settings.markdown;
 export const replaceEmoticons = () => settings.replaceEmoticons;
 export const bigEmoji = () => settings.bigEmoji;
+export const emojiStyle = () => settings.emojiStyle;
 export const quickReactions = () => settings.quickReactions;
 export const learnReactions = () => settings.learnReactions;
 export const showTypingIndicators = () => settings.showTypingIndicators;
@@ -182,6 +187,7 @@ export const viewSource = () => settings.viewSource;
 export const gifSearch = () => settings.gifSearch;
 export const developerMode = () => settings.developerMode;
 export const myPresence = () => settings.presence;
+export const keyOverrides = () => settings.keys;
 
 export const { timeFormat, fullTimeFormat } = createRoot(() => {
   createEffect(() => {

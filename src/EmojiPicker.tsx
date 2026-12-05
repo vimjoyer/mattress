@@ -41,6 +41,7 @@ import { sendEvent, sendRemoteFile } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { Emote, Pack } from "./matrix/types";
 import { dismiss, place, type Side } from "./popover";
+import { Emoji } from "./Twemoji";
 import "./EmojiPicker.css";
 
 export type { Picked } from "./emoji";
@@ -50,10 +51,12 @@ export type EmojiPickerRequest = {
   roomId?: string;
   side?: Side;
   media?: boolean;
+  mode?: PickerMode;
   onPick: (picked: Picked) => void;
 };
 
-type Mode = "emoji" | "stickers" | "gifs";
+export type PickerMode = "emoji" | "stickers" | "gifs";
+type Mode = PickerMode;
 type Source = { name: string; icon: string };
 type Item = { key: string; pick: () => Picked; sticker?: Emote };
 type Section = {
@@ -104,7 +107,10 @@ export function openEmojiPicker(next: EmojiPickerRequest) {
   void loadEmojis();
   refreshKlipyKey();
   mount();
-  setRequest((current) => (current?.anchor === next.anchor ? undefined : next));
+  const same = (current: EmojiPickerRequest | undefined) =>
+    current?.anchor === next.anchor && (!next.mode || next.mode === mode());
+  setRequest((current) => (same(current) ? undefined : next));
+  if (next.mode) setMode(next.mode);
 }
 
 export const closeEmojiPicker = () => setRequest(undefined);
@@ -135,7 +141,11 @@ function Glyph(props: { picked: Picked; size: number }) {
   return (
     <Show
       when={props.picked.kind === "custom" ? props.picked : undefined}
-      fallback={<span class="picker-glyph">{props.picked.kind === "unicode" ? props.picked.unicode : ""}</span>}
+      fallback={
+        <span class="picker-glyph">
+          <Emoji emoji={props.picked.kind === "unicode" ? props.picked.unicode : ""} />
+        </span>
+      }
     >
       {(custom) => <CustomEmoji url={custom().url} label={`:${custom().shortcode}:`} size={props.size} />}
     </Show>
@@ -473,7 +483,8 @@ function Picker() {
         restoreFocus = undefined;
         return;
       }
-      restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+      if (!panel.contains(document.activeElement))
+        restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
       setSheet(matchMedia(sheetQuery).matches);
       if (sheet()) {
         const height = Math.min(sheetHeight, innerHeight - 48);
@@ -602,7 +613,7 @@ function Picker() {
                 tabIndex={-1}
                 onClick={() => setTones(!tones())}
               >
-                {toneHands[tone()]}
+                <Emoji emoji={toneHands[tone()]!} />
               </button>
               <Show when={tones()}>
                 <div class="picker-tones" role="listbox" aria-label="Skin tone" onKeyDown={onTonesKeyDown}>
@@ -619,7 +630,7 @@ function Picker() {
                           closeTones();
                         }}
                       >
-                        {hand}
+                        <Emoji emoji={hand} />
                       </button>
                     )}
                   </For>

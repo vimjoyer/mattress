@@ -1,223 +1,47 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { AtSign, CornerDownLeft, Search, TextSearch, type LucideProps } from "lucide-solid";
-import { Avatar } from "./Avatar";
-import { fuzzy, splitMarks, type FuzzyMatch } from "./fuzzy";
-import { markRead, sortedRooms, state } from "./matrix/client";
-import type { Room } from "./matrix/types";
-import { goToRoom, openSearch, roomId } from "./nav";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { AtSign, CheckCheck, Keyboard, Pin, Settings, SquarePen, TextSearch, Upload, Users } from "lucide-solid";
+import { openComposerPicker } from "./Composer";
+import { isAsking } from "./controls";
+import { actionFor, bindingOf, comboOf, fixedKeys, hasModifier, keyActions, keyGroups, keyParts, type ActionId } from "./keymap";
+import { markRead, state } from "./matrix/client";
+import { session } from "./matrix/session";
+import { goToRoom, openSearch, page, roomId, setSpaceId, spaceId } from "./nav";
+import { membersByDefault, setSetting } from "./settings";
+import { closeSettings, openSettings, settingsTarget } from "./SettingsHost";
+import { roomsInSpace, topSpaces } from "./Sidebar";
+import { recent, rememberRoom, Switcher, type SwitcherAction } from "./Switcher";
+import { jumpToEvent } from "./Timeline";
 import "./Dialog.css";
 import "./Shortcuts.css";
 
-const recentKey = "mattress.recent";
-const recentLimit = 40;
-
-type Action = { id: string; label: string; icon: (props: LucideProps) => JSX.Element; keys?: string[]; run: () => void };
-type Match = FuzzyMatch & { key: string; room?: Room; action?: Action };
-
-const isMac = navigator.platform.startsWith("Mac");
-const mod = isMac ? "⌘" : "Ctrl";
-
-const shortcuts: { title: string; keys: [string[], string][] }[] = [
-  {
-    title: "Navigation",
-    keys: [
-      [[mod, "K"], "Quick switcher"],
-      [[mod, "F"], "Search this room"],
-      [[mod, "Shift", "F"], "Search all rooms"],
-      [["Alt", "↑"], "Previous room"],
-      [["Alt", "↓"], "Next room"],
-      [["Alt", "Shift", "↑"], "Previous unread room"],
-      [["Alt", "Shift", "↓"], "Next unread room"],
-      [["Esc"], "Mark room read and jump to latest"],
-      [[mod, "/"], "Keyboard shortcuts"],
-    ],
-  },
-  {
-    title: "Messages",
-    keys: [
-      [["Enter"], "Send"],
-      [["Shift", "Enter"], "New line"],
-      [["↑"], "Edit your last message"],
-      [["Esc"], "Cancel reply or edit"],
-      [[mod, "E"], "Emoji picker"],
-      [[mod, "Shift", "U"], "Upload files"],
-    ],
-  },
-  {
-    title: "Composer",
-    keys: [
-      [["@"], "Mention someone"],
-      [["#"], "Link a room"],
-      [[":"], "Emoji by shortcode"],
-      [["Tab"], "Accept suggestion"],
-    ],
-  },
-];
-
 const [switcherOpen, setSwitcherOpen] = createSignal(false);
 const [sheetOpen, setSheetOpen] = createSignal(false);
-const [recent, setRecent] = createSignal<string[]>(JSON.parse(localStorage.getItem(recentKey) ?? "[]"));
 
 export const openSwitcher = () => setSwitcherOpen(true);
 export const openShortcuts = () => setSheetOpen(true);
 
-const actions: Action[] = [
-  { id: "search", label: "Search", icon: TextSearch, keys: [mod, "Shift", "F"], run: () => openSearch() },
-  { id: "mentions", label: "Mentions", icon: AtSign, run: () => goToRoom("mentions") },
-];
-
-const pinned = (room: Room) => ("pinned" in room && room.pinned !== undefined ? 1 : 0);
-
-export function Highlighted(props: { text: string; marks: number[] }) {
-  return <For each={splitMarks(props.text, props.marks)}>{(part) => (part.mark ? <mark>{part.text}</mark> : part.text)}</For>;
-}
-
-function Switcher() {
-  let input!: HTMLInputElement;
-  let list!: HTMLDivElement;
-  const [query, setQuery] = createSignal("");
-  const [active, setActive] = createSignal(0);
-  const restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-
-  const results = createMemo<Match[]>(() => {
-    const order = new Map(recent().map((id, index) => [id, index]));
-    const rooms = sortedRooms().filter((room) => !room.space && room.id !== roomId());
-    const recency = (room: Room) => {
-      const index = order.get(room.id);
-      return index === undefined ? 0 : (recentLimit - index) / recentLimit;
-    };
-    if (!query().trim()) {
-      const recentRooms = rooms
-        .map((room) => ({ key: room.id, room, score: recency(room) * 10 + pinned(room) * 2 + (room.unread ? 1 : 0), marks: [] }))
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 48);
-      return [...recentRooms, ...actions.map((action) => ({ key: action.id, action, score: 0, marks: [] }))];
-    }
-    const roomMatches = rooms.flatMap((room) => {
-      const match = fuzzy(room.name, query()) ?? (room.alias ? fuzzy(room.alias, query()) : undefined);
-      if (!match) return [];
-      const marks = fuzzy(room.name, query())?.marks ?? [];
-      return [{ key: room.id, room, marks, score: match.score + recency(room) * 3 + pinned(room) * 2 }];
-    });
-    const actionMatches = actions.flatMap((action) => {
-      const match = fuzzy(action.label, query());
-      return match ? [{ key: action.id, action, ...match, score: match.score + 1 }] : [];
-    });
-    return [...roomMatches, ...actionMatches].sort((a, b) => b.score - a.score).slice(0, 50);
-  });
-
-  createEffect(() => {
-    results();
-    setActive(0);
-  });
-
-  const close = (focus = true) => {
-    setSwitcherOpen(false);
-    if (focus) restoreFocus?.focus();
-  };
-
-  const open = (match: Match | undefined) => {
-    if (!match) return;
-    close(false);
-    if (match.action) match.action.run();
-    else goToRoom(match.room!.id);
-  };
-
-  const move = (step: number) => {
-    const count = results().length;
-    if (!count) return;
-    setActive((index) => (index + step + count) % count);
-    list.querySelector(`[data-index="${active()}"]`)?.scrollIntoView({ block: "nearest" });
-  };
-
-  onMount(() => input.focus());
-
+export function Keys(props: { combo: string }) {
   return (
-    <div class="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
-      <div class="switcher" role="dialog" aria-label="Quick switcher">
-        <div class="switcher-search">
-          <Search size={20} />
-          <input
-            ref={input}
-            value={query()}
-            placeholder="Jump to a room, person or action"
-            aria-label="Jump to a room, person or action"
-            aria-activedescendant={`switcher-${active()}`}
-            onInput={(event) => setQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || (event.key === "Tab" && !event.shiftKey)) {
-                event.preventDefault();
-                move(1);
-              } else if (event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey)) {
-                event.preventDefault();
-                move(-1);
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                open(results()[active()]);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                close();
-              }
-            }}
-          />
-        </div>
-        <div class="switcher-list" ref={list} role="listbox">
-          <For each={results()} fallback={<p class="switcher-empty">No rooms match "{query()}"</p>}>
-            {(match, index) => (
-              <button
-                type="button"
-                id={`switcher-${index()}`}
-                data-index={index()}
-                class="switcher-item"
-                classList={{ active: active() === index(), unread: (match.room?.unread ?? 0) > 0, action: !!match.action }}
-                role="option"
-                aria-selected={active() === index()}
-                tabIndex={-1}
-                onPointerMove={() => active() !== index() && setActive(index())}
-                onClick={() => open(match)}
-              >
-                <Show
-                  when={match.room}
-                  fallback={
-                    <span class="switcher-icon">{match.action!.icon({ size: 17 })}</span>
-                  }
-                >
-                  {(room) => <Avatar id={room().id} name={room().name} mxc={room().avatar} size={28} square={!room().dm} />}
-                </Show>
-                <span class="switcher-name">
-                  <Highlighted text={match.room?.name ?? match.action!.label} marks={match.marks} />
-                </span>
-                <Show when={match.room?.alias}>
-                  <span class="switcher-detail">{match.room!.alias}</span>
-                </Show>
-                <Show when={match.action?.keys}>
-                  {(keys) => (
-                    <span class="switcher-keys">
-                      <For each={keys()}>{(key) => <kbd>{key}</kbd>}</For>
-                    </span>
-                  )}
-                </Show>
-                <Show when={(match.room?.unread ?? 0) > 0}>
-                  <span class="badge" classList={{ mention: match.room!.highlights > 0 }}>
-                    {match.room!.unread > 99 ? "99+" : match.room!.unread}
-                  </span>
-                </Show>
-                <Show when={active() === index()}>
-                  <CornerDownLeft size={16} class="switcher-enter" />
-                </Show>
-              </button>
-            )}
-          </For>
-        </div>
-      </div>
-    </div>
+    <span class="key-combo">
+      <For each={keyParts(props.combo)}>{(part) => <kbd>{part}</kbd>}</For>
+    </span>
   );
 }
+
+export const shortcutGroups = () =>
+  keyGroups.map((title) => ({
+    title,
+    actions: keyActions.filter((action) => action.group === title),
+    fixed: fixedKeys().filter((key) => key.group === title),
+  }));
 
 function Sheet() {
   let panel!: HTMLDivElement;
   onMount(() => panel.focus());
+  const customize = () => {
+    setSheetOpen(false);
+    openSettings("keyboard");
+  };
   return (
     <div class="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && setSheetOpen(false)}>
       <div
@@ -233,18 +57,32 @@ function Sheet() {
           setSheetOpen(false);
         }}
       >
-        <h2>Keyboard shortcuts</h2>
+        <header class="sheet-header">
+          <h2>Keyboard shortcuts</h2>
+          <button type="button" class="button sheet-customize" aria-label="Customize" title="Customize" onClick={customize}>
+            <SquarePen size={16} />
+            <span>Customize</span>
+          </button>
+        </header>
         <div class="sheet-groups">
-          <For each={shortcuts}>
+          <For each={shortcutGroups()}>
             {(group) => (
               <section>
                 <h3>{group.title}</h3>
-                <For each={group.keys}>
-                  {([keys, label]) => (
+                <For each={group.actions}>
+                  {(action) => (
                     <div class="sheet-row">
-                      <span>{label}</span>
+                      <span>{action.label}</span>
+                      <Keys combo={bindingOf(action.id)} />
+                    </div>
+                  )}
+                </For>
+                <For each={group.fixed}>
+                  {(key) => (
+                    <div class="sheet-row">
+                      <span>{key.label}</span>
                       <span class="sheet-keys">
-                        <For each={keys}>{(key) => <kbd>{key}</kbd>}</For>
+                        <For each={key.keys}>{(combo) => <Keys combo={combo} />}</For>
                       </span>
                     </div>
                   )}
@@ -270,55 +108,127 @@ function step(direction: 1 | -1, unread: boolean) {
   goToRoom(decodeURIComponent(target.hash.slice(1)));
 }
 
+const lastEvent = (id: string) => state.timelines[id]?.events.findLast((event) => event.id.startsWith("$"));
+
+const timeline = () => document.querySelector<HTMLElement>(".room-main .timeline");
+
 function readAndJump() {
   const id = roomId();
   if (!id) return;
-  const last = state.timelines[id]?.events.findLast((event) => event.id.startsWith("$"));
+  const last = lastEvent(id);
   if (last) markRead(id, last.id);
-  document.querySelector(".timeline")?.scrollTo({ top: 0 });
+  timeline()?.scrollTo({ top: 0 });
+}
+
+function stepSpace(direction: 1 | -1) {
+  const ids = [undefined, ...topSpaces().map((space) => space.id)];
+  const next = ids.indexOf(spaceId()) + direction;
+  if (next >= 0 && next < ids.length) setSpaceId(ids[next]);
+}
+
+function markSpaceRead() {
+  for (const room of roomsInSpace(spaceId())) {
+    const last = lastEvent(room.id);
+    if (room.unread > 0 && last) markRead(room.id, last.id);
+  }
+}
+
+const scrollTimeline = (direction: 1 | -1) => {
+  const scroller = timeline();
+  scroller?.scrollBy({ top: direction * scroller.clientHeight * 0.85 });
+};
+
+function jumpToUnread() {
+  const id = roomId();
+  if (!id || !state.rooms[id]) return;
+  const divider = document.querySelector(".room-main .new-divider");
+  if (divider) return divider.scrollIntoView({ block: "start" });
+  const read = state.receipts[id]?.[session()?.userId ?? ""]?.eventId;
+  if (read && state.rooms[id].unread > 0) jumpToEvent(id, read);
 }
 
 const click = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
 
+const composer = () => document.querySelector<HTMLTextAreaElement>(".room-main .composer textarea");
+
+const lastRoom = () => recent().find((id) => state.rooms[id]);
+
+const handlers: Record<ActionId, () => void> = {
+  switcher: () => {
+    setSheetOpen(false);
+    setSwitcherOpen(!switcherOpen());
+  },
+  shortcuts: () => {
+    setSwitcherOpen(false);
+    setSheetOpen(!sheetOpen());
+  },
+  previousRoom: () => step(-1, false),
+  nextRoom: () => step(1, false),
+  previousUnread: () => step(-1, true),
+  nextUnread: () => step(1, true),
+  previousSpace: () => stepSpace(-1),
+  nextSpace: () => stepSpace(1),
+  mentions: () => goToRoom(page() === "mentions" ? lastRoom() : "mentions"),
+  searchRoom: () => openSearch(roomId()),
+  searchAll: () => openSearch(),
+  settings: () => (settingsTarget() ? closeSettings() : openSettings()),
+  markRead: readAndJump,
+  markAllRead: markSpaceRead,
+  scrollUp: () => scrollTimeline(-1),
+  scrollDown: () => scrollTimeline(1),
+  oldestUnread: jumpToUnread,
+  focusComposer: () => composer()?.focus(),
+  members: () => setSetting("membersByDefault", !membersByDefault()),
+  pins: () => click(".room-header .pins-button"),
+  upload: () => click(".room-main .composer [aria-label='Upload files']"),
+  emoji: () => openComposerPicker("emoji"),
+  gifs: () => openComposerPicker("gifs"),
+  stickers: () => openComposerPicker("stickers"),
+};
+
+const switcherActions: SwitcherAction[] = [
+  { id: "searchAll", icon: TextSearch, run: handlers.searchAll },
+  { id: "mentions", icon: AtSign, run: handlers.mentions },
+  { id: "markAllRead", icon: CheckCheck, run: handlers.markAllRead },
+  { id: "members", icon: Users, room: true, run: handlers.members },
+  { id: "pins", icon: Pin, room: true, run: handlers.pins },
+  { id: "upload", icon: Upload, room: true, run: handlers.upload },
+  { id: "settings", icon: Settings, run: handlers.settings },
+  { id: "shortcuts", icon: Keyboard, run: handlers.shortcuts },
+];
+
+const typingTarget = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
+const passThrough = /^(Shift\+)?(Escape|Tab|PageUp|PageDown|F\d+)$/;
+
+const overlayKeys: ActionId[] = ["switcher", "shortcuts"];
+
+function blocked(id: ActionId, combo: string, event: KeyboardEvent) {
+  if (isAsking() || state.verification) return true;
+  if (settingsTarget()) return id !== "settings";
+  if (switcherOpen() || sheetOpen()) return !overlayKeys.includes(id);
+  if (!hasModifier(combo) && !passThrough.test(combo) && typingTarget(event.target)) return true;
+  if (id === "focusComposer") {
+    const active = document.activeElement;
+    return !!active && active !== document.body && !active.matches(".message");
+  }
+  return false;
+}
+
 export function Shortcuts() {
   const onKey = (event: KeyboardEvent) => {
-    if (event.isComposing) return;
-    const modKey = isMac ? event.metaKey : event.ctrlKey;
-    const key = event.key.toLowerCase();
-    if (modKey && !event.altKey && key === "k") {
-      event.preventDefault();
-      setSheetOpen(false);
-      setSwitcherOpen(!switcherOpen());
-    } else if (modKey && (key === "/" || event.code === "Slash")) {
-      event.preventDefault();
-      setSwitcherOpen(false);
-      setSheetOpen(!sheetOpen());
-    } else if (switcherOpen() || sheetOpen()) {
-      return;
-    } else if (event.altKey && !modKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-      event.preventDefault();
-      step(event.key === "ArrowDown" ? 1 : -1, event.shiftKey);
-    } else if (modKey && !event.altKey && key === "f") {
-      event.preventDefault();
-      openSearch(event.shiftKey ? undefined : roomId());
-    } else if (modKey && !event.shiftKey && key === "e") {
-      event.preventDefault();
-      click(".composer [aria-label='Emoji']");
-    } else if (modKey && event.shiftKey && key === "u") {
-      event.preventDefault();
-      click(".composer [aria-label='Upload files']");
-    } else if (event.key === "Escape" && !event.defaultPrevented && !event.ctrlKey && !event.altKey) {
-      readAndJump();
-    }
+    if (event.isComposing || event.defaultPrevented) return;
+    const combo = comboOf(event);
+    const action = combo && actionFor(combo);
+    if (!action || blocked(action.id, combo, event)) return;
+    event.preventDefault();
+    handlers[action.id]();
   };
 
   createEffect(
-    on(roomId, (id) => {
-      if (!id) return;
-      const next = [id, ...recent().filter((entry) => entry !== id)].slice(0, recentLimit);
-      setRecent(next);
-      localStorage.setItem(recentKey, JSON.stringify(next));
-    }),
+    on(roomId, (id) => id && rememberRoom(id)),
   );
 
   addEventListener("keydown", onKey);
@@ -327,7 +237,7 @@ export function Shortcuts() {
   return (
     <>
       <Show when={switcherOpen()}>
-        <Switcher />
+        <Switcher actions={switcherActions} onClose={() => setSwitcherOpen(false)} />
       </Show>
       <Show when={sheetOpen()}>
         <Sheet />

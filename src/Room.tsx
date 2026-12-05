@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Check, ChevronLeft, Lock, Settings, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
@@ -12,8 +12,11 @@ import { openProfile, openUserMenu, powerLevel, usernameFor } from "./Profile";
 import { openRoomSettings } from "./SettingsHost";
 import { ThreadPanel } from "./Thread";
 import { Timeline } from "./Timeline";
+import { EmojiText } from "./Twemoji";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
+
+const roomMin = 480;
 
 function MemberSkeleton() {
   return (
@@ -73,7 +76,7 @@ function MemberList(props: { roomId: string }) {
                   >
                     <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} presence={member.id} />
                     <span class="member-name">
-                      {member.name}
+                      <EmojiText text={member.name} />
                       <Show when={usernameFor(member.id, member.name)}>
                         {(username) => <span class="member-username">{username()}</span>}
                       </Show>
@@ -95,7 +98,9 @@ function Invite(props: { roomId: string }) {
   return (
     <div class="invite">
       <Avatar id={room().id} name={room().name} mxc={room().avatar} size={88} square={!room().dm} />
-      <h2>{room().name}</h2>
+      <h2>
+        <EmojiText text={room().name} />
+      </h2>
       <div class="invite-actions">
         <button class="button" onClick={() => leaveRoom(props.roomId)}>
           <X size={18} />
@@ -110,15 +115,29 @@ function Invite(props: { roomId: string }) {
   );
 }
 
+export const BackButton = () => (
+  <button class="icon-button room-back" onClick={() => goToRoom(undefined)} aria-label="Back">
+    <ChevronLeft size={22} />
+  </button>
+);
+
 export function RoomView(props: { roomId: string; membersOpen: boolean; onToggleMembers: () => void }) {
   const room = () => state.rooms[props.roomId]!;
+  const [bodyWidth, setBodyWidth] = createSignal(Infinity);
+  const overlay = createMemo<boolean>(
+    (previous) => (membersPane.dragging() ? previous : bodyWidth() - membersPane.width() < roomMin),
+    false,
+  );
+  const measure = (element: HTMLDivElement) => {
+    const observer = new ResizeObserver(([entry]) => setBodyWidth(entry!.contentRect.width));
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  };
 
   return (
     <section class="room">
       <header class="room-header">
-        <button class="icon-button room-back" onClick={() => goToRoom(undefined)} aria-label="Back">
-          <ChevronLeft size={22} />
-        </button>
+        <BackButton />
         <Avatar
           id={room().dmUser ?? room().id}
           name={room().name}
@@ -126,7 +145,9 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           size={28}
           square={!room().dm}
         />
-        <h2>{room().name}</h2>
+        <h2>
+          <EmojiText text={room().name} />
+        </h2>
         <Show when={room().encrypted}>
           <Lock size={14} class="room-lock" aria-label="Encrypted" />
         </Show>
@@ -158,7 +179,11 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
         </div>
       </header>
       <Show when={!room().invite} fallback={<Invite roomId={props.roomId} />}>
-        <div class="room-body" classList={{ "collapsing-members": membersPane.collapsing() }}>
+        <div
+          ref={measure}
+          class="room-body"
+          classList={{ "collapsing-members": membersPane.collapsing(), "overlay-members": overlay() }}
+        >
           <div class="room-main">
             <Timeline roomId={props.roomId} name={room().name} />
             <Composer roomId={props.roomId} name={room().name} />

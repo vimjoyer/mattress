@@ -3,8 +3,6 @@
   z-index: 40;
   display: flex;
   flex-direction: column;
-  width: min(24rem, calc(100vw - 2rem));
-  max-height: min(32rem, 70vh);
   border: 1px solid var(--surface-raised);
   border-radius: var(--corner);
   background: var(--bg-mid);
@@ -62,20 +60,49 @@
 
 .pinned-text {
   display: grid;
+  flex: 1;
   min-width: 0;
   gap: 0.1rem;
+  padding-right: 1.75rem;
 }
 
 .pinned-head {
   display: flex;
   align-items: baseline;
   gap: 0.45rem;
+  min-width: 0;
   font-size: 0.85rem;
 }
 
+.pinned-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pinned-head time {
+  flex: none;
   color: var(--gray);
   font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.pinned-missing {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--gray);
+  font-size: 0.88rem;
+}
+
+.pinned-missing-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-raised);
 }
 
 .pinned-preview {

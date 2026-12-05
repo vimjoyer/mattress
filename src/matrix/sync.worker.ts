@@ -967,7 +967,9 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
 }
 
 async function fetchEvent(roomId: string, eventId: string) {
+  await olmReady;
   const event = await api<RawEvent>(`/_matrix/client/v3/rooms/${encode(roomId)}/event/${encode(eventId)}`)
+    .then((raw) => (olm ? olm.decrypt(roomId, raw) : raw))
     .then(normalize)
     .catch(() => null);
   post({ type: "event", roomId, eventId, event });

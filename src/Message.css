@@ -173,6 +173,11 @@
   text-overflow: ellipsis;
 }
 
+.reaction-key .twemoji {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .reaction-image {
   width: 1.1rem;
   height: 1.1rem;
@@ -421,6 +426,12 @@
 
 .body.jumbo .inline-image {
   height: 3rem;
+}
+
+:root[data-density="cozy"] .body.jumbo .twemoji {
+  width: 3rem;
+  height: 3rem;
+  margin-inline-end: 0.25rem;
 }
 
 .spoiler {
@@ -866,7 +877,8 @@
   font-size: inherit;
 }
 
-.reaction-tooltip-emoji .reaction-image {
+.reaction-tooltip-emoji .reaction-image,
+.reaction-tooltip-emoji .reaction-key .twemoji {
   width: 2.25rem;
   height: 2.25rem;
 }
@@ -874,4 +886,20 @@
 .reaction-tooltip-text strong {
   color: var(--text);
   font-weight: 650;
+}
+
+.message:focus {
+  outline: none;
+}
+
+.message:focus-visible {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+@container (max-width: 22rem) {
+  .toolbar-emoji,
+  .toolbar-divider {
+    display: none;
+  }
 }

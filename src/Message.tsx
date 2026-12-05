@@ -40,6 +40,7 @@ import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { InlineEditor, insertMention } from "./Composer";
 import { openSource } from "./Devtools";
+import { confirmDelete } from "./dialog";
 import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./compose";
 import { findUnicode } from "./emoji";
 import { openEmojiPicker } from "./EmojiPicker";
@@ -51,6 +52,7 @@ import { emojiUrl, sourceOf } from "./matrix/media";
 import { latestContent, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
+import { keyName } from "./keymap";
 import { FileCard, Image, Video } from "./Media";
 import { openMenu, type MenuItem } from "./menu";
 import { Poll, pollOf, pollText } from "./Poll";
@@ -77,6 +79,7 @@ import {
   urlPreviews,
   viewSource,
 } from "./settings";
+import { emojify, emojiOnly, EmojiText } from "./Twemoji";
 import "./Message.css";
 
 const undecryptableText: Record<Undecryptable, string> = {
@@ -187,8 +190,6 @@ const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? 
 const stripReplyFallback = (body: string) =>
   body.startsWith("> ") ? body.replace(/^(> .*\n)+\n?/, "") : body;
 
-const emojiOnly = /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s){1,40}$/u;
-
 const isHtml = (content: Record<string, any>) =>
   content.format === "org.matrix.custom.html" && typeof content.formatted_body === "string";
 
@@ -197,6 +198,11 @@ const textOf = (content: Record<string, any>) =>
 
 export function eventPreview(event: TimelineEvent, related?: Relations) {
   if (event.redacted || related?.redacted[event.id]) return "Message deleted";
+  if (event.type === "m.room.encrypted") return "Encrypted message";
+  if (event.type === "m.reaction") {
+    const key = event.content["m.relates_to"]?.key;
+    return typeof key === "string" && !key.startsWith("mxc://") ? `Reacted ${key}` : "Reaction";
+  }
   const content = related ? latestContent(event, related) : event.content;
   const poll = pollOf(content);
   if (poll) return `Poll: ${pollText(poll.question)}`;
@@ -261,9 +267,9 @@ function RichText(props: { content: Record<string, any> }) {
   const body = createMemo(() => stripReplyFallback(String(props.content.body ?? "")));
   const nodes = createMemo(() => {
     const source = html();
-    return [
-      ...(source === undefined ? linkify(body()) : sanitize(source, session()?.userId ?? "")).childNodes,
-    ];
+    const fragment = source === undefined ? linkify(body()) : sanitize(source, session()?.userId ?? "");
+    emojify(fragment);
+    return [...fragment.childNodes];
   });
   return <>{nodes()}</>;
 }
@@ -323,7 +329,7 @@ function Body(props: { event: TimelineEvent; name: string }) {
             onClick={(event) => onBodyClick(event, view.roomId)}
           >
             <Show when={content().msgtype === "m.emote"}>
-              <span class="emote">* {props.name} </span>
+              <span class="emote">* <EmojiText text={props.name} /> </span>
             </Show>
             <RichText content={content()} />
             <Show when={edit()}>
@@ -433,7 +439,7 @@ function ReplyPreview(props: { eventId: string }) {
               size={16}
             />
             <span class="reply-sender" style={{ color: colorFor(event().sender) }}>
-              {nameOf(view.roomId, event().sender)}
+              <EmojiText text={nameOf(view.roomId, event().sender)} />
             </span>
             <Username userId={event().sender} name={nameOf(view.roomId, event().sender)} />
             <Show when={preview() === "Image"}>
@@ -453,7 +459,14 @@ export function ReactionKey(props: { value: string }) {
     ({ mxc, animated }) => emojiUrl(mxc, animated),
   );
   return (
-    <Show when={props.value.startsWith("mxc://")} fallback={<span class="reaction-key">{props.value}</span>}>
+    <Show
+      when={props.value.startsWith("mxc://")}
+      fallback={
+        <span class="reaction-key">
+          <EmojiText text={props.value} />
+        </span>
+      }
+    >
       <img class="reaction-image" src={url()} alt="" />
     </Show>
   );
@@ -514,7 +527,9 @@ function ReactionTooltip(props: { anchor: HTMLElement; reaction: Reaction; roomI
           <For each={shown()}>
             {(name, index) => (
               <>
-                <strong>{name}</strong>
+                <strong>
+                  <EmojiText text={name} />
+                </strong>
                 {index() < shown().length - 2 || (index() === shown().length - 2 && others() > 0)
                   ? ", "
                   : index() === shown().length - 2
@@ -661,6 +676,50 @@ function menuItems(view: View, event: TimelineEvent): MenuItem[] {
       ? [{ label: "Delete", icon: Trash2, danger: true, action: () => redact(view.roomId, event.id) }]
       : []),
   ];
+}
+
+function stepMessage(article: HTMLElement, view: View, step: 1 | -1) {
+  const messages = [...(article.closest(".timeline")?.querySelectorAll<HTMLElement>(".message") ?? [])];
+  const next = messages[messages.indexOf(article) + step];
+  if (!next) return step > 0 && focusComposer(view);
+  next.focus({ preventScroll: true });
+  next.scrollIntoView({ block: "nearest" });
+}
+
+async function deleteSelected(view: View, event: TimelineEvent, ask: boolean) {
+  const confirmed =
+    !ask || (await confirmDelete({ title: "Delete message", preview: eventPreview(event, view.related), confirm: "Delete" }));
+  if (confirmed) redact(view.roomId, event.id);
+}
+
+function messageKey(view: View, event: TimelineEvent, key: KeyboardEvent & { currentTarget: HTMLElement }, actionable: boolean) {
+  const article = key.currentTarget;
+  const name = key.key === "+" ? "Plus" : keyName(key);
+  const moves: Record<string, () => void> = {
+    ArrowUp: () => stepMessage(article, view, -1),
+    ArrowDown: () => stepMessage(article, view, 1),
+    Escape: () => focusComposer(view),
+  };
+  const actions: Record<string, () => unknown> = {
+    E: () => isEditable(event) && setEditing(event),
+    R: () => startReply(view, event),
+    T: () => !view.thread && !threadOf(event) && startThread(view.roomId, event),
+    P: () => pinItem(view.roomId, event.id).action(),
+    C: () => copy(textOf(latestContent(event, view.related))),
+    Plus: () =>
+      pickReaction(
+        article.querySelector<HTMLElement>(".toolbar [aria-label='Add reaction']") ?? article,
+        view.roomId,
+        view.related,
+        event.id,
+      ),
+    Delete: () => isOwn(event) && deleteSelected(view, event, !key.shiftKey),
+    Backspace: () => isOwn(event) && deleteSelected(view, event, !key.shiftKey),
+  };
+  const run = moves[name ?? ""] ?? (actionable ? actions[name ?? ""] : undefined);
+  if (!run) return;
+  key.preventDefault();
+  run();
 }
 
 type ToolProps = {
@@ -907,6 +966,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
       <Show when={isMessage(props.event)} fallback={<Notice event={props.event} name={name()} />}>
         <article
           class="message"
+          tabIndex={-1}
           data-id={props.event.id}
           classList={{
             head: head(),
@@ -914,6 +974,15 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             hovered: view.hovered(props.event.id),
             sending: props.event.status === "sending",
             failed: props.event.status === "failed",
+          }}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
+            messageKey(view, props.event, event, actionable());
+          }}
+          onClick={(event) => {
+            if (!event.altKey || !actionable()) return;
+            event.preventDefault();
+            view.markUnread(props.event.id);
           }}
           onContextMenu={(event) => {
             if (!actionable() || getSelection()?.toString() || (event.target as HTMLElement).closest("a"))
@@ -944,7 +1013,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
                   style={{ color: colorFor(props.event.sender) }}
                   onClick={profile}
                 >
-                  {name()}
+                  <EmojiText text={name()} />
                 </button>
                 <Username userId={props.event.sender} name={name()} />
                 <Show when={role()}>
@@ -1022,7 +1091,9 @@ function ThreadSummary(props: { event: TimelineEvent }) {
           {(reply) => (
             <>
               <span class="thread-latest">
-                <b style={{ color: colorFor(reply().sender) }}>{nameOf(view.roomId, reply().sender)}</b>{" "}
+                <b style={{ color: colorFor(reply().sender) }}>
+                  <EmojiText text={nameOf(view.roomId, reply().sender)} />
+                </b>{" "}
                 {eventPreview(reply(), view.related)}
               </span>
               <time title={fullTimeFormat().format(reply().ts)}>{ago(reply().ts)}</time>

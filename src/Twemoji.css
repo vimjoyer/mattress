@@ -1,0 +1,6 @@
+.twemoji {
+  width: min(1.375em, 1lh);
+  height: min(1.375em, 1lh);
+  object-fit: contain;
+  vertical-align: bottom;
+}

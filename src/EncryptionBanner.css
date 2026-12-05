@@ -44,6 +44,7 @@
   font-weight: 650;
 }
 
+.key-banner-text strong,
 .key-banner-text span {
   overflow: hidden;
   color: var(--text-faint);

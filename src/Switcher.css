@@ -1,0 +1,239 @@
+.switcher-backdrop {
+  padding-top: 12vh;
+}
+
+.switcher {
+  display: grid;
+  width: min(35rem, 100%);
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--floating, var(--bg-mid));
+  box-shadow: 0 0 0 1px var(--line), 0 24px 64px rgb(0 0 0 / 0.55);
+  animation: dialog-in 0.16s var(--ease);
+}
+
+.switcher-search {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 3.25rem;
+  margin: 0.6rem 0.6rem 0.2rem;
+  padding: 0 0.9rem;
+  border-radius: var(--corner);
+  background: var(--surface);
+  color: var(--gray);
+  cursor: text;
+}
+
+.switcher-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 1.05rem;
+  outline: none;
+}
+
+.switcher-search input::placeholder {
+  color: var(--gray);
+}
+
+.switcher-list {
+  display: flex;
+  flex-direction: column;
+  height: min(23.6rem, 56dvh);
+  padding: 0.2rem 0.6rem 0.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.switcher-heading {
+  flex: none;
+  padding: 0.7rem 0.6rem 0.3rem;
+  color: var(--gray);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.switcher-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  height: 2.75rem;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: var(--text-soft);
+  font-size: 0.97rem;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.switcher-item.unread {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.switcher-item.active {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--text);
+}
+
+.switcher-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--corner-small);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.switcher-item.active .switcher-icon {
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  color: var(--text);
+}
+
+.switcher-text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.switcher-name {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.switcher-context {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray);
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.switcher-mark {
+  background: none;
+  color: var(--accent);
+}
+
+.switcher-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.55rem;
+  margin-left: auto;
+}
+
+.switcher-keys {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.switcher-keys kbd,
+.switcher-footer kbd {
+  min-width: 1.25rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-faint);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-align: center;
+}
+
+.switcher-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.switcher-enter {
+  color: var(--accent);
+}
+
+.switcher-empty {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  color: var(--gray);
+}
+
+.switcher-footer {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.55rem 1.1rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  color: var(--gray);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.switcher-hint,
+.switcher-prefix {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+
+.switcher-prefixes {
+  display: flex;
+  gap: 0.2rem;
+  margin-left: auto;
+}
+
+.switcher-prefix {
+  height: 1.7rem;
+  padding: 0 0.45rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.switcher-prefix:hover {
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.switcher-prefix.active {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--text);
+}
+
+.switcher-prefix.active kbd {
+  color: var(--accent);
+}
+
+@media (max-width: 559px) {
+  .switcher-hint {
+    display: none;
+  }
+
+  .switcher-prefixes {
+    margin: 0 auto;
+  }
+}
