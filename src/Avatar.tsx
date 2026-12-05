@@ -2,6 +2,7 @@ import { createResource, Show } from "solid-js";
 import { colorFor } from "./colors";
 import { mediaUrl } from "./matrix/media";
 import { PresenceDot } from "./Presence";
+import { animatedEmoji } from "./settings";
 import "./Avatar.css";
 
 const initial = (name: string) =>
@@ -16,8 +17,8 @@ export function Avatar(props: {
   presence?: string;
 }) {
   const [url] = createResource(
-    () => (props.mxc ? { mxc: props.mxc, size: props.size } : undefined),
-    ({ mxc, size }) => mediaUrl(mxc, Math.min(size * 2, 512)),
+    () => (props.mxc ? { mxc: props.mxc, size: props.size, animated: animatedEmoji() } : undefined),
+    ({ mxc, size, animated }) => mediaUrl(mxc, Math.min(size * 2, 512), "crop", animated),
   );
 
   const avatar = () => (

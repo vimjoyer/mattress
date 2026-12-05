@@ -1,5 +1,6 @@
 import { highlight } from "./highlight";
-import { mediaUrl } from "./matrix/media";
+import { emojiUrl } from "./matrix/media";
+import { animatedEmoji } from "./settings";
 
 const kept = new Set([
   "a",
@@ -117,7 +118,7 @@ function emote(source: Element) {
   element.className = "inline-image";
   element.alt = source.getAttribute("alt") ?? "";
   element.title = source.getAttribute("title") ?? element.alt;
-  void mediaUrl(src, 64, "scale").then((url) => url && (element.src = url));
+  void emojiUrl(src, animatedEmoji()).then((url) => url && (element.src = url));
   return element;
 }
 

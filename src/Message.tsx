@@ -45,7 +45,7 @@ import { linkify, plainText, sanitize } from "./html";
 import { fetchEvent, memberOf, react, redact, setPinned, state } from "./matrix/client";
 import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
-import { mediaUrl } from "./matrix/media";
+import { emojiUrl } from "./matrix/media";
 import { latestContent, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
@@ -56,8 +56,11 @@ import { LinkPreviews } from "./Preview";
 import { openProfile, powerLevel, roleOf } from "./Profile";
 import { openSettings } from "./SettingsHost";
 import {
+  animatedEmoji,
   bigEmoji,
   density,
+  encryptedImages,
+  encryptedUrlPreviews,
   fullTimeFormat,
   groupMinutes,
   learnReactions,
@@ -69,6 +72,7 @@ import {
   showReadReceipts,
   showUsernames,
   timeFormat,
+  urlPreviews,
   viewSource,
 } from "./settings";
 import "./Message.css";
@@ -286,6 +290,7 @@ function Body(props: { event: TimelineEvent; name: string }) {
   const content = createMemo(() => latestContent(props.event, view.related));
   const text = () => stripReplyFallback(String(content().body ?? ""));
   const deleted = () => props.event.redacted || view.related.redacted[props.event.id];
+  const blocked = () => !!state.rooms[view.roomId]?.encrypted && !encryptedImages();
   return (
     <Switch
       fallback={
@@ -353,6 +358,7 @@ function Body(props: { event: TimelineEvent; name: string }) {
         <Image
           event={props.event}
           content={content()}
+          blocked={blocked()}
           onOpen={() => openLightbox(view.roomId, props.event.id, [...view.byId().values()])}
         />
       </Match>
@@ -417,8 +423,8 @@ function ReplyPreview(props: { eventId: string }) {
 
 function ReactionKey(props: { value: string }) {
   const [url] = createResource(
-    () => (props.value.startsWith("mxc://") ? props.value : undefined),
-    (mxc) => mediaUrl(mxc, 64, "scale"),
+    () => (props.value.startsWith("mxc://") ? { mxc: props.value, animated: animatedEmoji() } : undefined),
+    ({ mxc, animated }) => emojiUrl(mxc, animated),
   );
   return (
     <Show when={props.value.startsWith("mxc://")} fallback={<span class="reaction-key">{props.value}</span>}>
@@ -770,7 +776,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
   const previewable = () =>
     !props.event.redacted &&
     !view.related.redacted[props.event.id] &&
-    !state.rooms[view.roomId]?.encrypted &&
+    (state.rooms[view.roomId]?.encrypted ? encryptedUrlPreviews() : urlPreviews()) &&
     ["m.text", "m.notice", "m.emote"].includes(latestContent(props.event, view.related).msgtype);
   const role = () => roleOf(powerLevel(state.rooms[view.roomId], props.event.sender));
   const mentioned = createMemo(() => {

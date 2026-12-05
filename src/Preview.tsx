@@ -3,6 +3,7 @@ import { Play } from "lucide-solid";
 import { loadPreview, state } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { LinkPreview } from "./matrix/types";
+import { mediaBounds } from "./Media";
 import { externalEmbeds } from "./settings";
 import { observeVisible } from "./visible";
 import "./Preview.css";
@@ -111,7 +112,7 @@ function Card(props: { url: string; preview: LinkPreview }) {
           href={props.url}
           target="_blank"
           rel="noreferrer noopener"
-          style={imageBox(props.preview, 420, 340)}
+          style={imageBox(props.preview, mediaBounds().width, mediaBounds().height)}
         >
           <PreviewImage mxc={props.preview.image!} size={800} />
         </a>
