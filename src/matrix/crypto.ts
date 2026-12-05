@@ -26,7 +26,7 @@ import {
   VerificationMethod,
   type VerificationRequest,
 } from "@matrix-org/matrix-sdk-crypto-wasm";
-import { type authed, passwordAuth, type Session } from "./api";
+import { type authed, MatrixError, passwordAuth, type Session } from "./api";
 import { cryptoStoreName, readCache, writeCache } from "./cache";
 import {
   decodeRecoveryKey,
@@ -468,18 +468,7 @@ async function useBackupKey(base64: string) {
   await machine.importBackedUpRoomKeys(keys, () => {}, info.version);
 }
 
-export async function setupRecovery(password: string, reset = false) {
-  const crossSigning = await machine.crossSigningStatus();
-  if (reset || !crossSigning.hasMaster || !crossSigning.hasSelfSigning || !crossSigning.hasUserSigning) {
-    const bootstrap = await machine.bootstrapCrossSigning(true);
-    await send(bootstrap.uploadKeysRequest as KeysUploadRequest | undefined);
-    await api("/_matrix/client/v3/keys/device_signing/upload", {
-      method: "POST",
-      body: JSON.stringify({ ...JSON.parse(bootstrap.uploadSigningKeysRequest.body), auth: passwordAuth(session.userId, password) }),
-    });
-    await send(bootstrap.uploadSignaturesRequest);
-  }
-
+async function createBackup() {
   const backupKey = BackupDecryptionKey.createRandomKey();
   const authData = { public_key: backupKey.megolmV1PublicKey.publicKeyBase64 };
   const signatures = JSON.parse((await machine.sign(JSON.stringify(authData))).asJSON());
@@ -489,6 +478,41 @@ export async function setupRecovery(password: string, reset = false) {
   });
   await machine.saveBackupDecryptionKey(backupKey, version);
   await machine.enableBackupV1(authData.public_key, version);
+  return backupKey;
+}
+
+export async function setupRecovery(password: string, reset = false) {
+  const crossSigning = await machine.crossSigningStatus();
+  const complete = crossSigning.hasMaster && crossSigning.hasSelfSigning && crossSigning.hasUserSigning;
+  if (!reset && !complete) {
+    await machine.updateTrackedUsers([me()]);
+    await send(machine.queryKeysForUsers([me()]));
+    if (await machine.getIdentity(me())) throw new Error("Restore with your recovery key or verify this session first");
+  }
+  const current = await api<BackupInfo>("/_matrix/client/v3/room_keys/version").catch((error) => {
+    if (error instanceof MatrixError && error.status === 404) return undefined;
+    throw error;
+  });
+  const saved = await machine.getBackupKeys();
+  const reusable =
+    current &&
+    saved.backupVersion === current.version &&
+    saved.decryptionKey?.megolmV1PublicKey.publicKeyBase64 === current.auth_data.public_key
+      ? { key: saved.decryptionKey, version: current.version }
+      : undefined;
+  if (!reset && current && !reusable) throw new Error("Restore with your recovery key first");
+
+  if (reset || !complete) {
+    const bootstrap = await machine.bootstrapCrossSigning(true);
+    await send(bootstrap.uploadKeysRequest as KeysUploadRequest | undefined);
+    await api("/_matrix/client/v3/keys/device_signing/upload", {
+      method: "POST",
+      body: JSON.stringify({ ...JSON.parse(bootstrap.uploadSigningKeysRequest.body), auth: passwordAuth(session.userId, password) }),
+    });
+    await send(bootstrap.uploadSignaturesRequest);
+  }
+
+  const backupKey = (!reset && reusable?.key) || (await createBackup());
 
   const key = randomBytes(32);
   const id = [...randomBytes(16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
