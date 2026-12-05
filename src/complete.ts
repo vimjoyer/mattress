@@ -4,6 +4,7 @@ import { fuzzy } from "./fuzzy";
 import { linkHtml, type Link } from "./markdown";
 import { sortedRooms, state } from "./matrix/client";
 import { session } from "./matrix/session";
+import { usernameFor } from "./Profile";
 
 export type Mention = Link & { userId?: string; room?: boolean };
 
@@ -13,6 +14,7 @@ export type Item = {
   key: string;
   kind: Kind;
   label: string;
+  username?: string;
   marks: number[];
   detail?: string;
   insert: string;
@@ -108,6 +110,7 @@ function users(roomId: string, context: Context): Item[] {
       key: person.id,
       kind: "user",
       label: person.name,
+      username: usernameFor(person.id, person.name),
       marks,
       detail: person.id,
       insert: context.raw ? person.id : `@${person.name}`,

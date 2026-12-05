@@ -76,6 +76,34 @@
   color: var(--yellow);
 }
 
+.switcher-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--corner-small);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.switcher-keys {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.switcher-keys kbd {
+  padding: 0.05rem 0.4rem;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--gray);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
 .switcher-detail {
   overflow: hidden;
   color: var(--gray);

@@ -255,6 +255,9 @@ export function Editor(props: {
                     <For each={splitMarks(item.label, item.marks)}>
                       {(part) => (part.mark ? <mark>{part.text}</mark> : part.text)}
                     </For>
+                    <Show when={item.username}>
+                      <span class="completion-username">{item.username}</span>
+                    </Show>
                   </span>
                   <span class="completion-detail">{item.detail}</span>
                 </button>

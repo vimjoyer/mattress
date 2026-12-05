@@ -330,6 +330,12 @@
   text-overflow: ellipsis;
 }
 
+.member .member-username {
+  margin-left: 0.4rem;
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
 .invite {
   display: grid;
   align-content: center;

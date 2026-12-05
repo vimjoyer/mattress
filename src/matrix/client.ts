@@ -11,9 +11,10 @@ type State = {
   profile: Member;
   status: Status;
   packs: Record<string, Pack[]>;
+  ignored: string[];
 };
 
-const empty = (): State => ({ rooms: {}, timelines: {}, members: {}, profile: {}, status: "connecting", packs: {} });
+const empty = (): State => ({ rooms: {}, timelines: {}, members: {}, profile: {}, status: "connecting", packs: {}, ignored: [] });
 
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
@@ -58,6 +59,9 @@ function handle(event: WorkerEvent) {
       break;
     case "profile":
       setState("profile", reconcile(event.profile));
+      break;
+    case "ignored":
+      setState("ignored", event.users);
       break;
     case "packs":
       setState("packs", event.scope, event.packs);

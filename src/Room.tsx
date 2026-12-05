@@ -3,7 +3,7 @@ import { Check, Lock, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { joinRoom, leaveRoom, loadMembers, state } from "./matrix/client";
-import { openProfile, powerLevel } from "./Profile";
+import { openProfile, openUserMenu, powerLevel, usernameFor } from "./Profile";
 import { Timeline } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
@@ -58,9 +58,15 @@ function MemberList(props: { roomId: string }) {
                     type="button"
                     class="member"
                     onClick={(event) => openProfile(member.id, event.currentTarget, props.roomId, "left")}
+                    onContextMenu={(event) => openUserMenu(event, member.id, props.roomId)}
                   >
                     <Avatar id={member.id} name={member.name} mxc={member.avatar} size={32} />
-                    <span>{member.name}</span>
+                    <span>
+                      {member.name}
+                      <Show when={usernameFor(member.id, member.name)}>
+                        {(username) => <span class="member-username">{username()}</span>}
+                      </Show>
+                    </span>
                   </button>
                 )}
               </For>

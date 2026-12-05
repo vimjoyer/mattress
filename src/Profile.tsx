@@ -1,13 +1,15 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { AtSign, Check, Copy, LoaderCircle, MessageCircle, Shield, ShieldCheck } from "lucide-solid";
+import { AtSign, Check, Copy, EyeOff, LoaderCircle, MessageCircle, Shield, ShieldCheck } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { insertMention } from "./Composer";
-import { openDirect, sortedRooms, state } from "./matrix/client";
+import { setIgnored } from "./commands";
+import { memberOf, openDirect, sortedRooms, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { Room } from "./matrix/types";
-import { goToRoom } from "./nav";
+import { openMenu, type MenuItem } from "./menu";
+import { goToRoom, roomId as currentRoom } from "./nav";
 import { dismiss, place, type Side } from "./popover";
 import "./Profile.css";
 
@@ -75,14 +77,12 @@ function ProfileCard() {
   };
 
   const openChat = async () => {
-    const userId = request()!.userId;
     setOpening(true);
-    const roomId = await openDirect(userId);
+    const roomId = await messageUser(request()!.userId);
     setOpening(false);
     if (roomId) {
       restoreFocus = undefined;
       setRequest(undefined);
-      goToRoom(roomId);
     }
   };
 
@@ -200,5 +200,38 @@ function ProfileCard() {
   );
 }
 
+export const showUsernames = () => false;
+
+export const usernameFor = (userId: string, name: string) => {
+  const username = localpart(userId);
+  return showUsernames() && name.toLowerCase() !== username.toLowerCase() ? username : undefined;
+};
+
 export const canSendState = (room: Room | undefined, userId: string, type: string) =>
   powerLevel(room, userId) >= (room?.power?.events?.[type] ?? room?.power?.stateDefault ?? 50);
+
+export async function messageUser(userId: string) {
+  const roomId = await openDirect(userId);
+  if (roomId) goToRoom(roomId);
+  return roomId;
+}
+
+export function openUserMenu(event: MouseEvent, userId: string, roomId?: string) {
+  event.preventDefault();
+  const me = session()?.userId;
+  const name = (roomId ? memberOf(roomId, userId).name : undefined) ?? localpart(userId);
+  const ignored = state.ignored.includes(userId);
+  const items: MenuItem[] = [
+    ...(roomId && roomId === currentRoom()
+      ? [{ label: "Mention", icon: AtSign, action: () => insertMention(userId, name) }]
+      : []),
+    ...(userId !== me ? [{ label: "Message", icon: MessageCircle, action: () => void messageUser(userId) }] : []),
+    { label: "Copy user ID", icon: Copy, action: () => void navigator.clipboard.writeText(userId).catch(() => {}) },
+    ...(userId !== me
+      ? [{ label: ignored ? "Unignore" : "Ignore", icon: EyeOff, danger: !ignored, action: () => void setIgnored(userId, !ignored) }]
+      : []),
+  ];
+  const rect = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+  const keyboard = event.clientX === 0 && event.clientY === 0 && rect;
+  openMenu({ x: keyboard ? rect.left : event.clientX, y: keyboard ? rect.bottom : event.clientY, items });
+}

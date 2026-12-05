@@ -1,17 +1,18 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { CornerDownLeft, Search } from "lucide-solid";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { AtSign, CornerDownLeft, Search, TextSearch, type LucideProps } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { fuzzy, splitMarks, type FuzzyMatch } from "./fuzzy";
 import { markRead, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
-import { goToRoom, roomId } from "./nav";
+import { goToRoom, openSearch, roomId } from "./nav";
 import "./Dialog.css";
 import "./Shortcuts.css";
 
 const recentKey = "mattress.recent";
 const recentLimit = 40;
 
-type Match = FuzzyMatch & { room: Room };
+type Action = { id: string; label: string; icon: (props: LucideProps) => JSX.Element; keys?: string[]; run: () => void };
+type Match = FuzzyMatch & { key: string; room?: Room; action?: Action };
 
 const isMac = navigator.platform.startsWith("Mac");
 const mod = isMac ? "⌘" : "Ctrl";
@@ -21,6 +22,8 @@ const shortcuts: { title: string; keys: [string[], string][] }[] = [
     title: "Navigation",
     keys: [
       [[mod, "K"], "Quick switcher"],
+      [[mod, "F"], "Search this room"],
+      [[mod, "Shift", "F"], "Search all rooms"],
       [["Alt", "↑"], "Previous room"],
       [["Alt", "↓"], "Next room"],
       [["Alt", "Shift", "↑"], "Previous unread room"],
@@ -58,6 +61,11 @@ const [recent, setRecent] = createSignal<string[]>(JSON.parse(localStorage.getIt
 export const openSwitcher = () => setSwitcherOpen(true);
 export const openShortcuts = () => setSheetOpen(true);
 
+const actions: Action[] = [
+  { id: "search", label: "Search", icon: TextSearch, keys: [mod, "Shift", "F"], run: () => openSearch() },
+  { id: "mentions", label: "Mentions", icon: AtSign, run: () => goToRoom("mentions") },
+];
+
 const pinned = (room: Room) => ("pinned" in room && room.pinned !== undefined ? 1 : 0);
 
 export function Highlighted(props: { text: string; marks: number[] }) {
@@ -79,20 +87,23 @@ function Switcher() {
       return index === undefined ? 0 : (recentLimit - index) / recentLimit;
     };
     if (!query().trim()) {
-      return rooms
-        .map((room) => ({ room, score: recency(room) * 10 + pinned(room) * 2 + (room.unread ? 1 : 0), marks: [] }))
+      const recentRooms = rooms
+        .map((room) => ({ key: room.id, room, score: recency(room) * 10 + pinned(room) * 2 + (room.unread ? 1 : 0), marks: [] }))
         .sort((a, b) => b.score - a.score)
-        .slice(0, 50);
+        .slice(0, 48);
+      return [...recentRooms, ...actions.map((action) => ({ key: action.id, action, score: 0, marks: [] }))];
     }
-    return rooms
-      .flatMap((room) => {
-        const match = fuzzy(room.name, query()) ?? (room.alias ? fuzzy(room.alias, query()) : undefined);
-        if (!match) return [];
-        const marks = fuzzy(room.name, query())?.marks ?? [];
-        return [{ room, marks, score: match.score + recency(room) * 3 + pinned(room) * 2 }];
-      })
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 50);
+    const roomMatches = rooms.flatMap((room) => {
+      const match = fuzzy(room.name, query()) ?? (room.alias ? fuzzy(room.alias, query()) : undefined);
+      if (!match) return [];
+      const marks = fuzzy(room.name, query())?.marks ?? [];
+      return [{ key: room.id, room, marks, score: match.score + recency(room) * 3 + pinned(room) * 2 }];
+    });
+    const actionMatches = actions.flatMap((action) => {
+      const match = fuzzy(action.label, query());
+      return match ? [{ key: action.id, action, ...match, score: match.score + 1 }] : [];
+    });
+    return [...roomMatches, ...actionMatches].sort((a, b) => b.score - a.score).slice(0, 50);
   });
 
   createEffect(() => {
@@ -108,7 +119,8 @@ function Switcher() {
   const open = (match: Match | undefined) => {
     if (!match) return;
     close(false);
-    goToRoom(match.room.id);
+    if (match.action) match.action.run();
+    else goToRoom(match.room!.id);
   };
 
   const move = (step: number) => {
@@ -128,8 +140,8 @@ function Switcher() {
           <input
             ref={input}
             value={query()}
-            placeholder="Jump to a room or person"
-            aria-label="Jump to a room or person"
+            placeholder="Jump to a room, person or action"
+            aria-label="Jump to a room, person or action"
             aria-activedescendant={`switcher-${active()}`}
             onInput={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -158,23 +170,37 @@ function Switcher() {
                 id={`switcher-${index()}`}
                 data-index={index()}
                 class="switcher-item"
-                classList={{ active: active() === index(), unread: match.room.unread > 0 }}
+                classList={{ active: active() === index(), unread: (match.room?.unread ?? 0) > 0, action: !!match.action }}
                 role="option"
                 aria-selected={active() === index()}
                 tabIndex={-1}
                 onPointerMove={() => active() !== index() && setActive(index())}
                 onClick={() => open(match)}
               >
-                <Avatar id={match.room.id} name={match.room.name} mxc={match.room.avatar} size={28} square={!match.room.dm} />
-                <span class="switcher-name">
-                  <Highlighted text={match.room.name} marks={match.marks} />
-                </span>
-                <Show when={match.room.alias}>
-                  <span class="switcher-detail">{match.room.alias}</span>
+                <Show
+                  when={match.room}
+                  fallback={
+                    <span class="switcher-icon">{match.action!.icon({ size: 17 })}</span>
+                  }
+                >
+                  {(room) => <Avatar id={room().id} name={room().name} mxc={room().avatar} size={28} square={!room().dm} />}
                 </Show>
-                <Show when={match.room.unread > 0}>
-                  <span class="badge" classList={{ mention: match.room.highlights > 0 }}>
-                    {match.room.unread > 99 ? "99+" : match.room.unread}
+                <span class="switcher-name">
+                  <Highlighted text={match.room?.name ?? match.action!.label} marks={match.marks} />
+                </span>
+                <Show when={match.room?.alias}>
+                  <span class="switcher-detail">{match.room!.alias}</span>
+                </Show>
+                <Show when={match.action?.keys}>
+                  {(keys) => (
+                    <span class="switcher-keys">
+                      <For each={keys()}>{(key) => <kbd>{key}</kbd>}</For>
+                    </span>
+                  )}
+                </Show>
+                <Show when={(match.room?.unread ?? 0) > 0}>
+                  <span class="badge" classList={{ mention: match.room!.highlights > 0 }}>
+                    {match.room!.unread > 99 ? "99+" : match.room!.unread}
                   </span>
                 </Show>
                 <Show when={active() === index()}>
@@ -272,6 +298,9 @@ export function Shortcuts() {
     } else if (event.altKey && !modKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       step(event.key === "ArrowDown" ? 1 : -1, event.shiftKey);
+    } else if (modKey && !event.altKey && key === "f") {
+      event.preventDefault();
+      openSearch(event.shiftKey ? undefined : roomId());
     } else if (modKey && !event.shiftKey && key === "e") {
       event.preventDefault();
       click(".composer [aria-label='Emoji']");

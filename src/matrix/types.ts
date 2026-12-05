@@ -84,6 +84,7 @@ export type WorkerEvent =
   | { type: "packs"; scope: string; packs: Pack[] }
   | { type: "status"; status: Status }
   | { type: "dm"; userId: string; roomId?: string }
+  | { type: "ignored"; users: string[] }
   | { type: "called"; id: number; result?: unknown; error?: string }
   | { type: "signedOut" };
 

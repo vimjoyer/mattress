@@ -83,7 +83,7 @@ const required = (name: string, run: (context: CommandContext) => Promise<unknow
   await run(context);
 };
 
-async function setIgnored(userId: string, ignored: boolean) {
+export async function setIgnored(userId: string, ignored: boolean) {
   const current = await call<{ ignored_users?: Record<string, object> }>(
     "GET",
     `${v3}/user/${enc(me())}/account_data/m.ignored_user_list`,

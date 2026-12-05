@@ -226,6 +226,12 @@
   text-overflow: ellipsis;
 }
 
+.completion-username {
+  margin-left: 0.4rem;
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
 .completion-label mark {
   background: none;
   color: var(--yellow);

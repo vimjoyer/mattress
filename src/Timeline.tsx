@@ -5,7 +5,7 @@ import { colorFor } from "./colors";
 import { loadOlder, markRead, memberOf, previewFor, releasePreview, state } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
-import { openProfile } from "./Profile";
+import { openProfile, openUserMenu } from "./Profile";
 import { editing, editPreview } from "./compose";
 import { InlineEditor, UploadProgress } from "./Composer";
 import "./Timeline.css";
@@ -229,6 +229,7 @@ function Row(props: { roomId: string; event: TimelineEvent; previous?: TimelineE
               tabIndex={-1}
               aria-label={name()}
               onClick={(event) => openProfile(props.event.sender, event.currentTarget, props.roomId)}
+              onContextMenu={(event) => openUserMenu(event, props.event.sender, props.roomId)}
             >
               <Avatar id={props.event.sender} name={name()} mxc={member().avatar} size={40} />
             </button>
@@ -241,6 +242,7 @@ function Row(props: { roomId: string; event: TimelineEvent; previous?: TimelineE
                   class="sender"
                   style={{ color: colorFor(props.event.sender) }}
                   onClick={(event) => openProfile(props.event.sender, event.currentTarget, props.roomId)}
+              onContextMenu={(event) => openUserMenu(event, props.event.sender, props.roomId)}
                 >
                   {name()}
                 </button>

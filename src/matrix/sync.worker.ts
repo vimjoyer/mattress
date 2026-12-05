@@ -372,6 +372,11 @@ async function uploadOnly(id: number, file: File) {
   }
 }
 
+function applyIgnored(events: RawEvent[]) {
+  const content = events.findLast((event) => event.type === "m.ignored_user_list")?.content;
+  if (content) post({ type: "ignored", users: Object.keys(content.ignored_users ?? {}) });
+}
+
 function applyDirect(events: RawEvent[]) {
   const content = events.findLast((event) => event.type === "m.direct")?.content;
   if (!content) return false;
@@ -384,6 +389,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   const changed: Room[] = [];
   const removed: string[] = [];
   applyUserPacks(response.extensions?.account_data?.global ?? []);
+  applyIgnored(response.extensions?.account_data?.global ?? []);
   if (applyDirect(response.extensions?.account_data?.global ?? [])) {
     for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
   }

@@ -30,3 +30,5 @@ export function goToRoom(id: string | undefined) {
 }
 
 export const forgetLastRoom = () => localStorage.removeItem(lastRoomKey);
+
+export function openSearch(_roomId?: string) {}
