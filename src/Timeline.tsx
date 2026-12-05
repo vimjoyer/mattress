@@ -209,7 +209,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     if (!scroller) return;
     const current = history();
     const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
-    if (fromTop < 1000 && !atStart()) {
+    if (fromTop < 2000 && !atStart()) {
       if (current?.before) loadPage(props.roomId, current.before, "b");
       else if (!current) loadOlder(props.roomId);
     }
@@ -295,28 +295,43 @@ export function Timeline(props: { roomId: string; name: string }) {
     },
   };
 
+  const holdAnchor = () => {
+    if (!scroller || anchor) return;
+    const frame = scroller.getBoundingClientRect();
+    const element = [...scroller.querySelectorAll(".message")].find((candidate) => {
+      const rect = candidate.getBoundingClientRect();
+      return rect.bottom > frame.top && rect.top < frame.bottom;
+    });
+    anchor = element && { element, top: element.getBoundingClientRect().top };
+  };
+  const restoreAnchor = () => {
+    if (anchor?.element.isConnected) scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
+    anchor = undefined;
+  };
   createComputed(
     on(
-      () => all().at(-1)?.id,
+      () => all()[0]?.id,
       () => {
-        if (!scroller || !history()) return;
-        const frame = scroller.getBoundingClientRect();
-        const element = [...scroller.querySelectorAll(".message")].find((candidate) => {
-          const rect = candidate.getBoundingClientRect();
-          return rect.bottom > frame.top && rect.top < frame.bottom;
-        });
-        anchor = element && { element, top: element.getBoundingClientRect().top };
+        if (history() || scroller?.scrollTop < -1) holdAnchor();
       },
       { defer: true },
     ),
   );
+  createComputed(
+    on(
+      () => all().at(-1)?.id,
+      () => {
+        if (history()) holdAnchor();
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(on(() => all()[0]?.id, restoreAnchor, { defer: true }));
   createEffect(
     on(
       () => all().at(-1)?.id,
       () => {
-        if (anchor?.element.isConnected)
-          scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
-        anchor = undefined;
+        restoreAnchor();
         rejoinLive();
       },
       { defer: true },
