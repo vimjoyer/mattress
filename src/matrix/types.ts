@@ -47,6 +47,19 @@ export type Member = {
   avatar?: string;
 };
 
+export type Emote = {
+  shortcode: string;
+  url: string;
+  label?: string;
+};
+
+export type Pack = {
+  id: string;
+  name: string;
+  avatar?: string;
+  emotes: Emote[];
+};
+
 export type Status = "connecting" | "live" | "offline";
 
 export type Snapshot = {
@@ -62,6 +75,7 @@ export type WorkerEvent =
   | { type: "timeline"; roomId: string; op: TimelineOp }
   | { type: "members"; roomId: string; members: Record<string, Member> }
   | { type: "profile"; profile: Member }
+  | { type: "packs"; scope: string; packs: Pack[] }
   | { type: "status"; status: Status }
   | { type: "signedOut" };
 

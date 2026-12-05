@@ -2,7 +2,7 @@ import { createStore, produce, reconcile } from "solid-js/store";
 import type { Session } from "./api";
 import { saveSession } from "./session";
 import { applyTimeline } from "./timeline";
-import type { Member, Room, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
+import type { Member, Pack, Room, Status, Timeline, WorkerCommand, WorkerEvent } from "./types";
 
 type State = {
   rooms: Record<string, Room>;
@@ -10,9 +10,10 @@ type State = {
   members: Record<string, Record<string, Member>>;
   profile: Member;
   status: Status;
+  packs: Record<string, Pack[]>;
 };
 
-const empty = (): State => ({ rooms: {}, timelines: {}, members: {}, profile: {}, status: "connecting" });
+const empty = (): State => ({ rooms: {}, timelines: {}, members: {}, profile: {}, status: "connecting", packs: {} });
 
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
@@ -51,6 +52,9 @@ function handle(event: WorkerEvent) {
       break;
     case "profile":
       setState("profile", reconcile(event.profile));
+      break;
+    case "packs":
+      setState("packs", event.scope, event.packs);
       break;
     case "status":
       setState("status", event.status);

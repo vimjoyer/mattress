@@ -1,12 +1,23 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { File as FileIcon, Pencil, Plus, Reply, SendHorizontal, Upload, X } from "lucide-solid";
+import { File as FileIcon, Pencil, Plus, Reply, SendHorizontal, Smile, Upload, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { replyTo, setReplyTo } from "./compose";
+import { loadEmojis, remember, type Picked } from "./emoji";
+import { CustomEmoji, openEmojiPicker, preloadEmojis } from "./EmojiPicker";
 import { toHtml } from "./markdown";
 import { loadMembers, memberOf, sendMessage, state, uploadFile } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
-import { findTrigger, members, rooms, type Mention, type Suggestion, type Trigger } from "./suggest";
+import {
+  emojis,
+  emoteMention,
+  findTrigger,
+  members,
+  rooms,
+  type Mention,
+  type Suggestion,
+  type Trigger,
+} from "./suggest";
 import "./Composer.css";
 
 type Attachment = { id: number; file: File; preview?: string };
@@ -73,7 +84,7 @@ export function Composer(props: { roomId: string; name: string }) {
     if (!current || dismissed() === current.start) return [];
     if (current.char === "@") return members(props.roomId, current.query);
     if (current.char === "#") return rooms(current.query);
-    return [];
+    return emojis(props.roomId, current.query);
   });
 
   const resize = () => {
@@ -93,18 +104,30 @@ export function Composer(props: { roomId: string; name: string }) {
     const found = findTrigger(input.value, input.selectionStart);
     setTrigger(found);
     if (found?.char === "@") loadMembers(props.roomId);
+    if (found?.char === ":") void loadEmojis();
     if (!editing()) saveDraft(props.roomId, { text: input.value, mentions: mentions() });
   };
 
   createEffect(on(suggestions, () => setSelected(0)));
+
+  const addMention = (mention: Mention) =>
+    setMentions((list) => [...list.filter((existing) => existing.text !== mention.text), mention]);
 
   const pick = (suggestion: Suggestion) => {
     const current = trigger();
     if (!current) return;
     const before = input.value.slice(0, current.start);
     const after = input.value.slice(current.end).replace(/^ /, "");
-    if (suggestion.mention) setMentions((list) => [...list.filter((existing) => existing.text !== suggestion.mention!.text), suggestion.mention!]);
+    if (suggestion.mention) addMention(suggestion.mention);
+    if (suggestion.picked) remember(suggestion.picked);
     update(`${before}${suggestion.insert} ${after}`, before.length + suggestion.insert.length + 1);
+  };
+
+  const insertPicked = (picked: Picked) => {
+    const value = picked.kind === "unicode" ? picked.unicode : `:${picked.shortcode}:`;
+    if (picked.kind === "custom") addMention(emoteMention(picked.url, picked.shortcode));
+    const { selectionStart: start, selectionEnd: end } = input;
+    update(input.value.slice(0, start) + value + input.value.slice(end), start + value.length);
   };
 
   const addFiles = (list: Iterable<File>) => {
@@ -270,6 +293,7 @@ export function Composer(props: { roomId: string; name: string }) {
 
   onMount(() => {
     resize();
+    requestIdleCallback(preloadEmojis);
     if (matchMedia("(pointer: fine)").matches) {
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
@@ -324,8 +348,8 @@ export function Composer(props: { roomId: string; name: string }) {
                   <Show when={suggestion.emoji}>
                     <span class="suggestion-emoji">{suggestion.emoji}</span>
                   </Show>
-                  <Show when={suggestion.image}>
-                    {(src) => <img class="suggestion-emoji" src={src()} alt="" />}
+                  <Show when={suggestion.emote}>
+                    {(url) => <CustomEmoji url={url()} label={suggestion.label} size={24} />}
                   </Show>
                   <span class="suggestion-label">{suggestion.label}</span>
                   <span class="suggestion-detail">{suggestion.detail}</span>
@@ -437,6 +461,15 @@ export function Composer(props: { roomId: string; name: string }) {
               addFiles(pasted);
             }}
           />
+          <button
+            type="button"
+            class="icon-button"
+            aria-label="Emoji"
+            title="Emoji"
+            onClick={(event) => openEmojiPicker({ anchor: event.currentTarget, roomId: props.roomId, onPick: insertPicked })}
+          >
+            <Smile size={20} />
+          </button>
           <Show when={text().trim() || files().length}>
             <button type="submit" class="icon-button send" aria-label="Send" title="Send">
               <SendHorizontal size={20} />

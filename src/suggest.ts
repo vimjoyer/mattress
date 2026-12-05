@@ -1,6 +1,7 @@
 import { session } from "./matrix/session";
 import { sortedRooms, state } from "./matrix/client";
 import { linkHtml, type Link } from "./markdown";
+import { searchEmojis, type Picked } from "./emoji";
 
 export type Mention = Link & { userId?: string; room?: boolean };
 
@@ -12,7 +13,8 @@ export type Suggestion = {
   mention?: Mention;
   avatar?: { id: string; name: string; mxc?: string; square?: boolean };
   emoji?: string;
-  image?: string;
+  emote?: string;
+  picked?: Picked;
 };
 
 export type Trigger = { char: string; query: string; start: number; end: number };
@@ -84,4 +86,36 @@ export function rooms(query: string): Suggestion[] {
         avatar: { id: room.id, name: room.name, mxc: room.avatar, square: !room.dm },
       };
     });
+}
+
+export const emoteHtml = (url: string, shortcode: string) =>
+  `<img data-mx-emoticon src="${url}" alt=":${shortcode}:" title=":${shortcode}:" height="32" />`;
+
+export const emoteMention = (url: string, shortcode: string): Mention => ({
+  text: `:${shortcode}:`,
+  html: emoteHtml(url, shortcode),
+});
+
+export function emojis(roomId: string, query: string): Suggestion[] {
+  if (query.length < 2) return [];
+  return searchEmojis(query, roomId, limit).map((picked) =>
+    picked.kind === "unicode"
+      ? {
+          key: picked.unicode,
+          label: `:${picked.shortcode ?? picked.label.replace(/\s+/g, "_")}:`,
+          detail: picked.label,
+          insert: picked.unicode,
+          emoji: picked.unicode,
+          picked,
+        }
+      : {
+          key: `${picked.url} ${picked.shortcode}`,
+          label: `:${picked.shortcode}:`,
+          detail: picked.label === picked.shortcode ? undefined : picked.label,
+          insert: `:${picked.shortcode}:`,
+          mention: emoteMention(picked.url, picked.shortcode),
+          emote: picked.url,
+          picked,
+        },
+  );
 }

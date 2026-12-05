@@ -1,0 +1,249 @@
+.emoji-picker {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--bg-mid);
+  box-shadow: 0 0 0 1px var(--line), 0 18px 48px rgb(0 0 0 / 0.5);
+  animation: emoji-in 0.12s var(--ease);
+}
+
+.emoji-picker[hidden] {
+  display: none;
+}
+
+@keyframes emoji-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+.emoji-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.5rem 0;
+  overflow-y: auto;
+  background: var(--bg);
+  scrollbar-width: none;
+}
+
+.emoji-rail-item {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.1rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: var(--gray);
+  cursor: pointer;
+  transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.emoji-rail-item:hover {
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.emoji-rail-item.active {
+  background: var(--surface);
+  color: var(--yellow);
+}
+
+.emoji-main {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+}
+
+.emoji-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.6rem 0.6rem 0.3rem;
+  padding: 0 0.3rem 0 0.7rem;
+  border-radius: var(--corner-small);
+  background: var(--bg-deep);
+  color: var(--gray);
+}
+
+.emoji-search input {
+  flex: 1;
+  min-width: 0;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  outline: none;
+}
+
+.emoji-search input::placeholder {
+  color: var(--gray);
+}
+
+.emoji-tone {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+
+.emoji-tone:hover,
+.emoji-tone.open {
+  background: var(--surface);
+}
+
+.emoji-tones {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 2;
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.3rem;
+  border-radius: var(--corner-small);
+  background: var(--surface-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+.emoji-tones button {
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.emoji-tones button:hover,
+.emoji-tones button.active {
+  background: var(--surface);
+}
+
+.emoji-grid {
+  position: relative;
+  padding: 0 0.45rem 0.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.emoji-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(var(--rows) * 2.5rem + 2rem);
+}
+
+.emoji-section h4 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0.55rem 0.3rem 0.35rem;
+  overflow: hidden;
+  background: var(--bg-mid);
+  color: var(--text-faint);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.emoji-cells {
+  display: grid;
+  grid-template-columns: repeat(9, 2.5rem);
+}
+
+.emoji-cell {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  cursor: pointer;
+}
+
+.emoji-cell.active {
+  background: var(--surface-raised);
+}
+
+.emoji-cell .glyph {
+  font-size: 1.75rem;
+  line-height: 1;
+  transition: transform 0.1s var(--ease);
+}
+
+.emoji-cell.active .glyph,
+.emoji-cell.active .custom-emoji {
+  transform: scale(1.12);
+}
+
+.custom-emoji {
+  display: inline-block;
+  width: var(--size);
+  height: var(--size);
+  object-fit: contain;
+  vertical-align: middle;
+}
+
+.emoji-loading {
+  height: 100%;
+}
+
+.emoji-preview {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  height: 3.25rem;
+  padding: 0 0.9rem;
+  background: var(--bg);
+}
+
+.emoji-preview .glyph {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.emoji-preview-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.emoji-preview-label {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.emoji-preview-label::first-letter {
+  text-transform: uppercase;
+}
+
+.emoji-preview-code {
+  color: var(--gray);
+  font-size: 0.8rem;
+}

@@ -4,6 +4,7 @@ import { readCache, writeCache } from "./cache";
 import { applyTimeline } from "./timeline";
 import type {
   Member,
+  Pack,
   Room,
   Snapshot,
   Status,
@@ -74,7 +75,7 @@ const listState = [
   ["m.space.child", "*"],
 ];
 
-const roomState = [...listState, ["m.room.member", "$LAZY"], ["m.room.power_levels", ""]];
+const roomState = [...listState, ["m.room.member", "$LAZY"], ["m.room.power_levels", ""], ["im.ponies.room_emotes", "*"]];
 
 const syncPath = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync";
 const cachedEvents = 60;
@@ -248,7 +249,43 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     );
   }
 
-  return buildRoom(id, room);
+  const built = buildRoom(id, room);
+  if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
+  return built;
+}
+
+const packType = "im.ponies.room_emotes";
+
+function toPack(id: string, content: Record<string, any>, fallbackName: string): Pack {
+  const packUsage: string[] | undefined = content.pack?.usage;
+  const images: Record<string, any> = content.images ?? content.emoticons ?? {};
+  const emotes = Object.entries(images)
+    .filter(([, image]) => {
+      const usage: string[] | undefined = image?.usage ?? packUsage;
+      return typeof image?.url === "string" && (!usage?.length || usage.includes("emoticon"));
+    })
+    .map(([shortcode, image]) => ({ shortcode: shortcode.replace(/^:|:$/g, ""), url: image.url, label: image.body }));
+  return {
+    id,
+    name: content.pack?.display_name || fallbackName,
+    avatar: content.pack?.avatar_url ?? emotes[0]?.url,
+    emotes,
+  };
+}
+
+function postRoomPacks(roomId: string, room: RoomState, name: string) {
+  const packs = [...room.state.values()]
+    .filter((event) => event.type === packType)
+    .map((event) => toPack(`${roomId}/${event.state_key}`, event.content ?? {}, event.state_key || name))
+    .filter((pack) => pack.emotes.length);
+  post({ type: "packs", scope: roomId, packs });
+}
+
+function applyUserPacks(events: RawEvent[]) {
+  const content = events.findLast((event) => event.type === "im.ponies.user_emotes")?.content;
+  if (!content) return;
+  const pack = toPack("user", content, "Personal");
+  post({ type: "packs", scope: "", packs: pack.emotes.length ? [pack] : [] });
 }
 
 function applyDirect(events: RawEvent[]) {
@@ -261,6 +298,7 @@ function applyDirect(events: RawEvent[]) {
 function handleSync(response: SyncResponse, seen: Set<string>) {
   const changed: Room[] = [];
   const removed: string[] = [];
+  applyUserPacks(response.extensions?.account_data?.global ?? []);
   if (applyDirect(response.extensions?.account_data?.global ?? [])) {
     for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
   }
