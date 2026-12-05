@@ -474,3 +474,7 @@
     display: none;
   }
 }
+
+.section-toggle .badge {
+  margin-left: auto;
+}

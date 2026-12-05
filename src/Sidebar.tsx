@@ -70,12 +70,13 @@ function RoomItem(props: { room: Room }) {
   );
 }
 
-type SectionId = "pinned" | "dms" | "rooms";
+type SectionId = "invites" | "pinned" | "dms" | "rooms";
 
 const collapsedKey = "mattress.collapsed";
 const orderKey = "mattress.sections";
-const defaultOrder: SectionId[] = ["pinned", "dms", "rooms"];
+const defaultOrder: SectionId[] = ["invites", "pinned", "dms", "rooms"];
 const sectionTitles: Record<SectionId, string> = {
+  invites: "Invites",
   pinned: "Pinned",
   dms: "Direct messages",
   rooms: "Rooms",
@@ -84,9 +85,11 @@ const sectionTitles: Record<SectionId, string> = {
 const [collapsed, setCollapsed] = createSignal<string[]>(
   JSON.parse(localStorage.getItem(collapsedKey) ?? "[]"),
 );
-const [sectionOrder, setSectionOrder] = createSignal<SectionId[]>(
-  JSON.parse(localStorage.getItem(orderKey) ?? "null") ?? defaultOrder,
-);
+const storedOrder: SectionId[] = JSON.parse(localStorage.getItem(orderKey) ?? "[]");
+const [sectionOrder, setSectionOrder] = createSignal<SectionId[]>([
+  ...defaultOrder.filter((id) => !storedOrder.includes(id)),
+  ...storedOrder.filter((id) => defaultOrder.includes(id)),
+]);
 
 const toggleCollapsed = (id: string) => {
   const next = collapsed().includes(id)
@@ -123,10 +126,8 @@ function Section(props: {
   onSort?: (from: number, to: number) => void;
 }) {
   const isCollapsed = () => collapsed().includes(props.id);
-  const shown = () =>
-    isCollapsed()
-      ? props.rooms.filter((room) => room.id === roomId() || room.unread > 0)
-      : props.rooms;
+  const unread = () => props.rooms.reduce((total, room) => total + room.unread, 0);
+  const mentioned = () => props.rooms.some((room) => room.highlights > 0);
 
   return (
     <section class="room-section" classList={{ movable: props.movable }}>
@@ -138,6 +139,11 @@ function Section(props: {
       >
         <ChevronDown size={14} />
         {props.title}
+        <Show when={isCollapsed() && unread() > 0}>
+          <span class="badge" classList={{ mention: mentioned() }}>
+            {unread() > 99 ? "99+" : unread()}
+          </span>
+        </Show>
       </button>
       <div
         class="section-rooms"
@@ -147,13 +153,15 @@ function Section(props: {
             sortable(element, {
               item: ".room-item",
               onDrop: (from, to) => {
-                if (!isCollapsed()) props.onSort!(from, to);
+                props.onSort!(from, to);
               },
             }),
           );
         }}
       >
-        <For each={shown()}>{(room) => <RoomItem room={room} />}</For>
+        <Show when={!isCollapsed()}>
+          <For each={props.rooms}>{(room) => <RoomItem room={room} />}</For>
+        </Show>
       </div>
     </section>
   );
@@ -238,6 +246,7 @@ export function Sidebar(props: { onSignOut: () => void }) {
   const unpinned = createMemo(() => rooms().filter((room) => room.pinned === undefined && !room.invite));
   const invites = createMemo(() => rooms().filter((room) => room.invite));
   const sectionRooms: Record<SectionId, () => Room[]> = {
+    invites,
     pinned,
     dms: createMemo(() => unpinned().filter((room) => room.dm)),
     rooms: createMemo(() => unpinned().filter((room) => !room.dm)),
@@ -268,9 +277,6 @@ export function Sidebar(props: { onSignOut: () => void }) {
           )
         }
       >
-        <Show when={invites().length}>
-          <Section id="invites" title="Invites" rooms={invites()} />
-        </Show>
         <For each={visibleSections()}>
           {(id) => (
             <Section
