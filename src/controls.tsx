@@ -1,18 +1,22 @@
 import { createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Check, Copy, LoaderCircle } from "lucide-solid";
+import { session } from "./matrix/session";
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const cache = new Map<string, unknown>();
 
+const scoped = (key: string) => `${session()?.userId ?? ""} ${key}`;
+
 export function cached<T>(key: string, fetcher: () => Promise<T>) {
-  return createResource(() => warm(key, fetcher), { initialValue: cache.get(key) as T });
+  return createResource(() => warm(key, fetcher), { initialValue: cache.get(scoped(key)) as T });
 }
 
 export async function warm<T>(key: string, fetcher: () => Promise<T>) {
+  const owner = scoped(key);
   const value = await fetcher();
-  cache.set(key, value);
+  cache.set(owner, value);
   return value;
 }
 
