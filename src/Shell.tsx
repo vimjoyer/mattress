@@ -5,6 +5,7 @@ import { logout, type Session } from "./matrix/api";
 import { clearCache } from "./matrix/cache";
 import { openRoom, startClient, state, stopClient } from "./matrix/client";
 import { saveSession } from "./matrix/session";
+import { MenuHost } from "./menu";
 import { forgetLastRoom, roomId } from "./nav";
 import { RoomView } from "./Room";
 import { Sidebar, SpaceRail } from "./Sidebar";
@@ -72,6 +73,7 @@ export function Shell(props: { session: Session }) {
           {(id) => <RoomView roomId={id} membersOpen={membersOpen()} onToggleMembers={toggleMembers} />}
         </Show>
       </main>
+      <MenuHost />
     </div>
   );
 }

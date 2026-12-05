@@ -6,8 +6,8 @@
   height: var(--size);
   overflow: hidden;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--tint) 22%, var(--surface));
-  color: var(--tint);
+  background: var(--tint);
+  color: var(--bg);
   font-size: calc(var(--size) * 0.42);
   font-weight: 700;
   line-height: 1;

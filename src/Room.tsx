@@ -104,7 +104,13 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
         <button class="icon-button room-back" onClick={() => goToRoom(undefined)} aria-label="Back">
           <ChevronLeft size={22} />
         </button>
-        <Avatar id={room().id} name={room().name} mxc={room().avatar} size={28} square={!room().dm} />
+        <Avatar
+          id={room().dmUser ?? room().id}
+          name={room().name}
+          mxc={room().avatar}
+          size={28}
+          square={!room().dm}
+        />
         <h2>{room().name}</h2>
         <Show when={room().encrypted}>
           <Lock size={14} class="room-lock" aria-label="Encrypted" />

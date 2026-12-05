@@ -392,3 +392,36 @@
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   }
 }
+
+.rail-tooltip {
+  position: fixed;
+  left: calc(var(--rail) + 0.25rem);
+  z-index: 50;
+  max-width: 16rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--corner-small);
+  background: #111;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  translate: 0 -50%;
+  animation: tip-in 0.1s var(--ease) both;
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px) scale(0.97);
+  }
+}
+
+@media (hover: none) {
+  .rail-tooltip {
+    display: none;
+  }
+}

@@ -7,6 +7,8 @@ export type Room = {
   topic?: string;
   invite: boolean;
   dm: boolean;
+  dmUser?: string;
+  pinned?: number;
   space: boolean;
   encrypted: boolean;
   children: string[];
@@ -72,4 +74,5 @@ export type WorkerCommand =
   | { type: "read"; roomId: string; eventId: string }
   | { type: "members"; roomId: string }
   | { type: "join"; roomId: string }
-  | { type: "leave"; roomId: string };
+  | { type: "leave"; roomId: string }
+  | { type: "pin"; roomId: string; pinned: boolean };

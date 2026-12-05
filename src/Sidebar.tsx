@@ -1,15 +1,43 @@
-import { createMemo, For, Show } from "solid-js";
-import { House, LoaderCircle, LogOut, WifiOff } from "lucide-solid";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { CheckCheck, DoorOpen, House, Link, LoaderCircle, LogOut, Pin, PinOff, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { sortedRooms, state } from "./matrix/client";
+import { leaveRoom, markRead, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
+import { openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 
 const openOnPress = (id: string) => (event: PointerEvent) => {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
   goToRoom(id);
 };
+
+function roomMenu(room: Room, x: number, y: number) {
+  const last = state.timelines[room.id]?.events.at(-1);
+  openMenu({
+    x,
+    y,
+    items: [
+      room.pinned === undefined
+        ? { label: "Pin", icon: Pin, action: () => pinRoom(room.id, true) }
+        : { label: "Unpin", icon: PinOff, action: () => pinRoom(room.id, false) },
+      ...(room.unread > 0 && last
+        ? [{ label: "Mark as read", icon: CheckCheck, action: () => markRead(room.id, last.id) }]
+        : []),
+      {
+        label: "Copy link",
+        icon: Link,
+        action: () => void navigator.clipboard.writeText(`https://matrix.to/#/${room.id}`),
+      },
+      {
+        label: room.invite ? "Decline" : "Leave",
+        icon: DoorOpen,
+        danger: true,
+        action: () => leaveRoom(room.id),
+      },
+    ],
+  });
+}
 
 function RoomItem(props: { room: Room }) {
   return (
@@ -18,9 +46,19 @@ function RoomItem(props: { room: Room }) {
       classList={{ active: roomId() === props.room.id, unread: props.room.unread > 0 || props.room.invite }}
       href={roomHref(props.room.id)}
       onPointerDown={openOnPress(props.room.id)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        roomMenu(props.room, event.clientX, event.clientY);
+      }}
       draggable={false}
     >
-      <Avatar id={props.room.id} name={props.room.name} mxc={props.room.avatar} size={32} square={!props.room.dm} />
+      <Avatar
+        id={props.room.dmUser ?? props.room.id}
+        name={props.room.name}
+        mxc={props.room.avatar}
+        size={32}
+        square={!props.room.dm}
+      />
       <span class="room-item-name">{props.room.name}</span>
       <Show when={props.room.unread > 0}>
         <span class="badge" classList={{ mention: props.room.highlights > 0 }}>
@@ -49,6 +87,13 @@ export function SpaceRail() {
     return all.filter((space) => !nested.has(space.id));
   });
 
+  const [tip, setTip] = createSignal<{ name: string; top: number }>();
+  const showTip = (name: string) => (event: PointerEvent) => {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    setTip({ name, top: rect.top + rect.height / 2 });
+  };
+  const hideTip = () => setTip();
+
   const hasUnread = (space: Room) =>
     space.children.some((id) => (state.rooms[id]?.unread ?? 0) > 0);
 
@@ -59,7 +104,8 @@ export function SpaceRail() {
         classList={{ active: !spaceId() }}
         onPointerDown={() => setSpaceId(undefined)}
         aria-label="Home"
-        title="Home"
+        onPointerEnter={showTip("Home")}
+        onPointerLeave={hideTip}
       >
         <House size={22} />
       </button>
@@ -73,12 +119,20 @@ export function SpaceRail() {
             classList={{ active: spaceId() === space.id, unread: hasUnread(space) }}
             onPointerDown={() => setSpaceId(space.id)}
             aria-label={space.name}
-            title={space.name}
+            onPointerEnter={showTip(space.name)}
+            onPointerLeave={hideTip}
           >
             <Avatar id={space.id} name={space.name} mxc={space.avatar} size={44} square />
           </button>
         )}
       </For>
+      <Show when={tip()}>
+        {(current) => (
+          <div class="rail-tooltip" style={{ top: `${current().top}px` }} role="tooltip">
+            {current().name}
+          </div>
+        )}
+      </Show>
     </nav>
   );
 }
@@ -97,6 +151,13 @@ export function Sidebar(props: { onSignOut: () => void }) {
     return all.filter((room) => ids.has(room.id));
   });
 
+  const pinned = createMemo(() =>
+    rooms()
+      .filter((room) => room.pinned !== undefined && !room.invite)
+      .sort((a, b) => a.pinned! - b.pinned!),
+  );
+  const unpinned = createMemo(() => rooms().filter((room) => room.pinned === undefined && !room.invite));
+
   return (
     <aside class="sidebar">
       <header class="sidebar-header">
@@ -111,8 +172,9 @@ export function Sidebar(props: { onSignOut: () => void }) {
       </header>
       <div class="room-list">
         <Section title="Invites" rooms={rooms().filter((room) => room.invite)} />
-        <Section title="Direct messages" rooms={rooms().filter((room) => room.dm && !room.invite)} />
-        <Section title="Rooms" rooms={rooms().filter((room) => !room.dm && !room.invite)} />
+        <Section title="Pinned" rooms={pinned()} />
+        <Section title="Direct messages" rooms={unpinned().filter((room) => room.dm)} />
+        <Section title="Rooms" rooms={unpinned().filter((room) => !room.dm)} />
       </div>
       <footer class="me">
         <Avatar

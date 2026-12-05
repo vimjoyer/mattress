@@ -1,0 +1,87 @@
+import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { Portal } from "solid-js/web";
+import "./menu.css";
+
+export type MenuItem = {
+  label: string;
+  icon?: (props: { size: number }) => JSX.Element;
+  action: () => void;
+  danger?: boolean;
+};
+
+type MenuState = { x: number; y: number; items: MenuItem[] };
+
+const [menu, setMenu] = createSignal<MenuState>();
+
+export const openMenu = (next: MenuState) => setMenu(next);
+
+export const closeMenu = () => setMenu(undefined);
+
+function Menu(props: MenuState) {
+  let element!: HTMLDivElement;
+  const buttons = () => [...element.querySelectorAll("button")];
+
+  const onKey = (event: KeyboardEvent) => {
+    const list = buttons();
+    const index = list.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "Escape") closeMenu();
+    else if (event.key === "ArrowDown") list[(index + 1) % list.length]?.focus();
+    else if (event.key === "ArrowUp") list[(index - 1 + list.length) % list.length]?.focus();
+    else return;
+    event.preventDefault();
+  };
+
+  const onPointer = (event: PointerEvent) => {
+    if (!element.contains(event.target as Node)) closeMenu();
+  };
+
+  onMount(() => {
+    const { width, height } = element.getBoundingClientRect();
+    element.style.left = `${Math.min(props.x, innerWidth - width - 8)}px`;
+    element.style.top = `${Math.min(props.y, innerHeight - height - 8)}px`;
+    buttons()[0]?.focus({ preventScroll: true });
+    addEventListener("keydown", onKey, true);
+    addEventListener("pointerdown", onPointer, true);
+    addEventListener("blur", closeMenu);
+    addEventListener("resize", closeMenu);
+  });
+
+  onCleanup(() => {
+    removeEventListener("keydown", onKey, true);
+    removeEventListener("pointerdown", onPointer, true);
+    removeEventListener("blur", closeMenu);
+    removeEventListener("resize", closeMenu);
+  });
+
+  return (
+    <div class="menu" ref={element} role="menu" onContextMenu={(event) => event.preventDefault()}>
+      <For each={props.items}>
+        {(item) => (
+          <button
+            role="menuitem"
+            classList={{ danger: item.danger }}
+            onClick={() => {
+              closeMenu();
+              item.action();
+            }}
+          >
+            <Show when={item.icon}>{(Icon) => Icon()({ size: 16 })}</Show>
+            {item.label}
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}
+
+export function MenuHost() {
+  return (
+    <Show when={menu()} keyed>
+      {(current) => (
+        <Portal>
+          <Menu {...current} />
+        </Portal>
+      )}
+    </Show>
+  );
+}

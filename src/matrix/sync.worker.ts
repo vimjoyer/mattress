@@ -47,7 +47,7 @@ type SyncResponse = {
   pos: string;
   lists?: Record<string, { count: number }>;
   rooms?: Record<string, SyncRoom>;
-  extensions?: { account_data?: { global?: RawEvent[] } };
+  extensions?: { account_data?: { global?: RawEvent[]; rooms?: Record<string, RawEvent[]> } };
 };
 
 type RoomState = {
@@ -91,6 +91,7 @@ const rooms = new Map<string, Room>();
 const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
 const loadingOlder = new Set<string>();
+const pins = new Map<string, number>();
 
 const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
@@ -160,6 +161,10 @@ function updateMembers(roomId: string, events: RawEvent[]) {
 function buildRoom(id: string, room: RoomState): Room {
   const content = (type: string, key = "") => room.state.get(stateKey(type, key))?.content;
   const others = room.heroes.filter((hero) => hero.user_id !== session.userId);
+  const inviter = room.invite ? room.state.get(stateKey("m.room.member", session.userId))?.sender : undefined;
+  const inviterName = inviter
+    ? room.state.get(stateKey("m.room.member", inviter))?.content?.displayname || localpart(inviter)
+    : undefined;
   const heroNames = others.map((hero) => hero.displayname || localpart(hero.user_id));
   const children = [...room.state.values()]
     .filter((event) => event.type === "m.space.child" && event.content?.via?.length)
@@ -171,14 +176,17 @@ function buildRoom(id: string, room: RoomState): Room {
       content("m.room.name")?.name ||
       content("m.room.canonical_alias")?.alias ||
       heroNames.join(", ") ||
+      inviterName ||
       "Empty room",
     avatar:
       room.avatar ||
       content("m.room.avatar")?.url ||
-      (others.length === 1 ? others[0]!.avatar_url : undefined),
+      ((room.dm || direct.has(id)) && others.length === 1 ? others[0]!.avatar_url : undefined),
     topic: content("m.room.topic")?.topic,
     invite: room.invite,
     dm: room.dm || direct.has(id),
+    dmUser: (room.dm || direct.has(id)) && others.length === 1 ? others[0]!.user_id : undefined,
+    pinned: pins.get(id),
     space: content("m.room.create")?.type === "m.space",
     encrypted: content("m.room.encryption") !== undefined,
     children,
@@ -256,9 +264,23 @@ function applyDirect(events: RawEvent[]) {
   return true;
 }
 
+function applyTags(accountData: Record<string, RawEvent[]>) {
+  const tagged: string[] = [];
+  for (const [id, events] of Object.entries(accountData)) {
+    const tags = events.findLast((event) => event.type === "m.tag")?.content?.tags;
+    if (!tags) continue;
+    const favourite = tags["m.favourite"];
+    if (favourite) pins.set(id, typeof favourite.order === "number" ? favourite.order : 0.5);
+    else pins.delete(id);
+    tagged.push(id);
+  }
+  return tagged;
+}
+
 function handleSync(response: SyncResponse, seen: Set<string>) {
   const changed: Room[] = [];
   const removed: string[] = [];
+  const tagged = applyTags(response.extensions?.account_data?.rooms ?? {});
   if (applyDirect(response.extensions?.account_data?.global ?? [])) {
     for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
   }
@@ -271,6 +293,13 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
     } else if (rooms.delete(id)) {
       removed.push(id);
     }
+  }
+  for (const id of tagged) {
+    const state = roomStates.get(id);
+    if (!state || response.rooms?.[id]) continue;
+    const room = buildRoom(id, state);
+    rooms.set(id, room);
+    changed.push(room);
   }
   if (changed.length || removed.length) {
     post({ type: "rooms", rooms: changed, removed });
@@ -308,7 +337,7 @@ async function syncLoop() {
       room_subscriptions: openRoom
         ? { [openRoom]: { timeline_limit: 30, required_state: roomState } }
         : {},
-      extensions: { account_data: { enabled: true } },
+      extensions: { account_data: { enabled: true, lists: ["*"], rooms: ["*"] } },
     };
     const query = new URLSearchParams({ timeout: fresh || !pos ? "0" : "30000" });
     if (pos) query.set("pos", pos);
@@ -432,6 +461,25 @@ async function loadMembers(roomId: string) {
   scheduleCache();
 }
 
+async function pin(roomId: string, pinned: boolean) {
+  const orders = [...pins.values()];
+  const last = orders.length ? Math.max(...orders) : 0;
+  const order = last + (1 - last) / 2;
+  if (pinned) pins.set(roomId, order);
+  else pins.delete(roomId);
+  const state = roomStates.get(roomId);
+  if (state) {
+    const room = buildRoom(roomId, state);
+    rooms.set(roomId, room);
+    post({ type: "rooms", rooms: [room], removed: [] });
+    scheduleCache();
+  }
+  const path = `/_matrix/client/v3/user/${encode(session.userId)}/rooms/${encode(roomId)}/tags/m.favourite`;
+  await api(path, pinned ? { method: "PUT", body: JSON.stringify({ order }) } : { method: "DELETE" }).catch(
+    () => {},
+  );
+}
+
 async function membership(roomId: string, action: "join" | "leave") {
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" }).catch(
     () => {},
@@ -474,4 +522,5 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "members") void loadMembers(command.roomId).catch(() => {});
   if (command.type === "join") void membership(command.roomId, "join");
   if (command.type === "leave") void membership(command.roomId, "leave");
+  if (command.type === "pin") void pin(command.roomId, command.pinned);
 };
