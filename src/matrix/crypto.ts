@@ -106,7 +106,9 @@ let lastStatus = "";
 let knownSince: number | undefined;
 const watched = new Set<string>();
 const roomQueues = new Map<string, Promise<unknown>>();
-const roomUsers = new Map<string, string[]>();
+const roomUsers = new Map<string, Map<string, string>>();
+const memberGenerations = new Map<string, number>();
+let claims = Promise.resolve();
 const accountData = new Map<string, Record<string, any>>();
 
 const me = () => new UserId(session.userId);
@@ -244,29 +246,42 @@ export function prepare(roomId: string, room: RoomEncryption) {
   return next;
 }
 
-export const membersChanged = (roomId: string) => roomUsers.delete(roomId);
+export function membersChanged(roomId: string) {
+  roomUsers.delete(roomId);
+  memberGenerations.set(roomId, (memberGenerations.get(roomId) ?? 0) + 1);
+}
 
 async function roomMembers(roomId: string, visibility?: string) {
-  const cached = roomUsers.get(roomId);
-  if (cached) return cached;
-  const { chunk } = await api<{ chunk: RawEvent[] }>(
-    `/_matrix/client/v3/rooms/${encode(roomId)}/members?not_membership=leave`,
-  );
-  const allowed = visibility === "joined" ? ["join"] : ["join", "invite"];
-  const users = chunk
-    .filter((event) => event.state_key && allowed.includes(event.content?.membership))
-    .map((event) => event.state_key!);
-  roomUsers.set(roomId, users);
-  return users;
+  for (;;) {
+    const generation = memberGenerations.get(roomId) ?? 0;
+    const memberships: Map<string, string> =
+      roomUsers.get(roomId) ??
+      (await api<{ chunk: RawEvent[] }>(`/_matrix/client/v3/rooms/${encode(roomId)}/members?not_membership=leave`).then(
+        ({ chunk }) =>
+          new Map(chunk.filter((event) => event.state_key).map((event) => [event.state_key!, String(event.content?.membership)])),
+      ));
+    if ((memberGenerations.get(roomId) ?? 0) !== generation) continue;
+    roomUsers.set(roomId, memberships);
+    const allowed = visibility === "joined" ? ["join"] : ["join", "invite"];
+    return [...memberships].filter(([, membership]) => allowed.includes(membership)).map(([userId]) => userId);
+  }
+}
+
+function claimSessions(ids: UserId[]) {
+  const run = claims.then(async () => {
+    const claim = await machine.getMissingSessions(ids);
+    if (claim) await send(claim);
+  });
+  claims = run.catch(() => {});
+  return run;
 }
 
 async function shareRoomKey(roomId: string, room: RoomEncryption) {
   const users = await roomMembers(roomId, room.visibility);
   const ids = () => users.map((id) => new UserId(id));
   await machine.updateTrackedUsers(ids());
-  await flush();
-  const claim = await machine.getMissingSessions(ids());
-  if (claim) await send(claim);
+  await flush(true);
+  await claimSessions(ids());
   const settings = new EncryptionSettings();
   settings.historyVisibility = visibilities[room.visibility ?? "shared"] ?? HistoryVisibility.Shared;
   if (room.encryption.rotation_period_ms) settings.rotationPeriod = BigInt(room.encryption.rotation_period_ms * 1000);
@@ -305,7 +320,11 @@ async function backupKeys(): Promise<void> {
 
 async function sendOutgoing() {
   const requests = (await machine.outgoingRequests()) as Outgoing[];
-  await Promise.all(requests.map((outgoing) => send(outgoing).catch(() => {})));
+  const results = await Promise.allSettled(requests.map(send));
+  const failed = results.find(
+    (result, index) => result.status === "rejected" && requests[index] instanceof KeysQueryRequest,
+  );
+  if (failed) throw (failed as PromiseRejectedResult).reason;
 }
 
 function backupLater() {
@@ -321,10 +340,16 @@ function backupLater() {
   return backupQueue;
 }
 
-export function flush() {
-  queue = queue.then(sendOutgoing).catch(() => {});
+export function flush(strict = false) {
+  const run = queue.then(sendOutgoing);
+  queue = run.catch(() => {});
   void queue.then(backupLater);
-  return queue;
+  return strict ? run : queue;
+}
+
+export async function resync() {
+  await machine.markAllTrackedUsersAsDirty();
+  await flush();
 }
 
 async function settle() {

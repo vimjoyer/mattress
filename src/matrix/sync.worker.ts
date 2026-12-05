@@ -555,7 +555,7 @@ async function decryptSync(response: SyncResponse) {
   olm.receiveAccountData(response.extensions?.account_data?.global ?? []);
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     const events = [...(data.required_state ?? []), ...(data.timeline ?? [])];
-    if (events.some((event) => event.type === "m.room.member")) olm.membersChanged(id);
+    if (data.limited || events.some((event) => event.type === "m.room.member")) olm.membersChanged(id);
     if (data.timeline) data.timeline = await olm.decryptAll(id, data.timeline);
   }
 }
@@ -675,9 +675,11 @@ async function syncLoop() {
   let backoff = 1000;
   let fresh = true;
   let pruned = false;
+  let failures = 0;
   const seen = new Set<string>();
   setStatus("connecting");
   await olmReady;
+  void olm?.resync().catch(() => {});
 
   while (true) {
     controller = new AbortController();
@@ -702,9 +704,18 @@ async function syncLoop() {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      await decryptSync(response).catch((error) => console.error(error));
+      const tolerate = (error: unknown) => {
+        if (++failures < 3) throw error;
+        console.error(error);
+      };
+      await decryptSync(response).catch(tolerate);
+      try {
+        handleSync(response, seen);
+      } catch (error) {
+        tolerate(error);
+      }
+      failures = 0;
       pos = response.pos;
-      handleSync(response, seen);
       syncedOnce();
       setStatus("live");
       backoff = 1000;
@@ -726,6 +737,10 @@ async function syncLoop() {
       }
       if (error instanceof MatrixError && error.errcode === "M_UNKNOWN_POS") {
         pos = undefined;
+        fresh = true;
+        pruned = false;
+        seen.clear();
+        void olm?.resync().catch(() => {});
         continue;
       }
       setStatus("offline");
