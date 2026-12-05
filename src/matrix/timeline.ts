@@ -3,16 +3,26 @@ import type { History, HistoryOp, Timeline, TimelineEvent, TimelineOp } from "./
 const matches = (existing: TimelineEvent, event: TimelineEvent) =>
   existing.id === event.id || (event.txnId !== undefined && existing.txnId === event.txnId);
 
-const merge = (events: TimelineEvent[], incoming: TimelineEvent[]) =>
-  incoming.reduce((next, event) => {
+const matcher = (incoming: TimelineEvent[]) => {
+  const ids = new Set(incoming.map((event) => event.id));
+  const txnIds = new Set(incoming.flatMap((event) => (event.txnId === undefined ? [] : [event.txnId])));
+  return (existing: TimelineEvent) => ids.has(existing.id) || (existing.txnId !== undefined && txnIds.has(existing.txnId));
+};
+
+const merge = (events: TimelineEvent[], incoming: TimelineEvent[]): TimelineEvent[] => {
+  if (events.length && !events.some(matcher(incoming))) return [...events, ...merge([], incoming)];
+  return incoming.reduce((next, event) => {
     const delivered = next.findIndex((existing) => existing.id === event.id);
     const index = delivered < 0 ? next.findLastIndex((existing) => matches(existing, event)) : delivered;
     if (index < 0) return [...next, event];
     return next.with(index, event).filter((existing, position) => position === index || !matches(existing, event));
   }, events);
+};
 
-const unsent = (events: TimelineEvent[], incoming: TimelineEvent[]) =>
-  events.filter((event) => event.status && !incoming.some((other) => matches(event, other)));
+const unsent = (events: TimelineEvent[], incoming: TimelineEvent[]) => {
+  const hit = matcher(incoming);
+  return events.filter((event) => event.status && !hit(event));
+};
 
 export function applyTimeline(timeline: Timeline | undefined, op: TimelineOp): Timeline {
   const events = timeline?.events ?? [];
@@ -33,11 +43,12 @@ export function applyTimeline(timeline: Timeline | undefined, op: TimelineOp): T
     };
   }
   if (op.mode === "tail") {
-    const kept = events.filter((event) => !op.events.some((incoming) => matches(event, incoming)));
+    const hit = matcher(op.events);
+    const kept = events.filter((event) => !hit(event));
     return {
       prevBatch: timeline?.prevBatch,
       start: timeline?.start ?? false,
-      events: [...kept.filter((event) => !event.status), ...merge([], op.events), ...unsent(kept, op.events)],
+      events: [...kept.filter((event) => !event.status), ...merge([], op.events), ...kept.filter((event) => event.status)],
     };
   }
   return { prevBatch: timeline?.prevBatch, start: timeline?.start ?? false, events: merge(events, op.events) };
