@@ -82,6 +82,8 @@ const toneSkins = (raw: Raw) => {
   });
 };
 
+const bare = (unicode: string) => unicode.replace(/\uFE0F/g, "");
+
 let loading: Promise<Emoji[]> | undefined;
 const unicodeIndex = new Map<string, Emoji>();
 
@@ -104,7 +106,7 @@ export function loadEmojis() {
           search: [...names, raw.label, ...(raw.tags ?? [])].join(" ").toLowerCase(),
         };
       });
-    for (const emoji of list) for (const key of [emoji.unicode, ...(emoji.skins ?? [])]) unicodeIndex.set(key, emoji);
+    for (const emoji of list) for (const key of [emoji.unicode, ...(emoji.skins ?? [])]) unicodeIndex.set(bare(key), emoji);
     setEmojis(list);
     return list;
   });
@@ -145,7 +147,7 @@ export const customEmojis = (roomId?: string): { id: string; name: string; avata
 
 export const stickerPacks = (roomId?: string) => packsFor("sticker", roomId);
 
-export const findUnicode = (unicode: string) => unicodeIndex.get(unicode);
+export const findUnicode = (unicode: string) => unicodeIndex.get(bare(unicode));
 
 export const unicodePick = (emoji: Emoji, unicode = withTone(emoji)): Picked => ({
   kind: "unicode",
@@ -164,7 +166,7 @@ export const customPick = (emote: Emote): Picked => ({
 export function frequentEmoji(limit: number, roomId?: string): Picked[] {
   const custom = new Map(customEmojis(roomId).flatMap((pack) => pack.emotes.map((emote) => [`${emote.url} ${emote.shortcode}`, emote])));
   const used = byFrequency(Object.entries(uses()));
-  const base = (key: string) => findUnicode(key)?.unicode ?? key.replace(/\uFE0F/g, "");
+  const base = (key: string) => bare(findUnicode(key)?.unicode ?? key);
   const seen = new Set(used.map(base));
   const keys = [...used, ...defaults.filter((key) => !seen.has(base(key)))];
   return keys
