@@ -140,7 +140,10 @@ export function Timeline(props: { roomId: string; name: string }) {
     const index = firstId() ? list.findIndex((event) => event.id === firstId()) : -1;
     return index >= 0 ? index : Math.max(0, list.length - windowSize);
   });
-  const showFrom = (index: number) => setFirstId(events()[Math.max(0, index)]?.id);
+  const showFrom = (index: number) => {
+    const id = events()[Math.max(0, index)]?.id;
+    setFirstId(id && (runs().get(id)?.start ?? id));
+  };
   const [related, setRelated] = createStore<Relations>({
     redacted: {},
     edits: {},
@@ -219,12 +222,17 @@ export function Timeline(props: { roomId: string; name: string }) {
     return unreadAtOpen ? unread.at(-unreadAtOpen)?.id : undefined;
   });
 
+  const rows = () =>
+    events()
+      .slice(first())
+      .filter((event) => (runs().get(event.id)?.start ?? event.id) === event.id).length;
+
   let growing = 0;
 
   const fillOrLoad = () => {
     cancelAnimationFrame(growing);
-    if (!scroller) return;
-    if (scroller.scrollTop > -2 && !history() && events().length - first() > windowLimit) setFirstId(undefined);
+    if (!scroller || roomId() !== props.roomId) return;
+    if (scroller.scrollTop > -2 && !history() && rows() > windowLimit) setFirstId(undefined);
     const current = history();
     const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
     if (fromTop < 2000 && first() > 0) {
@@ -368,7 +376,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   );
   createEffect(
     on(
-      () => all().length,
+      [() => all().length, () => roomId() === props.roomId],
       () => {
         const frame = requestAnimationFrame(() => {
           fillOrLoad();
