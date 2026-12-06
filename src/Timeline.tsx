@@ -103,6 +103,10 @@ function flash(element: Element) {
   element.addEventListener("animationend", () => element.classList.remove("flash"), { once: true });
 }
 
+const windowSize = 150;
+
+const windowStep = 100;
+
 const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
 
 function openRoom(roomId: string) {
@@ -128,6 +132,13 @@ export function Timeline(props: { roomId: string; name: string }) {
   };
   const events = createMemo(() => all().filter(isVisible));
   const byId = createMemo(() => new Map(all().map((event) => [event.id, event])));
+  const [firstId, setFirstId] = createSignal<string>();
+  const first = createMemo(() => {
+    const list = events();
+    const index = firstId() ? list.findIndex((event) => event.id === firstId()) : -1;
+    return index >= 0 ? index : Math.max(0, list.length - windowSize);
+  });
+  const showFrom = (index: number) => setFirstId(events()[Math.max(0, index)]?.id);
   const [related, setRelated] = createStore<Relations>({
     redacted: {},
     edits: {},
@@ -210,7 +221,8 @@ export function Timeline(props: { roomId: string; name: string }) {
     if (!scroller) return;
     const current = history();
     const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
-    if (fromTop < 2000 && !atStart()) {
+    if (fromTop < 2000 && first() > 0) showFrom(first() - windowStep);
+    else if (fromTop < 2000 && !atStart()) {
       if (current?.before) loadPage(props.roomId, current.before, "b");
       else if (!current) loadOlder(props.roomId);
     }
@@ -249,12 +261,16 @@ export function Timeline(props: { roomId: string; name: string }) {
     const id = seeking();
     if (!id) return;
     const element = scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    const index = events().findIndex((event) => event.id === id);
     if (element) {
       setSeeking(undefined);
       requested = undefined;
       element.scrollIntoView({ block: "center" });
       requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
       flash(element);
+    } else if (index >= 0 && index < first()) {
+      showFrom(index - 20);
+      requestAnimationFrame(seek);
     } else if (byId().has(id) && !history()) {
       setSeeking(undefined);
     } else if (requested !== id) {
@@ -311,7 +327,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   };
   createComputed(
     on(
-      () => all()[0]?.id,
+      () => events()[first()]?.id,
       () => {
         if (history() || scroller?.scrollTop < -1) holdAnchor();
       },
@@ -327,7 +343,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       { defer: true },
     ),
   );
-  createEffect(on(() => all()[0]?.id, restoreAnchor, { defer: true }));
+  createEffect(on(() => events()[first()]?.id, restoreAnchor, { defer: true }));
   createEffect(
     on(
       () => all().at(-1)?.id,
@@ -354,6 +370,12 @@ export function Timeline(props: { roomId: string; name: string }) {
     setPendingJump(undefined);
     view.jumpTo(jump.eventId);
   });
+  createComputed(
+    on(divider, (id) => {
+      const index = settled || !id ? -1 : events().findIndex((event) => event.id === id);
+      if (index >= 0 && index < first()) showFrom(index - 10);
+    }),
+  );
   createEffect(
     on(divider, () => {
       const element = !settled && scroller.querySelector(".new-divider");
@@ -394,6 +416,9 @@ export function Timeline(props: { roomId: string; name: string }) {
           onPointerDown={settle}
           onKeyDown={settle}
           onScroll={() => {
+            if (scroller.scrollTop < -1 && !firstId()) showFrom(first());
+            if (scroller.scrollTop > -2 && !history() && events().length - first() > windowSize + windowStep)
+              setFirstId(undefined);
             fillOrLoad();
             readLatest();
             setAway(scroller.scrollTop < -400);
@@ -407,7 +432,7 @@ export function Timeline(props: { roomId: string; name: string }) {
           }
         >
           <div class="timeline-content">
-            <Show when={atStart()} fallback={<Skeleton rows={events().length ? 3 : 6} />}>
+            <Show when={atStart() && first() === 0} fallback={<Skeleton rows={events().length ? 3 : 6} />}>
               <div class="timeline-start">
                 <h2>
                   <EmojiText text={props.name} />
@@ -424,7 +449,7 @@ export function Timeline(props: { roomId: string; name: string }) {
                 </Show>
               </div>
             </Show>
-            <Rows events={events()} />
+            <Rows events={events()} from={first()} />
           </div>
         </div>
         <Show when={away() && !history()}>

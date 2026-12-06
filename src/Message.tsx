@@ -1200,9 +1200,13 @@ export function SeenByPopover() {
 
 const rowKey = (event: TimelineEvent) => event.txnId ?? event.id;
 
-export function Rows(props: { events: TimelineEvent[]; children?: (index: Accessor<number>) => JSX.Element }) {
-  const keys = createMemo(() => props.events.map(rowKey));
-  const positions = createMemo(() => new Map(keys().map((key, index) => [key, index])));
+export function Rows(props: {
+  events: TimelineEvent[];
+  from?: number;
+  children?: (index: Accessor<number>) => JSX.Element;
+}) {
+  const keys = createMemo(() => props.events.slice(props.from ?? 0).map(rowKey));
+  const positions = createMemo(() => new Map(keys().map((key, index) => [key, index + (props.from ?? 0)])));
   return (
     <For each={keys()}>
       {(key) => {
