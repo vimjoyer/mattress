@@ -1,3 +1,4 @@
+import type { Ruleset } from "./actions";
 import type { Session } from "./api";
 
 export type Room = {
@@ -238,7 +239,7 @@ export type WorkerEvent =
   | ({ type: "reply"; id: number; value?: unknown } & Failure)
   | { type: "dm"; userId: string; roomId?: string }
   | { type: "ignored"; users: string[] }
-  | { type: "keywords"; keywords: string[] }
+  | { type: "pushRules"; rules: Partial<Ruleset> }
   | ({ type: "requested"; id: number; result?: unknown } & Failure)
   | { type: "session"; session: Session }
   | { type: "signedOut"; soft: boolean };

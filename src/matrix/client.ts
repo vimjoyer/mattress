@@ -1,5 +1,6 @@
 import { batch, createEffect, createRoot } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
+import type { Ruleset } from "./actions";
 import { MatrixError, type Session } from "./api";
 import { sendReadReceipts, sendTyping } from "../settings";
 import { clearCache, clearCryptoStore } from "./cache";
@@ -53,7 +54,7 @@ type State = {
   presenceSupported: boolean;
   packs: Record<string, Pack[]>;
   ignored: string[];
-  keywords: string[];
+  pushRules: Partial<Ruleset>;
 };
 
 const empty = (): State => ({
@@ -76,7 +77,7 @@ const empty = (): State => ({
   presenceSupported: true,
   packs: {},
   ignored: [],
-  keywords: [],
+  pushRules: {},
 });
 
 const [state, setState] = createStore<State>(empty());
@@ -163,8 +164,8 @@ function handle(event: WorkerEvent) {
     case "ignored":
       setState("ignored", event.users);
       break;
-    case "keywords":
-      setState("keywords", event.keywords);
+    case "pushRules":
+      setState("pushRules", reconcile(event.rules));
       break;
     case "packs":
       setState("packs", event.scope, event.packs);

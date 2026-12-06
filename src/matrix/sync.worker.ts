@@ -1,9 +1,10 @@
 /// <reference lib="webworker" />
+import type { Ruleset } from "./actions";
 import { authed, MatrixError, passwordAuth, refreshSession, type Session } from "./api";
 import { encryptAttachment } from "./attachments";
 import { readCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
-import { canNotifyRoom, mentionsMe } from "./mentions";
+import { pushActions } from "./mentions";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -81,6 +82,7 @@ const listState = [
   ["m.room.topic", ""],
   ["m.room.encryption", ""],
   ["m.room.tombstone", ""],
+  ["m.room.power_levels", ""],
   ["m.room.member", "$ME"],
   ["m.space.child", "*"],
 ];
@@ -88,7 +90,6 @@ const listState = [
 const roomState = [
   ...listState,
   ["m.room.member", "$LAZY"],
-  ["m.room.power_levels", ""],
   ["m.room.history_visibility", ""],
   ["m.room.pinned_events", ""],
   ["im.ponies.room_emotes", "*"],
@@ -124,8 +125,8 @@ let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const joining = new Set<string>();
 const leaving = new Set<string>();
 const markedUnread = new Set<string>();
-const mentioned = new Map<string, Map<string, number>>();
-let keywords: string[] = [];
+const mentioned = new Map<string, Set<string>>();
+const noisy = new Map<string, boolean>();
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
 const readSending = new Set<string>();
 const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread"]);
@@ -295,7 +296,7 @@ function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   const mine = changed.find(([userId]) => userId === session.userId);
-  if (mine) forgetMentions(roomId, mine[1].ts);
+  if (mine) forgetMentions(roomId, mine[1].eventId);
   post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
   scheduleCache();
 }
@@ -376,7 +377,7 @@ function buildRoom(id: string, room: RoomState): Room {
     children,
     unread: Math.max(room.unread, highlights, markedUnread.has(id) ? 1 : 0),
     highlights,
-    noisy: noisy(id, room),
+    noisy: noisy.get(id) ?? false,
     bump: room.bump,
     joined: room.joined,
   };
@@ -545,36 +546,10 @@ function applyDirect(events: RawEvent[]) {
   return true;
 }
 
-type PushRule = { rule_id: string; enabled: boolean; default?: boolean; pattern?: string; actions: unknown[] };
-
-const pushRules = () => accountData.get("")?.get("m.push_rules")?.global as Record<string, PushRule[]> | undefined;
-
-const ownRule = (roomId: string) =>
-  [...(pushRules()?.override ?? []), ...(pushRules()?.room ?? [])].find((rule) => rule.rule_id === roomId && rule.enabled);
-
-const muted = (roomId: string) =>
-  !!pushRules()?.override?.some((rule) => rule.rule_id === roomId && rule.enabled && !rule.actions.includes("notify"));
-
-const sounds = (rule: PushRule | undefined) =>
-  !!rule?.enabled &&
-  rule.actions.includes("notify") &&
-  rule.actions.some((action) => (action as { set_tweak?: string })?.set_tweak === "sound");
-
-function noisy(roomId: string, room: RoomState) {
-  const own = ownRule(roomId);
-  if (own) return sounds(own);
-  const encrypted = room.state.has(stateKey("m.room.encryption")) ? "encrypted" : "";
-  const id = room.joined === 2 ? `.m.rule.${encrypted || "room"}_one_to_one` : `.m.rule.${encrypted || "message"}`;
-  return sounds(pushRules()?.underride?.find((rule) => rule.rule_id === id));
-}
+const pushRules = () => accountData.get("")?.get("m.push_rules")?.global as Partial<Ruleset> | undefined;
 
 function applyPushRules(events: RawEvent[]) {
-  if (!events.some((event) => event.type === "m.push_rules")) return false;
-  keywords = (pushRules()?.content ?? [])
-    .filter((rule) => rule.enabled && !rule.default && rule.pattern && rule.actions.includes("notify"))
-    .map((rule) => rule.pattern!);
-  post({ type: "keywords", keywords });
-  return true;
+  if (events.some((event) => event.type === "m.push_rules")) post({ type: "pushRules", rules: pushRules() ?? {} });
 }
 
 function applyRoomAccountData(accountData: Record<string, RawEvent[]>) {
@@ -681,8 +656,8 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   const tagged = applyRoomAccountData(response.extensions?.account_data?.rooms ?? {});
   applyUserPacks(response.extensions?.account_data?.global ?? []);
   applyIgnored(response.extensions?.account_data?.global ?? []);
-  const rulesChanged = applyPushRules(response.extensions?.account_data?.global ?? []);
-  if (applyDirect(response.extensions?.account_data?.global ?? []) || rulesChanged) {
+  applyPushRules(response.extensions?.account_data?.global ?? []);
+  if (applyDirect(response.extensions?.account_data?.global ?? [])) {
     for (const [id, state] of roomStates) if (rooms.has(id)) changed.push(buildRoom(id, state));
   }
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
@@ -710,7 +685,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   applyReceipts(response.extensions?.receipts?.rooms ?? {});
   applyTyping(response.extensions?.typing?.rooms ?? {});
   if (changed.length || removed.length) {
-    post({ type: "rooms", rooms: changed, removed });
+    post({ type: "rooms", rooms: changed.map((room) => rooms.get(room.id) ?? room), removed });
     scheduleCache();
   }
 }
@@ -1280,29 +1255,39 @@ async function markRead(roomId: string, eventId: string, hidden = false) {
     .finally(() => readSending.delete(roomId));
 }
 
-const mentions = (roomId: string, event: RawEvent) => {
-  const state = roomStates.get(roomId);
-  const power = state && powerOf(state);
-  const me = { userId: session.userId, name: profile.name, keywords };
-  return !!event.sender && mentionsMe(me, event.sender, event.content ?? {}, canNotifyRoom(power, event.sender));
-};
+const position = (roomId: string, eventId: string | undefined) =>
+  timelines.get(roomId)?.events.findIndex((event) => event.id === eventId) ?? -1;
+
+function actionsFor(roomId: string, event: RawEvent) {
+  const room = roomStates.get(roomId);
+  return pushActions(pushRules(), event, {
+    roomId,
+    userId: session.userId,
+    name: room?.state.get(stateKey("m.room.member", session.userId))?.content?.displayname ?? profile.name,
+    members: room?.joined ?? 0,
+    power: room && powerOf(room),
+  });
+}
 
 function countMentions(roomId: string, events: RawEvent[]) {
-  const room = roomStates.get(roomId);
-  if (!room?.state.has(stateKey("m.room.encryption")) || muted(roomId)) return false;
-  const readAt = receipts.get(roomId)?.get(session.userId)?.ts ?? 0;
-  const hits = events.filter((event) => event.event_id && (event.origin_server_ts ?? 0) > readAt && mentions(roomId, event));
-  if (!hits.length) return false;
-  const known = mentioned.get(roomId) ?? new Map<string, number>();
-  for (const event of hits) known.set(event.event_id!, event.origin_server_ts ?? 0);
+  const read = position(roomId, receipts.get(roomId)?.get(session.userId)?.eventId);
+  const fresh = events
+    .filter((event) => event.event_id && position(roomId, event.event_id) > read)
+    .map((event) => ({ id: event.event_id!, actions: actionsFor(roomId, event) }));
+  if (!fresh.length) return false;
+  noisy.set(roomId, fresh.some(({ actions }) => actions.sound));
+  if (!roomStates.get(roomId)?.state.has(stateKey("m.room.encryption"))) return true;
+  const known = mentioned.get(roomId) ?? new Set<string>();
+  for (const { id, actions } of fresh) if (actions.highlight) known.add(id);
   mentioned.set(roomId, known);
   return true;
 }
 
-function forgetMentions(roomId: string, readAt: number) {
+function forgetMentions(roomId: string, eventId: string) {
   const known = mentioned.get(roomId);
-  if (!known) return;
-  for (const [id, ts] of known) if (ts <= readAt) known.delete(id);
+  if (!known?.size) return;
+  const read = position(roomId, eventId);
+  for (const id of known) if (position(roomId, id) <= read) known.delete(id);
   refresh(roomId);
 }
 
@@ -1319,7 +1304,7 @@ async function scanMentions() {
         `/_matrix/client/v3/rooms/${encode(room.id)}/messages?${query}`,
       ).catch(() => ({ chunk: [] as RawEvent[] }));
       return chunk
-        .filter((event) => event.type === "m.room.message" && mentions(room.id, event))
+        .filter((event) => event.type === "m.room.message" && actionsFor(room.id, event).highlight)
         .map((event, index) => ({ roomId: room.id, event: normalize(event), read: index >= room.highlights }));
     }),
   );

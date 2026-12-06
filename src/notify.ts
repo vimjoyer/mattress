@@ -50,7 +50,7 @@ export function trackNotifications() {
       const mention = room.highlights > previous.highlights;
       if (!mention && room.unread <= previous.unread) continue;
       if (document.hasFocus() && roomId() === room.id) continue;
-      if (mention || room.noisy) playSound();
+      if (room.noisy) playSound();
       if (!desktopNotifications() || Notification.permission !== "granted") continue;
       const notification = new Notification(room.name, { body: preview(room.id), tag: room.id });
       notification.onclick = () => {
