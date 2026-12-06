@@ -65,8 +65,8 @@ function matches(condition: Condition, event: Record<string, unknown>, context: 
 
 const conditionsOf = (kind: PushKind, rule: PushRule): Condition[] => {
   if (kind === "content") return [{ kind: "event_match", key: "content.body", pattern: rule.pattern }];
-  if (kind === "room") return [{ kind: "event_match", key: "room_id", pattern: rule.rule_id }];
-  if (kind === "sender") return [{ kind: "event_match", key: "sender", pattern: rule.rule_id }];
+  if (kind === "room") return [{ kind: "event_property_is", key: "room_id", value: rule.rule_id }];
+  if (kind === "sender") return [{ kind: "event_property_is", key: "sender", value: rule.rule_id }];
   return (rule.conditions ?? []) as Condition[];
 };
 
