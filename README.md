@@ -23,3 +23,7 @@
 ```sh
 nix run github:vimjoyer/mattress
 ```
+
+## License
+
+[EUPL-1.2](LICENSE)

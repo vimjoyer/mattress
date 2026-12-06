@@ -49,6 +49,7 @@
             cp -r dist $out
             runHook postInstall
           '';
+          meta.license = pkgs.lib.licenses.eupl12;
         });
       });
 

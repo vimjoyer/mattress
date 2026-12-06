@@ -1,6 +1,7 @@
 {
   "name": "mattress",
   "private": true,
+  "license": "EUPL-1.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
