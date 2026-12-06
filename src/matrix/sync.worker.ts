@@ -1289,7 +1289,8 @@ function countMentions(roomId: string, events: RawEvent[]) {
     .filter((event) => event.event_id && position(roomId, event.event_id) > read)
     .map((event) => ({
       id: event.event_id!,
-      decrypted: !!event.unsigned?.decrypted,
+      hidden:
+        !!event.unsigned?.decrypted && !actionsFor(roomId, { ...event, type: "m.room.encrypted", content: {} }).highlight,
       actions: actionsFor(roomId, event),
     }));
   if (!fresh.length) return false;
@@ -1297,7 +1298,7 @@ function countMentions(roomId: string, events: RawEvent[]) {
   if (loud) noisy.set(roomId, loud.id);
   else noisy.delete(roomId);
   const known = mentioned.get(roomId) ?? new Set<string>();
-  for (const { id, decrypted, actions } of fresh) if (decrypted && actions.highlight) known.add(id);
+  for (const { id, hidden, actions } of fresh) if (hidden && actions.highlight) known.add(id);
   mentioned.set(roomId, known);
   return true;
 }
