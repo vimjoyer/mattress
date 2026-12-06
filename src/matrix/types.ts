@@ -127,7 +127,7 @@ export type RawEvent = {
     prev_content?: Record<string, any>;
     "m.relations"?: { "m.thread"?: { count?: number; latest_event?: RawEvent }; "m.replace"?: RawEvent };
     undecryptable?: Undecryptable;
-    decrypted?: boolean;
+    encrypted?: Record<string, any>;
   };
 };
 

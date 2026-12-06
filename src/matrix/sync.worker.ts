@@ -1291,7 +1291,8 @@ function countMentions(roomId: string, events: RawEvent[]) {
     .map((event) => ({
       id: event.event_id!,
       hidden:
-        !!event.unsigned?.decrypted && !actionsFor(roomId, { ...event, type: "m.room.encrypted", content: {} }).highlight,
+        !!event.unsigned?.encrypted &&
+        !actionsFor(roomId, { ...event, type: "m.room.encrypted", content: event.unsigned.encrypted }).highlight,
       actions: actionsFor(roomId, event),
     }));
   if (!fresh.length) return false;
