@@ -333,7 +333,7 @@ function powerOf(room: RoomState) {
     usersDefault: levels?.users_default ?? 0,
     events: levels?.events ?? {},
     stateDefault: levels?.state_default ?? (levels ? 50 : 0),
-    roomNotify: levels?.notifications?.room ?? 50,
+    notifications: levels?.notifications,
   };
 }
 

@@ -55,8 +55,8 @@ function matches(condition: Condition, event: Record<string, unknown>, context: 
     }
     case "sender_notification_permission": {
       const power = context.power;
-      if (!power || condition.key !== "room" || typeof event.sender !== "string") return false;
-      return (power.users[event.sender] ?? power.usersDefault) >= power.roomNotify;
+      if (!power || !condition.key || typeof event.sender !== "string") return false;
+      return (power.users[event.sender] ?? power.usersDefault) >= (power.notifications?.[condition.key] ?? 50);
     }
     default:
       return false;

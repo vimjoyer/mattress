@@ -11,7 +11,7 @@ export type Room = {
     usersDefault: number;
     events?: Record<string, number>;
     stateDefault?: number;
-    roomNotify: number;
+    notifications?: Record<string, number>;
   };
   alias?: string;
   pinnedEvents?: string[];
