@@ -419,7 +419,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       if (offset < 0) scroller.scrollTop += offset;
     }),
   );
-  createEffect(on([() => timeline()?.events.at(-1)?.id, active], readLatest));
+  createEffect(on([() => timeline()?.events.at(-1)?.id, active, () => !history()], readLatest));
   const editTarget = () => editPreview()?.eventId ?? editing()?.id;
   createComputed(
     on(editTarget, (id) => {
