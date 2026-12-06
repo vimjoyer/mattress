@@ -632,6 +632,17 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   if (!decrypted.length) return;
   applyOp(roomId, { mode: "append", events: decrypted.map(normalize) });
   if (countMentions(roomId, decrypted)) refresh(roomId);
+  const read = position(roomId, receipts.get(roomId)?.get(session.userId)?.eventId);
+  notify(
+    roomId,
+    decrypted.filter(
+      (event) =>
+        !!event.unsigned?.encrypted &&
+        Date.now() - (event.origin_server_ts ?? 0) < 120_000 &&
+        position(roomId, event.event_id) > read &&
+        !actionsFor(roomId, { ...event, type: "m.room.encrypted", content: event.unsigned.encrypted }).notify,
+    ),
+  );
 }
 
 async function retryStrays(roomId: string, sessions?: Set<string>) {
