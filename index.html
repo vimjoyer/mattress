@@ -6,6 +6,8 @@
     <meta name="theme-color" content="#181818" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>Mattress</title>
     <style>
       html {
@@ -14,7 +16,9 @@
       }
     </style>
     <script>
-      document.documentElement.style.background = localStorage.getItem("mattress.background") || "#181818";
+      const background = localStorage.getItem("mattress.background") || "#181818";
+      document.documentElement.style.background = background;
+      document.querySelector('meta[name="theme-color"]').content = background;
     </script>
   </head>
   <body>
