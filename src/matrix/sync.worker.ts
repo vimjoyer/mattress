@@ -1643,8 +1643,7 @@ async function call(id: number, name: keyof Calls, args: unknown[]) {
 
 const readCached = <T>(kind: Cached) => readCacheEntries<T>(cacheKey(kind)).catch((): [string, T][] => []);
 
-async function migrateSnapshot() {
-  const key = `state:${session.userId}:${session.deviceId}`;
+async function migrateSnapshot(key: string) {
   const snapshot = await readCache<Snapshot>(key);
   if (!snapshot) return;
   await updateCache([
@@ -1661,7 +1660,8 @@ async function migrateSnapshot() {
 
 async function start(next: Session) {
   session = next;
-  await migrateSnapshot().catch(() => {});
+  const legacy = `state:${session.userId}:${session.deviceId}`;
+  await migrateSnapshot(legacy).catch(() => updateCache([[legacy, undefined]])).catch(() => {});
   const [cachedRooms, cachedTimelines, cachedMembers, cachedReceipts, cachedProfile] = await Promise.all([
     readCached<Room>("room"),
     readCached<Timeline>("timeline"),
