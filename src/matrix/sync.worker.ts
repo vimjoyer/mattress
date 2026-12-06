@@ -309,7 +309,9 @@ function track(roomId: string, event: MembershipEvent) {
 function update(roomId: string, event: MembershipEvent) {
   const action = track(roomId, event);
   const state = roomStates.get(roomId);
-  const room = action === "show" && (state ? buildRoom(roomId, state) : rooms.get(roomId));
+  const cached = rooms.get(roomId);
+  const invite = view(memberships.get(roomId)) === "invite";
+  const room = action === "show" && (state ? buildRoom(roomId, state) : cached && { ...cached, invite });
   if (room) publish([room]);
   if (action === "hide") post({ type: "rooms", rooms: [], removed: [roomId] });
   if (action === "delete") publish([], [roomId]);
