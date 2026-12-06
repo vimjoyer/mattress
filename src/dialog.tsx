@@ -16,7 +16,7 @@ export function showDialog(content: (close: () => void) => JSX.Element, label: s
   };
   dispose = render(() => {
     let panel!: HTMLDivElement;
-    onMount(() => panel.querySelector<HTMLElement>("[data-autofocus]")?.focus() ?? panel.focus());
+    onMount(() => (panel.querySelector<HTMLElement>("[data-autofocus]") ?? panel).focus());
     return (
       <div class="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
         <div
