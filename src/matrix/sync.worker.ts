@@ -300,6 +300,11 @@ function publish(changed: Room[], removed: string[] = []) {
   post({ type: "rooms", rooms: changed.filter((room) => visible(room.id)), removed });
 }
 
+function refresh(roomId: string) {
+  const state = roomStates.get(roomId);
+  if (state && rooms.has(roomId)) publish([buildRoom(roomId, state)]);
+}
+
 function track(roomId: string, event: MembershipEvent) {
   const { room, action } = reduce(memberships.get(roomId), event);
   if (room) memberships.set(roomId, room);
@@ -930,7 +935,7 @@ async function pinEvents(roomId: string, pinned: string[]) {
     if (!state) return;
     if (event) state.state.set(key, event);
     else state.state.delete(key);
-    publish([buildRoom(roomId, state)]);
+    refresh(roomId);
   };
   show({ type: "m.room.pinned_events", sender: session.userId, state_key: "", content: { pinned } });
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.pinned_events`, {
@@ -1216,10 +1221,7 @@ async function fetchEvent(roomId: string, eventId: string) {
 
 async function markUnread(roomId: string) {
   markedUnread.add(roomId);
-  const state = roomStates.get(roomId);
-  if (state) {
-    publish([buildRoom(roomId, state)]);
-  }
+  refresh(roomId);
   await setMarkedUnread(roomId, true);
 }
 
@@ -1237,8 +1239,8 @@ async function markRead(roomId: string, eventId: string, hidden = false) {
   if (state) {
     state.unread = 0;
     state.highlights = 0;
-    publish([buildRoom(roomId, state)]);
   }
+  refresh(roomId);
   readTargets.set(roomId, { eventId, hidden });
   if (readSending.has(roomId)) return;
   readSending.add(roomId);
@@ -1403,10 +1405,7 @@ async function fetchRoster(roomId: string) {
 async function pin(roomId: string, order: number | undefined) {
   if (order !== undefined) pins.set(roomId, order);
   else pins.delete(roomId);
-  const state = roomStates.get(roomId);
-  if (state) {
-    publish([buildRoom(roomId, state)]);
-  }
+  refresh(roomId);
   const path = `/_matrix/client/v3/user/${encode(session.userId)}/rooms/${encode(roomId)}/tags/m.favourite`;
   await api(path, order !== undefined ? { method: "PUT", body: JSON.stringify({ order }) } : { method: "DELETE" }).catch(
     () => {},
