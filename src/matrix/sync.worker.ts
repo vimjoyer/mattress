@@ -1145,30 +1145,14 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
     local && msgtype === "m.image" ? dimensions(local) : { w: (source as RemoteFile).w, h: (source as RemoteFile).h },
   ]);
   uploadEchoes.set(roomId, measured);
-  const [, size] = await measured;
-  const content = {
+  const content = measured.then(([, size]) => ({
     msgtype,
     body: source.name,
     filename: source.name,
     info: { mimetype: source.type || undefined, size: source.size, ...size },
     ...extra,
-  };
-  const echo: TimelineEvent = {
-    id: txnId,
-    txnId,
-    type: "m.room.message",
-    sender: session.userId,
-    ts: Date.now(),
-    content,
-    status: "sending",
-    progress: 0,
-  };
-  retries.set(txnId, () => {
-    applyOp(roomId, { mode: "remove", events: [echo] });
-    void upload(roomId, txnId, source, extra);
-  });
-  applyOp(roomId, { mode: "append", events: [echo] });
-  const uploaded = (async () => {
+  }));
+  const uploaded = content.then(async (content) => {
     let shown = 0;
     const file = local ?? (await retrying(() => download(source as RemoteFile)));
     const sealed = (await retrying(() => encryptionOf(roomId)))
@@ -1185,13 +1169,29 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
       ),
     );
     return sealed ? { ...content, file: { ...sealed.file, url } } : { ...content, url };
-  })();
+  });
+  const sent = queued(roomId, async () => {
+    const final = await uploaded;
+    if (cancelled.has(txnId)) throw cancelledError();
+    return [final, await putEvent(roomId, txnId, "m.room.message", final)] as const;
+  });
+  const echo: TimelineEvent = {
+    id: txnId,
+    txnId,
+    type: "m.room.message",
+    sender: session.userId,
+    ts: Date.now(),
+    content: await content,
+    status: "sending",
+    progress: 0,
+  };
+  retries.set(txnId, () => {
+    applyOp(roomId, { mode: "remove", events: [echo] });
+    void upload(roomId, txnId, source, extra);
+  });
+  applyOp(roomId, { mode: "append", events: [echo] });
   try {
-    const [final, { event_id }] = await queued(roomId, async () => {
-      const final = await uploaded;
-      if (cancelled.has(txnId)) throw cancelledError();
-      return [final, await putEvent(roomId, txnId, "m.room.message", final)] as const;
-    });
+    const [final, { event_id }] = await sent;
     retries.delete(txnId);
     settle(roomId, txnId, { id: event_id, content: final, status: undefined, progress: undefined });
   } catch (error) {
