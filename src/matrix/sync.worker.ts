@@ -293,7 +293,8 @@ function updateMembers(roomId: string, events: RawEvent[]) {
 function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   const map = receipts.get(roomId) ?? new Map<string, Receipt>();
   receipts.set(roomId, map);
-  const changed = incoming.filter(([userId, receipt]) => receipt.ts >= (map.get(userId)?.ts ?? 0));
+  const latest = new Map(incoming.toSorted(([, a], [, b]) => a.ts - b.ts));
+  const changed = [...latest].filter(([userId, receipt]) => receipt.ts >= (map.get(userId)?.ts ?? 0));
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   const mine = changed.find(([userId]) => userId === session.userId);
