@@ -1028,7 +1028,8 @@ const retries = new Map<string, () => void>();
 const durable = new Set<string>();
 const unordered = new Set(["m.reaction", "m.room.redaction"]);
 const deliveries = new Map<string, Promise<{ event_id: string }>>();
-const deliveredId = async (id: string) => (await deliveries.get(id))?.event_id ?? id;
+const deliveredId = async (roomId: string, id: string) =>
+  (await deliveries.get(id))?.event_id ?? timelines.get(roomId)?.events.find((event) => event.txnId === id)?.id ?? id;
 
 function queued<T>(roomId: string, task: () => Promise<T>) {
   const run = (sendQueues.get(roomId) ?? Promise.resolve()).catch(() => {}).then(task);
@@ -1045,7 +1046,7 @@ function settle(roomId: string, txnId: string, change: Partial<TimelineEvent>) {
 }
 
 const putEvent = async (roomId: string, txnId: string, type: string, content: Record<string, unknown>) => {
-  const redacts = type === "m.room.redaction" ? await deliveredId(String(content.redacts)) : undefined;
+  const redacts = type === "m.room.redaction" ? await deliveredId(roomId, String(content.redacts)) : undefined;
   return retrying(async () => {
     const [sentType, body] = redacts ? [type, {}] : await encryptFor(roomId, type, content);
     const target = redacts ? `redact/${encode(redacts)}` : `send/${encode(sentType)}`;
