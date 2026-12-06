@@ -309,23 +309,24 @@ function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   const mine = changed.find(([userId]) => userId === session.userId);
   if (mine) {
-    setReadPoint(roomId, mine[1]);
+    setReadPoint(roomId, mine[1].eventId);
     forgetMentions(roomId, mine[1].eventId);
   }
   post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
   scheduleCache();
 }
 
-function setReadPoint(roomId: string, receipt: Receipt) {
-  const event = timelines.get(roomId)?.events.find((event) => event.id === receipt.eventId);
-  readPoints.set(roomId, { eventId: receipt.eventId, ts: event?.ts ?? receipt.ts });
+function setReadPoint(roomId: string, eventId: string) {
+  const event = timelines.get(roomId)?.events.find((event) => event.id === eventId);
+  if (event) readPoints.set(roomId, { eventId, ts: event.ts });
 }
 
 function unread(roomId: string, event: RawEvent) {
+  const receipt = receipts.get(roomId)?.get(session.userId)?.eventId;
+  const read = position(roomId, receipt);
+  if (read >= 0) return position(roomId, event.event_id) > read;
   const point = readPoints.get(roomId);
-  if (!point) return true;
-  const [read, at] = [position(roomId, point.eventId), position(roomId, event.event_id)];
-  return read >= 0 && at >= 0 ? at > read : (event.origin_server_ts ?? 0) > point.ts;
+  return !point || point.eventId !== receipt || (event.origin_server_ts ?? 0) > point.ts;
 }
 
 function applyReceipts(rooms: Record<string, RawEvent>) {
@@ -1352,7 +1353,7 @@ function notify(roomId: string, events: RawEvent[]) {
   const receipt = receipts.get(roomId)?.get(session.userId)?.eventId;
   const seen = events.findIndex((event) => event.event_id === receipt);
   const checked = events
-    .filter((event, index) => index > seen && !alerted.get(event.event_id!) && unread(roomId, event))
+    .filter((event, index) => !alerted.get(event.event_id!) && (seen < 0 ? unread(roomId, event) : index > seen))
     .map((event) => ({ event, actions: actionsFor(roomId, event) }));
   for (const { event, actions } of checked) alerted.set(event.event_id!, actions.notify);
   for (const id of [...alerted.keys()].slice(0, -500)) alerted.delete(id);
@@ -1804,7 +1805,7 @@ async function start(next: Session) {
     for (const [id, map] of Object.entries(cached.receipts ?? {})) receipts.set(id, new Map(Object.entries(map)));
     for (const [id, map] of receipts) {
       const mine = map.get(session.userId);
-      if (mine) setReadPoint(id, mine);
+      if (mine) setReadPoint(id, mine.eventId);
     }
     profile = cached.profile;
     post({ type: "snapshot", ...cached });
