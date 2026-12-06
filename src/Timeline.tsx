@@ -112,6 +112,8 @@ const windowMargin = 2000;
 
 const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
 
+let jumps = 0;
+
 function openRoom(roomId: string) {
   if (!state.rooms[roomId] || state.rooms[roomId].invite) joinRoom(roomId).catch(failed("Couldn't join the room"));
   goToRoom(roomId);
@@ -295,7 +297,6 @@ export function Timeline(props: { roomId: string; name: string }) {
     markRead(props.roomId, last.id);
   };
 
-  let jumps = 0;
   let requested = 0;
 
   const seek = () => {
