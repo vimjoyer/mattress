@@ -24,6 +24,20 @@ export const writeCache = async (key: string, value: unknown) => {
   await done((await store("readwrite")).put(value, key));
 };
 
+export const readCacheEntries = async <T>(prefix: string) => {
+  const cache = await store("readonly");
+  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+  const [keys, values] = await Promise.all([done(cache.getAllKeys(range)), done(cache.getAll(range))]);
+  return keys.map((key, index): [string, T] => [String(key).slice(prefix.length), values[index] as T]);
+};
+
+export const updateCache = async (entries: [string, unknown][]) => {
+  const cache = await store("readwrite");
+  await Promise.all(
+    entries.map(([key, value]) => (value === undefined ? done(cache.delete(key)) : done(cache.put(value, key)))),
+  );
+};
+
 export const clearCache = async () => {
   await done((await store("readwrite")).clear());
 };

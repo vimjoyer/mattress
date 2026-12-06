@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { authed, MatrixError, passwordAuth, refreshSession, type Session } from "./api";
 import { encryptAttachment } from "./attachments";
-import { readCache, writeCache } from "./cache";
+import { readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
 import { applyTimeline } from "./timeline";
 import type {
@@ -16,7 +16,6 @@ import type {
   Receipt,
   RemoteFile,
   Room,
-  Snapshot,
   Status,
   Timeline,
   TimelineEvent,
@@ -138,7 +137,7 @@ const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
 const stateKey = (type: string, key = "") => `${type}\u0000${key}`;
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
-const cacheKey = () => `state:${session.userId}:${session.deviceId}`;
+const cacheKey = (kind: string, id = "") => `${kind}:${session.userId}:${session.deviceId}:${id}`;
 
 const expired = (error: unknown) => error instanceof MatrixError && error.errcode === "M_UNKNOWN_TOKEN";
 
@@ -233,37 +232,58 @@ const threadSummary = (event: RawEvent) => {
     : undefined;
 };
 
-function scheduleCache() {
-  clearTimeout(cacheTimer);
-  cacheTimer = setTimeout(() => {
-    const snapshot: Snapshot = {
-      rooms: [...rooms.values()],
-      profile,
-      members: Object.fromEntries([...members].map(([id, map]) => [id, Object.fromEntries(map)])),
-      receipts: Object.fromEntries([...receipts].map(([id, map]) => [id, Object.fromEntries(map)])),
-      timelines: Object.fromEntries(
-        [...timelines].map(([id, timeline]) => {
-          const events = timeline.events.filter((event) => !event.status || durable.has(event.txnId!));
-          const trimmed = events.length > cachedEvents;
-          return [
-            id,
-            {
-              events: events.slice(-cachedEvents),
-              prevBatch: trimmed ? undefined : timeline.prevBatch,
-              start: !trimmed && timeline.start,
-            },
-          ];
-        }),
-      ),
-    };
-    void writeCache(cacheKey(), snapshot).catch(() => {});
+function cachedTimeline(timeline: Timeline | undefined): Timeline | undefined {
+  if (!timeline) return undefined;
+  const events = timeline.events.filter((event) => !event.status || durable.has(event.txnId!));
+  const trimmed = events.length > cachedEvents;
+  return {
+    events: events.slice(-cachedEvents),
+    prevBatch: trimmed ? undefined : timeline.prevBatch,
+    start: !trimmed && timeline.start,
+  };
+}
+
+const record = <T>(map: Map<string, T> | undefined) => map && Object.fromEntries(map);
+
+const cached = {
+  room: (id: string) => rooms.get(id),
+  timeline: (id: string) => cachedTimeline(timelines.get(id)),
+  members: (id: string) => record(members.get(id)),
+  receipts: (id: string) => record(receipts.get(id)),
+};
+
+type Cached = keyof typeof cached;
+
+const dirty = new Map<Cached, Set<string>>();
+
+function touch(kind: Cached, roomId: string) {
+  dirty.set(kind, (dirty.get(kind) ?? new Set()).add(roomId));
+  cacheTimer ??= setTimeout(() => {
+    const entries = [...dirty].flatMap(([kind, ids]) =>
+      [...ids].map((id): [string, unknown] => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
+    );
+    dirty.clear();
+    cacheTimer = undefined;
+    void updateCache(entries).catch(() => {});
   }, 2000);
+}
+
+function publish(changed: Room[], removed: string[] = []) {
+  for (const room of changed) {
+    rooms.set(room.id, room);
+    touch("room", room.id);
+  }
+  for (const id of removed) {
+    rooms.delete(id);
+    for (const kind of Object.keys(cached) as Cached[]) touch(kind, id);
+  }
+  post({ type: "rooms", rooms: changed, removed });
 }
 
 function applyOp(roomId: string, op: TimelineOp) {
   timelines.set(roomId, applyTimeline(timelines.get(roomId), op));
   post({ type: "timeline", roomId, op });
-  scheduleCache();
+  touch("timeline", roomId);
 }
 
 function updateMembers(roomId: string, events: RawEvent[]) {
@@ -284,6 +304,7 @@ function updateMembers(roomId: string, events: RawEvent[]) {
   for (const [userId, member] of Object.entries(changed)) map.set(userId, member);
   members.set(roomId, map);
   post({ type: "members", roomId, members: changed });
+  touch("members", roomId);
 }
 
 function setReceipts(roomId: string, incoming: [string, Receipt][]) {
@@ -293,7 +314,7 @@ function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
-  scheduleCache();
+  touch("receipts", roomId);
 }
 
 function applyReceipts(rooms: Record<string, RawEvent>) {
@@ -644,45 +665,28 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   const tagged = applyRoomAccountData(response.extensions?.account_data?.rooms ?? {});
   applyUserPacks(response.extensions?.account_data?.global ?? []);
   applyIgnored(response.extensions?.account_data?.global ?? []);
-  if (applyDirect(response.extensions?.account_data?.global ?? [])) {
-    for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
-  }
+  const direct = applyDirect(response.extensions?.account_data?.global ?? []);
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     seen.add(id);
     const room = applyRoom(id, data);
     if (!room) leaving.delete(id);
     if (room && leaving.has(id)) continue;
-    if (room) {
-      rooms.set(id, room);
-      changed.push(room);
-    } else if (rooms.delete(id)) {
-      removed.push(id);
-    }
+    if (room) changed.push(room);
+    else if (rooms.has(id)) removed.push(id);
   }
-  for (const id of tagged) {
+  for (const id of direct ? rooms.keys() : tagged) {
     const state = roomStates.get(id);
-    if (!state || response.rooms?.[id]) continue;
-    const room = buildRoom(id, state);
-    rooms.set(id, room);
-    changed.push(room);
+    if (state && rooms.has(id) && !response.rooms?.[id]) changed.push(buildRoom(id, state));
   }
   applyReceipts(response.extensions?.receipts?.rooms ?? {});
   applyTyping(response.extensions?.typing?.rooms ?? {});
-  if (changed.length || removed.length) {
-    post({ type: "rooms", rooms: changed, removed });
-    scheduleCache();
-  }
+  if (changed.length || removed.length) publish(changed, removed);
 }
 
 function pruneUnseen(seen: Set<string>) {
   const removed = [...rooms.keys()].filter((id) => !seen.has(id));
-  if (!removed.length) return;
-  for (const id of removed) {
-    rooms.delete(id);
-    timelines.delete(id);
-  }
-  post({ type: "rooms", rooms: [], removed });
-  scheduleCache();
+  for (const id of removed) timelines.delete(id);
+  if (removed.length) publish([], removed);
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -882,19 +886,17 @@ async function pinEvents(roomId: string, pinned: string[]) {
   const state = roomStates.get(roomId);
   const key = stateKey("m.room.pinned_events");
   const previous = state?.state.get(key);
-  const publish = (event: RawEvent | undefined) => {
+  const show = (event: RawEvent | undefined) => {
     if (!state) return;
     if (event) state.state.set(key, event);
     else state.state.delete(key);
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
+    publish([buildRoom(roomId, state)]);
   };
-  publish({ type: "m.room.pinned_events", sender: session.userId, state_key: "", content: { pinned } });
+  show({ type: "m.room.pinned_events", sender: session.userId, state_key: "", content: { pinned } });
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.pinned_events`, {
     method: "PUT",
     body: JSON.stringify({ pinned }),
-  }).catch(() => publish(previous));
+  }).catch(() => show(previous));
 }
 
 async function loadThread(roomId: string, rootId: string) {
@@ -1176,9 +1178,7 @@ async function markUnread(roomId: string) {
   markedUnread.add(roomId);
   const state = roomStates.get(roomId);
   if (state) {
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
+    publish([buildRoom(roomId, state)]);
   }
   await setMarkedUnread(roomId, true);
 }
@@ -1197,9 +1197,7 @@ async function markRead(roomId: string, eventId: string, hidden = false) {
   if (state) {
     state.unread = 0;
     state.highlights = 0;
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
+    publish([buildRoom(roomId, state)]);
   }
   readTargets.set(roomId, { eventId, hidden });
   if (readSending.has(roomId)) return;
@@ -1360,7 +1358,6 @@ async function fetchRoster(roomId: string) {
       memberEvent(userId, { displayname: member.display_name, avatar_url: member.avatar_url, membership: "join" }),
     ),
   );
-  scheduleCache();
 }
 
 async function pin(roomId: string, order: number | undefined) {
@@ -1368,10 +1365,7 @@ async function pin(roomId: string, order: number | undefined) {
   else pins.delete(roomId);
   const state = roomStates.get(roomId);
   if (state) {
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
-    scheduleCache();
+    publish([buildRoom(roomId, state)]);
   }
   const path = `/_matrix/client/v3/user/${encode(session.userId)}/rooms/${encode(roomId)}/tags/m.favourite`;
   await api(path, order !== undefined ? { method: "PUT", body: JSON.stringify({ order }) } : { method: "DELETE" }).catch(
@@ -1483,13 +1477,11 @@ async function membership(roomId: string, action: "join" | "leave") {
   const invite = state?.invite;
   const pending = action === "join" ? joining : leaving;
   pending.add(roomId);
-  if (action === "leave" && rooms.delete(roomId)) {
-    post({ type: "rooms", rooms: [], removed: [roomId] });
+  if (action === "leave" && rooms.has(roomId)) {
+    publish([], [roomId]);
   } else if (state) {
     state.invite = false;
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
+    publish([buildRoom(roomId, state)]);
   }
   try {
     await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" });
@@ -1497,8 +1489,7 @@ async function membership(roomId: string, action: "join" | "leave") {
     pending.delete(roomId);
     if (state && invite !== undefined) state.invite = invite;
     if (before) {
-      rooms.set(roomId, before);
-      post({ type: "rooms", rooms: [before], removed: [] });
+      publish([before]);
     }
     throw error;
   } finally {
@@ -1515,7 +1506,7 @@ async function needOlm() {
 function setProfile(next: Member) {
   profile = next;
   post({ type: "profile", profile });
-  scheduleCache();
+  void writeCache(cacheKey("profile"), profile).catch(() => {});
 }
 
 const profilePath = (field: string) => `/_matrix/client/v3/profile/${encode(session.userId)}/${field}`;
@@ -1638,16 +1629,31 @@ async function call(id: number, name: keyof Calls, args: unknown[]) {
   }
 }
 
+const readCached = <T>(kind: Cached) => readCacheEntries<T>(cacheKey(kind)).catch((): [string, T][] => []);
+
 async function start(next: Session) {
   session = next;
-  const cached = await readCache<Snapshot>(cacheKey()).catch(() => undefined);
-  if (cached) {
-    for (const room of cached.rooms) rooms.set(room.id, room);
-    for (const [id, timeline] of Object.entries(cached.timelines)) timelines.set(id, timeline);
-    for (const [id, map] of Object.entries(cached.members)) members.set(id, new Map(Object.entries(map)));
-    for (const [id, map] of Object.entries(cached.receipts ?? {})) receipts.set(id, new Map(Object.entries(map)));
-    profile = cached.profile;
-    post({ type: "snapshot", ...cached });
+  const [cachedRooms, cachedTimelines, cachedMembers, cachedReceipts, cachedProfile] = await Promise.all([
+    readCached<Room>("room"),
+    readCached<Timeline>("timeline"),
+    readCached<Record<string, Member>>("members"),
+    readCached<Record<string, Receipt>>("receipts"),
+    readCache<Member>(cacheKey("profile")).catch(() => undefined),
+  ]);
+  if (cachedRooms.length) {
+    for (const [id, room] of cachedRooms) rooms.set(id, room);
+    for (const [id, timeline] of cachedTimelines) timelines.set(id, timeline);
+    for (const [id, map] of cachedMembers) members.set(id, new Map(Object.entries(map)));
+    for (const [id, map] of cachedReceipts) receipts.set(id, new Map(Object.entries(map)));
+    profile = cachedProfile ?? {};
+    post({
+      type: "snapshot",
+      rooms: [...rooms.values()],
+      timelines: Object.fromEntries(cachedTimelines),
+      members: Object.fromEntries(cachedMembers),
+      receipts: Object.fromEntries(cachedReceipts),
+      profile,
+    });
   }
   olmReady = loadOlm();
   for (const [roomId, timeline] of timelines)
@@ -1657,10 +1663,7 @@ async function start(next: Session) {
   void api<{ displayname?: string; avatar_url?: string }>(
     `/_matrix/client/v3/profile/${encode(session.userId)}`,
   )
-    .then((result) => {
-      profile = { name: result.displayname, avatar: result.avatar_url };
-      post({ type: "profile", profile });
-    })
+    .then((result) => setProfile({ name: result.displayname, avatar: result.avatar_url }))
     .catch(() => {});
   void syncLoop();
 }

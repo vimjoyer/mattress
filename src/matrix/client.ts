@@ -105,7 +105,7 @@ function handle(event: WorkerEvent) {
         rooms: Object.fromEntries(event.rooms.map((room) => [room.id, room])),
         timelines: event.timelines,
         members: event.members,
-        receipts: event.receipts ?? {},
+        receipts: event.receipts,
         profile: event.profile,
       });
       break;

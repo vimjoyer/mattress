@@ -189,7 +189,7 @@ export type Snapshot = {
   rooms: Room[];
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
-  receipts?: Record<string, Record<string, Receipt>>;
+  receipts: Record<string, Record<string, Receipt>>;
   profile: Member;
 };
 
