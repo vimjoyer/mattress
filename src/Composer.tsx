@@ -83,7 +83,7 @@ const lastOwnMessage = (roomId: string) => {
       !event.redacted &&
       !event.status &&
       editable.has(event.content.msgtype) &&
-      event.content["m.relates_to"]?.rel_type !== "m.replace",
+      !["m.replace", "m.thread"].includes(event.content["m.relates_to"]?.rel_type),
   );
 };
 
