@@ -1,4 +1,4 @@
-import { For, onMount, Show } from "solid-js";
+import { createEffect, For, on, onMount, Show } from "solid-js";
 import { AtSign, CheckCheck, CircleDot, Megaphone, Reply, Tag } from "lucide-solid";
 import { Dynamic } from "solid-js/web";
 import { EventCard, EventCardSkeleton } from "./EventCard";
@@ -43,6 +43,11 @@ export function Mentions() {
       (item) => mentionKinds().includes(kindOf(item.event)) && !(unreadMentionsOnly() && item.read),
     );
   const only = () => (mentionKinds().length === 1 ? kinds[mentionKinds()[0]!] : undefined);
+  let feed!: HTMLDivElement;
+  const fill = () => {
+    if (mentionKinds().length && state.mentions.next && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 600) loadMentions(true);
+  };
+  createEffect(on([() => state.mentions.next, () => shown().length], () => requestAnimationFrame(fill)));
 
   return (
     <section class="page">
@@ -87,15 +92,7 @@ export function Mentions() {
           </button>
         </div>
       </header>
-      <div
-        class="page-feed"
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          if (element.scrollHeight - element.scrollTop - element.clientHeight < 600 && state.mentions.next) {
-            loadMentions(true);
-          }
-        }}
-      >
+      <div class="page-feed" ref={feed} onScroll={fill}>
         <Show when={state.mentions.loaded} fallback={<For each={[0, 1, 2, 3]}>{() => <EventCardSkeleton />}</For>}>
           <For
             each={shown()}
