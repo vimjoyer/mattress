@@ -1,7 +1,23 @@
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import { memberOf, state } from "./matrix/client";
 import { goToRoom, roomId } from "./nav";
-import { desktopNotifications, notificationPreview, notificationSound, soundVolume } from "./settings";
+import { desktopNotifications, notificationPreview, notificationSound, setSetting, soundVolume } from "./settings";
+
+const askedKey = "mattress.notificationsAsked";
+
+const [asking, setAsking] = createSignal(false);
+
+export const askingForNotifications = asking;
+
+export function stopAskingForNotifications() {
+  localStorage.setItem(askedKey, "1");
+  setAsking(false);
+}
+
+export async function enableNotifications() {
+  stopAskingForNotifications();
+  if ((await Notification.requestPermission()) === "granted") setSetting("desktopNotifications", true);
+}
 
 const tones: Record<string, [number, number, number, OscillatorType][]> = {
   ping: [[880, 0, 0.18, "sine"], [1320, 0.07, 0.2, "sine"]],
@@ -49,6 +65,8 @@ export function trackNotifications() {
       if (!previous) continue;
       const mention = room.highlights > previous.highlights;
       if (!mention && room.unread <= previous.unread) continue;
+      if (mention && !desktopNotifications() && Notification.permission !== "denied" && !localStorage.getItem(askedKey))
+        setAsking(true);
       if (document.hasFocus() && roomId() === room.id) continue;
       if (room.noisy) playSound();
       if (!desktopNotifications() || Notification.permission !== "granted") continue;

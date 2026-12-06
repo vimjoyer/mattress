@@ -65,3 +65,19 @@
   background: color-mix(in srgb, var(--red) 18%, transparent);
   color: var(--red);
 }
+
+.key-banner-title {
+  flex: 1;
+  min-width: 0;
+  margin-left: 0.4rem;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.key-banner .button {
+  padding: 0.35rem 0.75rem;
+}

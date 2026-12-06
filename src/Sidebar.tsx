@@ -11,6 +11,7 @@ import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
+import { NotificationBanner } from "./NotificationBanner";
 import { PaneHandle, sidebarPane } from "./panes";
 import { openInvite, openStartChat } from "./People";
 import { StatusPanel } from "./Presence";
@@ -450,6 +451,7 @@ export function Sidebar() {
         </For>
       </div>
       <EncryptionBanner />
+      <NotificationBanner />
       <footer class="me">
         <button
           ref={statusButton}
