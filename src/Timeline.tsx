@@ -374,16 +374,8 @@ export function Timeline(props: { roomId: string; name: string }) {
     ),
   );
   createEffect(on(() => events()[first()]?.id, restoreAnchor, { defer: true }));
-  createEffect(
-    on(
-      () => all().at(-1)?.id,
-      () => {
-        restoreAnchor();
-        rejoinLive();
-      },
-      { defer: true },
-    ),
-  );
+  createEffect(on(() => all().at(-1)?.id, restoreAnchor, { defer: true }));
+  createEffect(on([() => all().at(-1)?.id, () => timeline()?.events[0]?.id], rejoinLive, { defer: true }));
   createEffect(
     on(
       [() => all().length, () => roomId() === props.roomId],
