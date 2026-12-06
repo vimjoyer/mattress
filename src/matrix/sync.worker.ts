@@ -119,6 +119,7 @@ const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
 const receipts = new Map<string, Map<string, Receipt>>();
 const unreads = new Map<string, RoomUnread>();
+const sealed = new Map<string, Map<string, RawEvent>>();
 const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
 const presences = new Map<string, Presence>();
@@ -648,18 +649,21 @@ const toRaw = (event: TimelineEvent): RawEvent => ({
 });
 
 async function retryDecryption(roomId: string, sessions?: Set<string>) {
-  const pending = (timelines.get(roomId)?.events ?? []).filter(
-    (event) => event.type === "m.room.encrypted" && (!sessions || sessions.has(event.content.session_id)),
-  );
+  const shown = (timelines.get(roomId)?.events ?? []).filter((event) => event.type === "m.room.encrypted");
+  const known = new Set(shown.map(({ id }) => id));
+  const held = [...(sealed.get(roomId)?.values() ?? [])].filter((event) => !known.has(event.event_id!));
+  const pending = [...shown.map(toRaw), ...held].filter((event) => !sessions || sessions.has(event.content?.session_id));
   if (!olm || !pending.length) return;
-  const before = new Map(pending.map((event) => [event.id, event.undecryptable]));
-  const decrypted = (await olm.decryptAll(roomId, pending.map(toRaw))).filter(
-    (event) =>
-      position(roomId, event.event_id) >= 0 &&
-      (event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!)),
+  const before = new Map([
+    ...shown.map((event) => [event.id, event.undecryptable] as const),
+    ...held.map((event) => [event.event_id!, event.unsigned?.undecryptable] as const),
+  ]);
+  const decrypted = (await olm.decryptAll(roomId, pending)).filter(
+    (event) => event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!),
   );
+  const visible = decrypted.filter((event) => position(roomId, event.event_id) >= 0);
   if (!decrypted.length) return;
-  applyOp(roomId, { mode: "append", events: decrypted.map(normalize) });
+  if (visible.length) applyOp(roomId, { mode: "append", events: visible.map(normalize) });
   place(roomId);
   alert(() => notify(roomId, arrive(roomId, "decrypted", decrypted)));
 }
@@ -720,6 +724,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
       leaving.delete(id);
       roomStates.delete(id);
       unreads.delete(id);
+      sealed.delete(id);
     }
     if (room && leaving.has(id)) continue;
     if (room) {
@@ -750,6 +755,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
 function pruneUnseen(seen: Set<string>) {
   for (const id of roomStates.keys()) if (!seen.has(id)) roomStates.delete(id);
   for (const id of unreads.keys()) if (!seen.has(id)) unreads.delete(id);
+  for (const id of sealed.keys()) if (!seen.has(id)) sealed.delete(id);
   const removed = [...rooms.keys()].filter((id) => !seen.has(id));
   if (!removed.length) return;
   for (const id of removed) {
@@ -1349,6 +1355,11 @@ function arrive(roomId: string, type: "live" | "page" | "decrypted", events: Raw
     }),
   );
   const alerts = track(roomId, { type, events: arrivals, now: Date.now() });
+  const locked = new Set(unreads.get(roomId)?.locked.map(({ id }) => id));
+  const held = [...(sealed.get(roomId)?.values() ?? []), ...events].filter(
+    (event) => event.type === "m.room.encrypted" && locked.has(event.event_id!),
+  );
+  sealed.set(roomId, new Map(held.map((event) => [event.event_id!, event])));
   return checked.filter(({ event }) => alerts.includes(event.event_id!));
 }
 
