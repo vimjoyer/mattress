@@ -33,6 +33,9 @@ export function loadMarkdown() {
       renderer: { html: ({ text }) => escapeHtml(text) },
     });
     return parser;
+  }).catch((error: unknown) => {
+    loading = undefined;
+    throw error;
   });
   return loading;
 }
@@ -43,7 +46,8 @@ const unwrap = (html: string) => {
 };
 
 export async function toHtml(source: string, links: Link[] = []) {
-  const marked = parser ?? (await loadMarkdown());
+  const marked = parser ?? (await loadMarkdown().catch(() => undefined));
+  if (!marked) return undefined;
   const stashed: string[] = [];
   const stash = (html: string) => `\uE000${stashed.push(html) - 1}\uE001`;
   const withLinks = links.reduce(
