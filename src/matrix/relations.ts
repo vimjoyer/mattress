@@ -106,3 +106,8 @@ export function relations(events: TimelineEvent[], me: string): Relations {
 
 export const latestContent = (event: TimelineEvent, related: Relations) =>
   related.edits[event.id]?.content ?? event.content;
+
+export const replyId = (event: TimelineEvent): string | undefined => {
+  const relation = event.content["m.relates_to"];
+  return relation?.is_falling_back ? undefined : relation?.["m.in_reply_to"]?.event_id;
+};

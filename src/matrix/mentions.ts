@@ -73,6 +73,11 @@ const conditionsOf = (kind: PushKind, rule: PushRule): Condition[] => {
 const tweak = (actions: unknown[], name: string) =>
   actions.find((action) => (action as { set_tweak?: string })?.set_tweak === name) as { value?: unknown } | undefined;
 
+export const highlights = (actions: unknown[]) => {
+  const highlight = tweak(actions, "highlight");
+  return !!highlight && highlight.value !== false;
+};
+
 export function pushActions(rules: Partial<Ruleset> | undefined, event: PushEvent, context: PushContext) {
   const target = { ...event, room_id: context.roomId };
   const intentional = !!event.content && "m.mentions" in event.content;
@@ -85,10 +90,9 @@ export function pushActions(rules: Partial<Ruleset> | undefined, event: PushEven
         conditionsOf(kind, rule).every((condition) => matches(condition, target, context)),
     )?.rule;
   const notify = event.sender !== context.userId && !!rule?.actions.includes("notify");
-  const highlight = notify && tweak(rule!.actions, "highlight");
   return {
     notify,
-    highlight: !!highlight && highlight.value !== false,
+    highlight: notify && highlights(rule!.actions),
     sound: notify && !!tweak(rule!.actions, "sound"),
   };
 }

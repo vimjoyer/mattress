@@ -4,8 +4,9 @@ import { authed, MatrixError, passwordAuth, refreshSession, type Session } from 
 import { encryptAttachment } from "./attachments";
 import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
-import { pushActions } from "./mentions";
+import { highlights, pushActions } from "./mentions";
 import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
+import { replyId } from "./relations";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -1382,7 +1383,12 @@ async function scanMentions() {
       ).catch(() => ({ chunk: [] as RawEvent[] }));
       return chunk
         .filter((event) => event.type === "m.room.message" && actionsFor(room.id, event).highlight)
-        .map((event, index) => ({ roomId: room.id, event: normalize(event), read: index >= room.highlights }));
+        .map((event, index) => ({
+          roomId: room.id,
+          event: normalize(event),
+          read: index >= room.highlights,
+          highlight: true,
+        }));
     }),
   );
   post({
@@ -1396,21 +1402,28 @@ async function scanMentions() {
 }
 
 async function loadMentions(from?: string) {
-  const query = new URLSearchParams({ only: "highlight", limit: "30" });
+  const query = new URLSearchParams({ limit: "30" });
   if (from) query.set("from", from);
   const response = await api<{
-    notifications: { room_id: string; event: RawEvent; read: boolean }[];
+    notifications: { room_id: string; event: RawEvent; read: boolean; actions: unknown[] }[];
     next_token?: string;
   }>(`/_matrix/client/v3/notifications?${query}`);
+  const items = await Promise.all(
+    response.notifications.map(async (item) => {
+      const [event] = await decrypted(item.room_id, [item.event]);
+      return {
+        roomId: item.room_id,
+        event: normalize(event!),
+        read: item.read,
+        highlight: highlights(item.actions) || actionsFor(item.room_id, event!).highlight,
+      };
+    }),
+  );
   post({
     type: "mentions",
     reset: !from,
     next: response.next_token,
-    items: response.notifications.map((item) => ({
-      roomId: item.room_id,
-      event: normalize(item.event),
-      read: item.read,
-    })),
+    items: items.filter((item) => item.highlight || replyId(item.event)),
   });
 }
 
