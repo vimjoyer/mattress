@@ -127,6 +127,7 @@ const joining = new Set<string>();
 const leaving = new Set<string>();
 const markedUnread = new Set<string>();
 const mentioned = new Map<string, Set<string>>();
+const alerted = new Map<string, boolean>();
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
 const readSending = new Set<string>();
 const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread"]);
@@ -638,9 +639,7 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
     roomId,
     decrypted.filter(
       (event) =>
-        !!event.unsigned?.encrypted &&
-        Date.now() - (event.origin_server_ts ?? 0) < 120_000 &&
-        !actionsFor(roomId, { ...event, type: "m.room.encrypted", content: event.unsigned.encrypted }).notify,
+        alerted.get(event.event_id!) === false && Date.now() - (event.origin_server_ts ?? 0) < 120_000,
     ),
   );
 }
@@ -1325,10 +1324,15 @@ function notify(roomId: string, events: RawEvent[]) {
   const receipt = receipts.get(roomId)?.get(session.userId)?.eventId;
   const read = position(roomId, receipt);
   const seen = events.findIndex((event) => event.event_id === receipt);
-  const ringing = events
-    .filter((event, index) => index > seen && (read < 0 || position(roomId, event.event_id) > read))
-    .map((event) => ({ event, actions: actionsFor(roomId, event) }))
-    .filter(({ actions }) => actions.notify);
+  const checked = events
+    .filter(
+      (event, index) =>
+        index > seen && !alerted.get(event.event_id!) && (read < 0 || position(roomId, event.event_id) > read),
+    )
+    .map((event) => ({ event, actions: actionsFor(roomId, event) }));
+  for (const { event, actions } of checked) alerted.set(event.event_id!, actions.notify);
+  for (const id of [...alerted.keys()].slice(0, -500)) alerted.delete(id);
+  const ringing = checked.filter(({ actions }) => actions.notify);
   const last = ringing.at(-1);
   if (!last) return;
   post({
