@@ -270,7 +270,7 @@ function flushCache() {
   cacheTimer = undefined;
   void updateCache(
     flushing.map(([kind, id]) => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
-  ).catch(() => flushing.forEach(([kind, id]) => mark(kind, id)));
+  ).catch(() => flushing.forEach(([kind, id]) => touch(kind, id)));
 }
 
 function touch(kind: Cached, roomId: string) {
