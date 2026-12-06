@@ -1,4 +1,4 @@
-import { reduce, settled, view, type Intent, type MembershipEvent, type RoomMembership, type View } from "./membership.ts";
+import { reduce, settled, superseded, view, type Intent, type MembershipEvent, type RoomMembership, type View } from "./membership.ts";
 
 type World = {
   room?: RoomMembership;
@@ -8,6 +8,7 @@ type World = {
   leaves: boolean;
   sync?: { stamp: number; state: "sent" | "aborted" | "generated"; listing: boolean; membership?: string };
   ids: Record<string, number>;
+  dropped: Set<string>;
   listed: boolean;
   cached: boolean;
   views: View[];
@@ -37,11 +38,22 @@ function dispatch(world: World, event: MembershipEvent) {
 function request(name: string, intent: Intent, ok: boolean, after: string[] = [], queued?: string): Step[] {
   const applied = queued ? [`${queued}:reply`] : [];
   return [
-    { name, after, run: (world) => dispatch(world, { type: "request", id: (world.ids[name] = ++world.clock), intent }) },
-    ...(ok ? [{ name: `${name}:applied`, after: applied, run: (world: World) => change(world, intent) }] : []),
+    {
+      name,
+      after,
+      run: (world) => {
+        const id = (world.ids[name] ??= ++world.clock);
+        if (superseded(world.room, id)) world.dropped.add(name);
+        dispatch(world, { type: "request", id, intent });
+      },
+    },
+    ...(ok
+      ? [{ name: `${name}:applied`, after: applied, run: (world: World) => world.dropped.has(name) || change(world, intent) }]
+      : []),
     {
       name: `${name}:reply`,
       run: (world) => {
+        if (world.dropped.has(name)) return;
         if (world.sync?.state === "sent") world.sync.state = "aborted";
         const id = world.ids[name]!;
         dispatch(world, ok ? { type: "succeeded", id, at: ++world.clock } : { type: "failed", id });
@@ -49,6 +61,13 @@ function request(name: string, intent: Intent, ok: boolean, after: string[] = []
     },
   ];
 }
+
+const lookup = (name: string): Step => ({ name: `${name}:lookup`, run: (world) => (world.ids[name] = ++world.clock) });
+
+const looking = (world: World) =>
+  Object.entries(world.ids)
+    .filter(([name]) => !world.done.has(name))
+    .map(([, id]) => id);
 
 function change(world: World, membership: string) {
   world.server = membership;
@@ -82,7 +101,7 @@ function sync(name: string, listing = false, after: string[] = []): Step[] {
         if (state !== "generated") return;
         if (membership) dispatch(world, { type: "synced", sync: stamp, membership });
         else if (listing) dispatch(world, { type: "gone", sync: stamp });
-        if (world.room && settled(world.room, stamp)) world.room = undefined;
+        if (world.room && settled(world.room, Math.min(stamp, ...looking(world)))) world.room = undefined;
       },
     },
   ];
@@ -113,6 +132,7 @@ function run(test: Case, leaves: boolean, schedule: Step[]) {
     dirty: true,
     leaves,
     ids: {},
+    dropped: new Set(),
     listed: true,
     cached: true,
     views: [],
@@ -210,6 +230,19 @@ const cases: Case[] = [
         final: joinOk || !leaveOk ? "join" : "gone",
       }),
     ),
+  ),
+  ...[true, false].map(
+    (leaveOk): Case => ({
+      name: `leave ${leaveOk ? "succeeds" : "fails"} while an alias join looks up the room: the join is not sent`,
+      server: "join",
+      threads: [
+        [lookup("join"), ...request("join", "join", true, ["leave"], "leave")],
+        request("leave", "leave", leaveOk, ["join:lookup"]),
+        syncs(2),
+      ],
+      expect: (world) => !between(world, "leave", "leave:reply") || !shown(world),
+      final: leaveOk ? "gone" : "join",
+    }),
   ),
   {
     name: "accept then decline an invite: the decline wins",

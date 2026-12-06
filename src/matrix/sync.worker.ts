@@ -3,7 +3,7 @@ import { authed, MatrixError, passwordAuth, refreshSession, type Session } from 
 import { encryptAttachment } from "./attachments";
 import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
-import { reduce, settled, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
+import { reduce, settled, superseded, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -123,6 +123,7 @@ let presenceSupported = true;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const memberships = new Map<string, RoomMembership>();
 const membershipQueues = new Map<string, Promise<void>>();
+const lookups = new Set<number>();
 let clock = 0;
 let syncing = 0;
 const markedUnread = new Set<string>();
@@ -729,7 +730,8 @@ function pruneUnseen(seen: Set<string>) {
 }
 
 function forgetSettled() {
-  for (const [id, room] of memberships) if (settled(room, syncing)) memberships.delete(id);
+  const oldest = Math.min(syncing, ...lookups);
+  for (const [id, room] of memberships) if (settled(room, oldest)) memberships.delete(id);
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1479,11 +1481,18 @@ async function createRoom(room: NewRoom) {
 }
 
 async function join(target: string, via: string[]) {
-  const { room_id, servers = [] } = target.startsWith("!")
-    ? { room_id: target }
-    : await api<{ room_id: string; servers?: string[] }>(`/_matrix/client/v3/directory/room/${encode(target)}`);
-  await membership(room_id, "join", via.length ? via : servers);
-  return room_id;
+  const id = ++clock;
+  lookups.add(id);
+  try {
+    const { room_id, servers = [] } = target.startsWith("!")
+      ? { room_id: target }
+      : await api<{ room_id: string; servers?: string[] }>(`/_matrix/client/v3/directory/room/${encode(target)}`);
+    if (superseded(memberships.get(room_id), id)) throw new Error("You left this room before the join went through");
+    await membership(room_id, "join", via.length ? via : servers, id);
+    return room_id;
+  } finally {
+    lookups.delete(id);
+  }
 }
 
 const failure = (error: unknown, fallback = String(error)): Failure => ({
@@ -1510,8 +1519,7 @@ async function fetchJson(id: number, url: string) {
   }
 }
 
-async function membership(roomId: string, intent: Intent, via: string[] = []) {
-  const id = ++clock;
+async function membership(roomId: string, intent: Intent, via: string[] = [], id = ++clock) {
   const query = new URLSearchParams(via.flatMap((server) => [["via", server], ["server_name", server]]));
   const path =
     intent === "join"

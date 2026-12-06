@@ -7,6 +7,7 @@ export type MembershipAction = "show" | "hide" | "delete";
 export type RoomMembership = {
   membership?: string;
   at: number;
+  asked: number;
   stale: (string | undefined)[];
   requests: { id: number; intent: Intent }[];
 };
@@ -18,9 +19,17 @@ export type MembershipEvent =
   | { type: "synced"; sync: number; membership?: string }
   | { type: "gone"; sync: number };
 
-const blank: RoomMembership = { at: 0, stale: [], requests: [] };
+const blank: RoomMembership = { at: 0, asked: 0, stale: [], requests: [] };
 
-const known = (membership: string, at: number): RoomMembership => ({ membership, at, stale: [], requests: [] });
+const known = (membership: string, at: number, asked = 0): RoomMembership => ({
+  membership,
+  at,
+  asked,
+  stale: [],
+  requests: [],
+});
+
+export const superseded = (room: RoomMembership | undefined, id: number) => id < (room?.asked ?? 0);
 
 const unclear = (values: (string | undefined)[], membership: string) =>
   values.includes(undefined) || values.includes(membership);
@@ -33,16 +42,18 @@ export function view({ membership, requests }: RoomMembership = blank): View {
 }
 
 function apply(room: RoomMembership, event: MembershipEvent): RoomMembership {
-  const { membership, at, stale, requests } = room;
+  const { membership, at, asked, stale, requests } = room;
   switch (event.type) {
     case "request":
-      return { ...room, requests: [...requests, { id: event.id, intent: event.intent }] };
+      if (superseded(room, event.id)) return room;
+      return { ...room, asked: event.id, requests: [...requests, { id: event.id, intent: event.intent }] };
     case "succeeded": {
       const index = requests.findIndex(({ id }) => id === event.id);
       if (index < 0) return room;
       return {
         membership: requests[index]!.intent,
         at: event.at,
+        asked,
         stale: [...stale, membership, ...requests.slice(0, index).map(({ intent }) => intent)],
         requests: requests.slice(index + 1),
       };
@@ -57,15 +68,15 @@ function apply(room: RoomMembership, event: MembershipEvent): RoomMembership {
       const pending =
         intent !== undefined &&
         (event.membership === intent ? before.includes(intent) : unclear(before, event.membership));
-      return older || pending ? room : known(event.membership, event.sync);
+      return older || pending ? room : known(event.membership, event.sync, asked);
     }
     case "gone":
-      return requests.length || event.sync <= at ? room : known("leave", event.sync);
+      return requests.length || event.sync <= at ? room : known("leave", event.sync, asked);
   }
 }
 
 export const settled = (room: RoomMembership, sync: number) =>
-  !room.requests.length && view(room) === "gone" && sync >= room.at;
+  !room.requests.length && view(room) === "gone" && sync >= Math.max(room.at, room.asked);
 
 export function reduce(room: RoomMembership | undefined, event: MembershipEvent) {
   if (!room && (event.type === "succeeded" || event.type === "failed")) return { room, action: undefined };
