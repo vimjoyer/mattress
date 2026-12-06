@@ -1,6 +1,5 @@
 import type { Ruleset } from "./actions";
 import type { Session } from "./api";
-import type { RoomUnread } from "./unread";
 
 export type Room = {
   id: string;
@@ -126,7 +125,6 @@ export type RawEvent = {
     prev_content?: Record<string, any>;
     "m.relations"?: { "m.thread"?: { count?: number; latest_event?: RawEvent }; "m.replace"?: RawEvent };
     undecryptable?: Undecryptable;
-    encrypted?: Record<string, any>;
   };
 };
 
@@ -199,7 +197,6 @@ export type Snapshot = {
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
   receipts?: Record<string, Record<string, Receipt>>;
-  unread?: Record<string, RoomUnread>;
   profile: Member;
 };
 
