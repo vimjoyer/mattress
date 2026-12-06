@@ -279,7 +279,8 @@ function touch(kind: Cached, roomId: string) {
 }
 
 function publish(changed: Room[], removed: string[] = []) {
-  for (const room of changed) {
+  const shown = changed.filter((room) => !leaving.has(room.id));
+  for (const room of shown) {
     rooms.set(room.id, room);
     touch("room", room.id);
   }
@@ -287,7 +288,7 @@ function publish(changed: Room[], removed: string[] = []) {
     rooms.delete(id);
     for (const kind of kinds) touch(kind, id);
   }
-  post({ type: "rooms", rooms: changed, removed });
+  post({ type: "rooms", rooms: shown, removed });
 }
 
 function applyOp(roomId: string, op: TimelineOp) {
