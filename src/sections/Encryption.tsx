@@ -1,5 +1,5 @@
 import { createSignal, Match, Show, Switch } from "solid-js";
-import { Download, KeyRound, LoaderCircle, ShieldAlert, ShieldCheck, Upload } from "lucide-solid";
+import { ArchiveRestore, Check, Download, KeyRound, LoaderCircle, LockOpen, MonitorSmartphone, RotateCcw, ShieldAlert, ShieldCheck, Upload } from "lucide-solid";
 import { ask, askPassword, errorText, Group, Row, Selectable } from "../controls";
 import { call, state, verify } from "../matrix/client";
 
@@ -18,6 +18,7 @@ export const askRecoveryKey = () =>
     input: "text",
     placeholder: "EsTc 1234 ...",
     confirm: "Unlock",
+    icon: LockOpen,
   });
 
 export function Encryption() {
@@ -51,6 +52,7 @@ export function Encryption() {
         title: "Reset your identity?",
         message: "Your other sessions and contacts will need to verify you again. Do this only if you lost all of them.",
         confirm: "Reset",
+        icon: RotateCcw,
         danger: true,
       });
       if (confirmed === undefined) return;
@@ -69,6 +71,7 @@ export function Encryption() {
       input: "password",
       placeholder: "Passphrase",
       confirm: "Export",
+      icon: Download,
     });
     if (!passphrase) return;
     await attempt("Exporting keys", async () => download("mattress-keys.txt", await call("exportKeys", passphrase)));
@@ -84,6 +87,7 @@ export function Encryption() {
       input: "password",
       placeholder: "Passphrase",
       confirm: "Import",
+      icon: Upload,
     });
     if (!passphrase) return;
     await attempt("Importing keys", async () => {
@@ -119,6 +123,7 @@ export function Encryption() {
             </div>
             <div class="status-actions">
               <button class="button primary" onClick={() => verify("start")}>
+                <MonitorSmartphone size={16} />
                 Use another session
               </button>
               <Show when={crypto().recovery}>
@@ -170,6 +175,7 @@ export function Encryption() {
               </button>
             </div>
             <button class="button primary" onClick={() => setRecoveryKey(undefined)}>
+              <Check size={16} />
               I saved it
             </button>
           </div>
@@ -187,6 +193,7 @@ export function Encryption() {
         >
           <Show when={!crypto().backup && crypto().recovery}>
             <button class="button" onClick={recover} disabled={!!busy()}>
+              <ArchiveRestore size={16} />
               Restore
             </button>
           </Show>
@@ -223,6 +230,7 @@ export function Encryption() {
         </Show>
         <div class="form-actions">
           <button class="button danger" onClick={() => setupRecovery(true)} disabled={!!busy() || !crypto().ready}>
+            <RotateCcw size={16} />
             Reset identity
           </button>
         </div>

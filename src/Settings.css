@@ -367,11 +367,6 @@
   font-weight: 600;
 }
 
-.button.danger {
-  --button-face: var(--red);
-  --button-ink: var(--bg);
-}
-
 .form-actions,
 .inline-form {
   display: flex;

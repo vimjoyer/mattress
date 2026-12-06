@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { ImagePlay, KeyRound, SearchX } from "lucide-solid";
+import { Check, ExternalLink, ImagePlay, KeyRound, SearchX } from "lucide-solid";
 import { klipyKey, rejected, searchGifs, setKlipyKey, type Gif } from "./klipy";
 import "./Gifs.css";
 
@@ -46,9 +46,11 @@ function KeyForm() {
       <input ref={input} class="gif-key-input" placeholder="Paste your Klipy key" aria-label="Klipy key" spellcheck={false} />
       <div class="gif-key-actions">
         <a class="button" href="https://partner.klipy.com" target="_blank" rel="noreferrer">
+          <ExternalLink size={16} />
           Get a key
         </a>
         <button type="submit" class="button primary">
+          <Check size={16} />
           Save
         </button>
       </div>
@@ -161,6 +163,7 @@ export function GifPanel(props: { query: string; onSend: (gif: Gif) => void; ref
             <span>{error() ?? "No GIFs found"}</span>
             <Show when={error() === rejected}>
               <button type="button" class="button" onClick={() => setKlipyKey("")}>
+                <KeyRound size={16} />
                 Change key
               </button>
             </Show>

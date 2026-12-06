@@ -24,6 +24,7 @@ type Palette = {
   "accent-ink": string;
   primary: string;
   "primary-ink": string;
+  "danger-ink": string;
   panel: string;
   footer: string;
   floating: string;
@@ -68,6 +69,7 @@ export const themes: Theme[] = [
       "accent-ink": "#181818",
       primary: "#b8bb26",
       "primary-ink": "#181818",
+      "danger-ink": "#181818",
       panel: "#1c1c1c",
       footer: "#161616",
       floating: "#111111",
@@ -91,6 +93,7 @@ export const themes: Theme[] = [
       "accent-ink": "#282828",
       primary: "#b8bb26",
       "primary-ink": "#282828",
+      "danger-ink": "#282828",
       panel: "#32302f",
       footer: "#2a2827",
       floating: "#1d2021",
@@ -124,6 +127,7 @@ export const themes: Theme[] = [
       "accent-ink": "#2e3440",
       primary: "#88c0d0",
       "primary-ink": "#2e3440",
+      "danger-ink": "#ffffff",
       panel: "#2a303b",
       footer: "#272c36",
       floating: "#242933",
@@ -157,6 +161,7 @@ export const themes: Theme[] = [
       "accent-ink": "#1a1b26",
       primary: "#7aa2f7",
       "primary-ink": "#1a1b26",
+      "danger-ink": "#1a1b26",
       panel: "#16161e",
       footer: "#14141b",
       floating: "#101016",
@@ -190,6 +195,7 @@ export const themes: Theme[] = [
       "accent-ink": "#191a21",
       primary: "#bd93f9",
       "primary-ink": "#191a21",
+      "danger-ink": "#191a21",
       panel: "#21222c",
       footer: "#1e1f29",
       floating: "#191a21",
@@ -223,6 +229,7 @@ export const themes: Theme[] = [
       "accent-ink": "#11111b",
       primary: "#cba6f7",
       "primary-ink": "#11111b",
+      "danger-ink": "#11111b",
       panel: "#181825",
       footer: "#151521",
       floating: "#11111b",
@@ -256,6 +263,7 @@ export const themes: Theme[] = [
       "accent-ink": "#ffffff",
       primary: "#5865f2",
       "primary-ink": "#ffffff",
+      "danger-ink": "#ffffff",
       panel: "#2b2d31",
       footer: "#232428",
       floating: "#111214",

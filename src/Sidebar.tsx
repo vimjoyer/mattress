@@ -65,7 +65,7 @@ function roomMenu(room: Room, x: number, y: number) {
 
 async function leave(room: Room) {
   if (!room.invite && confirmLeave()) {
-    const answer = await ask({ title: `Leave ${room.name}?`, confirm: "Leave", danger: true });
+    const answer = await ask({ title: `Leave ${room.name}?`, confirm: "Leave", icon: DoorOpen, danger: true });
     if (answer === undefined) return;
   }
   leaveRoom(room.id).catch(failed(room.invite ? "Couldn't decline the invite" : "Couldn't leave the room"));

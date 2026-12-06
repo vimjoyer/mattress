@@ -197,6 +197,7 @@ export function Settings(props: { target: SettingsTarget; onSignOut: () => void 
         ? undefined
         : "This session has no key backup. Save your recovery key in Encryption first, or you lose access to your encrypted messages.",
       confirm: "Sign out",
+      icon: LogOut,
       danger: true,
     });
     if (confirmed === undefined) return;
@@ -209,6 +210,7 @@ export function Settings(props: { target: SettingsTarget; onSignOut: () => void 
       title: `Leave ${room()?.name ?? "room"}?`,
       message: "You can rejoin later if the room is public or someone invites you.",
       confirm: "Leave",
+      icon: DoorOpen,
       danger: true,
     });
     if (confirmed === undefined || !roomId) return;

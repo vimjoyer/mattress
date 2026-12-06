@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
-import { Check, Copy, LoaderCircle } from "lucide-solid";
+import { ArrowRight, Check, Copy, LoaderCircle } from "lucide-solid";
 import { session } from "./matrix/session";
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -233,6 +233,7 @@ type Ask = {
   input?: "password" | "text";
   placeholder?: string;
   confirm: string;
+  icon?: (props: { size: number }) => JSX.Element;
   danger?: boolean;
   cancel?: boolean;
   resolve: (value: string | undefined) => void;
@@ -251,8 +252,8 @@ export const ask = (options: Omit<Ask, "resolve">) =>
 export const failed = (title: string) => (error: unknown) =>
   void ask({ title, message: errorText(error), confirm: "OK", cancel: false });
 
-export const askPassword = (title: string, confirm = "Continue", message?: string) =>
-  ask({ title, message, confirm, input: "password", placeholder: "Password" });
+export const askPassword = (title: string, confirm = "Continue", icon: Ask["icon"] = ArrowRight) =>
+  ask({ title, confirm, icon, input: "password", placeholder: "Password" });
 
 function AskDialog(props: Ask) {
   let input: HTMLInputElement | undefined;
@@ -304,6 +305,7 @@ function AskDialog(props: Ask) {
             </button>
           </Show>
           <button type="submit" class="button" classList={{ primary: !props.danger, danger: props.danger }}>
+            <Show when={props.icon}>{(Icon) => Icon()({ size: 16 })}</Show>
             {props.confirm}
           </button>
         </div>

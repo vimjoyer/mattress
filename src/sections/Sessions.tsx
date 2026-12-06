@@ -81,7 +81,7 @@ export function Sessions() {
 
   const signOut = async (ids: string[]) => {
     const title = ids.length === 1 ? "Sign out this session" : `Sign out ${ids.length} sessions`;
-    const password = await askPassword(title, "Sign out");
+    const password = await askPassword(title, "Sign out", LogOut);
     if (password === undefined) return;
     setError(undefined);
     const previous = devices();

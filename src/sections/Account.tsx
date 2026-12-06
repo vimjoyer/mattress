@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { Camera, Mail, Phone, Plus, Trash2 } from "lucide-solid";
+import { Camera, KeyRound, Mail, Phone, Plus, Trash2, UserX } from "lucide-solid";
 import { Avatar } from "../Avatar";
 import { ask, askPassword, cached, errorText, Field, Group, Selectable, useSaving } from "../controls";
 import {
@@ -127,7 +127,7 @@ function ThreePidAdder(props: { medium: ThreePid["medium"]; onAdded: () => void 
 function ThreePids() {
   const [pids, { refetch }] = cached("threepids", () => threePids().catch(() => [] as ThreePid[]));
   const remove = async (pid: ThreePid) => {
-    const confirmed = await ask({ title: `Remove ${pid.address}?`, confirm: "Remove", danger: true });
+    const confirmed = await ask({ title: `Remove ${pid.address}?`, confirm: "Remove", icon: Trash2, danger: true });
     if (confirmed === undefined) return;
     await removeThreePid(pid).catch(() => {});
     void refetch();
@@ -170,6 +170,7 @@ function Password() {
         <input class="input" name="repeat" type="password" placeholder="Repeat new password" autocomplete="new-password" />
         <div class="form-actions">
           <button class="button primary" disabled={saving.status() === "saving"}>
+            <KeyRound size={16} />
             Change password
           </button>
           <Show when={saving.status() === "saved"}>
@@ -191,10 +192,11 @@ function Deactivate(props: { onSignOut: () => void }) {
       title: "Deactivate your account?",
       message: "You will lose access for good. Nobody can reuse your user ID.",
       confirm: "Deactivate",
+      icon: UserX,
       danger: true,
     });
     if (confirmed === undefined) return;
-    const password = await askPassword("Confirm deactivation", "Deactivate");
+    const password = await askPassword("Confirm deactivation", "Deactivate", UserX);
     if (password === undefined) return;
     try {
       await deactivateAccount(password);
@@ -207,6 +209,7 @@ function Deactivate(props: { onSignOut: () => void }) {
     <Group title="Deactivate account" anchor="deactivate">
       <div class="form-actions">
         <button class="button danger" onClick={deactivate}>
+          <UserX size={16} />
           Deactivate account
         </button>
         <Show when={error()}>

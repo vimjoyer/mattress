@@ -1,6 +1,6 @@
 import { For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Portal } from "solid-js/web";
-import { CircleCheck, CircleX, LoaderCircle, MonitorSmartphone } from "lucide-solid";
+import { Check, CircleCheck, CircleX, LoaderCircle, MonitorSmartphone, X } from "lucide-solid";
 import { state, verify } from "./matrix/client";
 import { Emoji } from "./Twemoji";
 
@@ -39,9 +39,11 @@ export function Verification() {
               </p>
               <div class="ask-actions">
                 <button class="button" onClick={() => verify("cancel")}>
+                  <X size={16} />
                   Decline
                 </button>
                 <button class="button primary" onClick={() => verify("accept")}>
+                  <Check size={16} />
                   Accept
                 </button>
               </div>
@@ -89,9 +91,11 @@ export function Verification() {
               >
                 <div class="ask-actions">
                   <button class="button danger" onClick={() => verify("mismatch")}>
+                    <X size={16} />
                     They don't match
                   </button>
                   <button class="button primary" onClick={() => verify("confirm")}>
+                    <Check size={16} />
                     They match
                   </button>
                 </div>
@@ -105,6 +109,7 @@ export function Verification() {
               <p>Your sessions now trust each other and share message keys.</p>
               <div class="ask-actions">
                 <button class="button primary" onClick={() => verify("close")}>
+                  <Check size={16} />
                   Done
                 </button>
               </div>

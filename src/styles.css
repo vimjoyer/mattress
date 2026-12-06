@@ -24,6 +24,7 @@
   --accent-ink: var(--bg);
   --primary: var(--green);
   --primary-ink: var(--bg);
+  --danger-ink: var(--bg);
   --panel: #1c1c1c;
   --footer: #161616;
   --floating: #111111;
@@ -90,6 +91,11 @@ textarea {
 .button.primary {
   --button-face: var(--primary);
   --button-ink: var(--primary-ink);
+}
+
+.button.danger {
+  --button-face: var(--red);
+  --button-ink: var(--danger-ink);
 }
 
 .button:active:not(:disabled) {

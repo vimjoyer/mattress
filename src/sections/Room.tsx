@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { Camera, Lock, Plus, Star, Trash2 } from "lucide-solid";
+import { Camera, Lock, Plus, Star, Trash2, UserCheck } from "lucide-solid";
 import { Avatar } from "../Avatar";
 import {
   ask,
@@ -274,6 +274,7 @@ export function RoomSecurity(props: { roomId: string }) {
       title: "Turn on encryption?",
       message: "You cannot turn it off later. Bots and bridges may stop working.",
       confirm: "Turn on",
+      icon: Lock,
     });
     if (confirmed === undefined) return;
     await room.set("m.room.encryption", { algorithm: "m.megolm.v1.aes-sha2" }).catch((failure) => setError(errorText(failure)));
@@ -493,6 +494,7 @@ export function RoomBans(props: { roomId: string }) {
               </Show>
             </span>
             <button class="button" disabled={room.myLevel() < (room.powers().ban ?? 50)} onClick={() => lift(event)}>
+              <UserCheck size={16} />
               Unban
             </button>
           </div>
