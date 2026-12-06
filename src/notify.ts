@@ -5,6 +5,8 @@ import { desktopNotifications, notificationPreview, notificationSound, setSettin
 
 const askedKey = "mattress.notificationsAsked";
 
+const permission = () => (typeof Notification === "undefined" ? "denied" : Notification.permission);
+
 const [asking, setAsking] = createSignal(false);
 
 export const askingForNotifications = asking;
@@ -65,11 +67,11 @@ export function trackNotifications() {
       if (!previous) continue;
       const mention = room.highlights > previous.highlights;
       if (!mention && room.unread <= previous.unread) continue;
-      if (mention && !desktopNotifications() && Notification.permission !== "denied" && !localStorage.getItem(askedKey))
+      if (mention && !desktopNotifications() && permission() === "default" && !localStorage.getItem(askedKey))
         setAsking(true);
       if (document.hasFocus() && roomId() === room.id) continue;
       if (room.noisy) playSound();
-      if (!desktopNotifications() || Notification.permission !== "granted") continue;
+      if (!desktopNotifications() || permission() !== "granted") continue;
       const notification = new Notification(room.name, { body: preview(room.id), tag: room.id });
       notification.onclick = () => {
         focus();
