@@ -263,16 +263,15 @@ export function Timeline(props: { roomId: string; name: string }) {
     stopSeeking();
     leaveHistory(props.roomId);
     scroller.scrollTop = 0;
-    readLatest();
   };
 
-  const topRow = () => {
+  const inView = (element: Element) => {
     const frame = scroller.getBoundingClientRect();
-    return [...scroller.querySelectorAll<HTMLElement>(".message")].find((candidate) => {
-      const rect = candidate.getBoundingClientRect();
-      return rect.bottom > frame.top && rect.top < frame.bottom;
-    });
+    const rect = element.getBoundingClientRect();
+    return rect.bottom > frame.top && rect.top < frame.bottom;
   };
+
+  const topRow = () => [...scroller.querySelectorAll<HTMLElement>(".message")].find(inView);
 
   const rejoinLive = () => {
     const current = history();
@@ -289,16 +288,26 @@ export function Timeline(props: { roomId: string; name: string }) {
     queueMicrotask(() => {
       const next = scroller.querySelector(`[data-id="${CSS.escape(element.dataset.id!)}"]`);
       if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
-      readLatest();
     });
   };
 
-  const readLatest = () => {
-    const last = timeline()?.events.at(-1);
+  const readVisible = () => {
+    const live = timeline()?.events ?? [];
+    const last = live.at(-1);
+    const newest = live.findLast((event) => isMessage(event) && isVisible(event));
+    const row = newest && scroller.querySelector(`[data-id="${CSS.escape(newest.id)}"]`);
+    const shown = newest ? !!row && inView(row) : !history();
     const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
-    if (!last || !active() || history() || readPaused || unseen || scroller.scrollTop <= -80) return;
+    if (!last || !shown || !active() || seeking() || readPaused || unseen) return;
     reading = true;
     markRead(props.roomId, last.id);
+  };
+
+  let readFrame = 0;
+
+  const readLatest = () => {
+    cancelAnimationFrame(readFrame);
+    readFrame = requestAnimationFrame(readVisible);
   };
 
   let requested = 0;
@@ -427,7 +436,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       if (offset < 0) scroller.scrollTop += offset;
     }),
   );
-  createEffect(on([() => timeline()?.events.at(-1)?.id, active], readLatest));
+  createEffect(on([() => timeline()?.events.at(-1)?.id, () => all().at(-1)?.id, active, seeking], readLatest));
   const editTarget = () => editPreview()?.eventId ?? editing()?.id;
   createComputed(
     on(editTarget, (id) => {
@@ -449,6 +458,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   document.addEventListener("visibilitychange", readLatest);
   onCleanup(() => {
     cancelAnimationFrame(growing);
+    cancelAnimationFrame(readFrame);
     removeEventListener("focus", readLatest);
     document.removeEventListener("visibilitychange", readLatest);
   });
