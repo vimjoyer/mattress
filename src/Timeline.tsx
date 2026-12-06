@@ -257,6 +257,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     setSeeking(undefined);
     leaveHistory(props.roomId);
     scroller.scrollTop = 0;
+    readLatest();
   };
 
   const topRow = () => {
@@ -282,6 +283,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     queueMicrotask(() => {
       const next = scroller.querySelector(`[data-id="${CSS.escape(element.dataset.id!)}"]`);
       if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
+      readLatest();
     });
   };
 
@@ -419,7 +421,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       if (offset < 0) scroller.scrollTop += offset;
     }),
   );
-  createEffect(on([() => timeline()?.events.at(-1)?.id, active, () => !history()], readLatest));
+  createEffect(on([() => timeline()?.events.at(-1)?.id, active], readLatest));
   const editTarget = () => editPreview()?.eventId ?? editing()?.id;
   createComputed(
     on(editTarget, (id) => {
@@ -457,8 +459,8 @@ export function Timeline(props: { roomId: string; name: string }) {
           onScroll={() => {
             if (scroller.scrollTop < -1 && !firstId()) showFrom(first());
             fillOrLoad();
-            rejoinLive();
             readLatest();
+            rejoinLive();
             setAway(scroller.scrollTop < -400);
           }}
           onMouseOver={(event) =>
