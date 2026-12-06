@@ -127,7 +127,7 @@ const joining = new Set<string>();
 const leaving = new Set<string>();
 const markedUnread = new Set<string>();
 const mentioned = new Map<string, Set<string>>();
-const noisy = new Map<string, boolean>();
+const noisy = new Map<string, string>();
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
 const readSending = new Set<string>();
 const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread"]);
@@ -298,7 +298,10 @@ function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   const mine = changed.find(([userId]) => userId === session.userId);
-  if (mine) forgetMentions(roomId, mine[1].eventId);
+  if (mine) {
+    if (position(roomId, noisy.get(roomId)) <= position(roomId, mine[1].eventId)) noisy.delete(roomId);
+    forgetMentions(roomId, mine[1].eventId);
+  }
   post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
   scheduleCache();
 }
@@ -379,7 +382,7 @@ function buildRoom(id: string, room: RoomState): Room {
     children,
     unread: Math.max(room.unread, highlights, markedUnread.has(id) ? 1 : 0),
     highlights,
-    noisy: noisy.get(id) ?? false,
+    noisy: noisy.has(id),
     bump: room.bump,
     joined: room.joined,
   };
@@ -1282,7 +1285,9 @@ function countMentions(roomId: string, events: RawEvent[]) {
       actions: actionsFor(roomId, event),
     }));
   if (!fresh.length) return false;
-  noisy.set(roomId, fresh.some(({ actions }) => actions.sound));
+  const loud = fresh.findLast(({ actions }) => actions.sound);
+  if (loud) noisy.set(roomId, loud.id);
+  else noisy.delete(roomId);
   const known = mentioned.get(roomId) ?? new Set<string>();
   for (const { id, decrypted, actions } of fresh) if (decrypted && actions.highlight) known.add(id);
   mentioned.set(roomId, known);
