@@ -5,8 +5,10 @@ import { PresenceDot } from "./Presence";
 import { animatedEmoji } from "./settings";
 import "./Avatar.css";
 
+const segmenter = new Intl.Segmenter();
+
 const initial = (name: string) =>
-  [...new Intl.Segmenter().segment(name.replace(/^[@#!+]/, ""))][0]?.segment.toUpperCase() ?? "?";
+  [...segmenter.segment(name.replace(/^[@#!+]/, ""))][0]?.segment.toUpperCase() ?? "?";
 
 export function Avatar(props: {
   id: string;
