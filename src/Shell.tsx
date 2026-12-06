@@ -4,6 +4,7 @@ import { trackUnread } from "./badge";
 import { forgetDrafts } from "./Composer";
 import { AskHost } from "./controls";
 import { DevtoolsHost } from "./Devtools";
+import { ExploreHost } from "./Explore";
 import { Lightbox } from "./Lightbox";
 import { trackNotifications } from "./notify";
 import { trackPresence } from "./Presence";
@@ -102,6 +103,7 @@ export function Shell(props: { session: Session }) {
       </main>
       <MenuHost />
       <DevtoolsHost />
+      <ExploreHost />
       <Lightbox roomId="" />
       <AskHost />
       <SettingsHost onSignOut={signOut} />

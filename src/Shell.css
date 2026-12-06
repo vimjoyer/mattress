@@ -64,6 +64,21 @@
   color: var(--accent-ink);
 }
 
+.rail-item.action {
+  background: var(--surface);
+  color: var(--accent);
+  transition: background var(--quick) var(--ease), color var(--quick) var(--ease);
+}
+
+.rail-item.action::before {
+  display: none;
+}
+
+.rail-item.action:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .rail-item::before {
   content: "";
   position: absolute;
@@ -162,6 +177,32 @@
 
 .section-toggle.collapsed svg {
   rotate: -90deg;
+}
+
+.section-head {
+  display: flex;
+  align-items: flex-end;
+}
+
+.section-action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0 0.4rem 0.15rem 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: var(--gray);
+  cursor: pointer;
+  transition: color var(--quick) var(--ease), background var(--quick) var(--ease);
+}
+
+.section-action:hover {
+  background: var(--surface);
+  color: var(--text);
 }
 
 .room-section:first-child .section-toggle {
@@ -390,6 +431,35 @@
   color: var(--gray);
   font-size: 0.78rem;
   font-weight: 700;
+}
+
+.members-invite {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  height: 2.75rem;
+  margin-top: 0.5rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  color: var(--text-soft);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.members-invite svg {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.members-invite:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .members-count {

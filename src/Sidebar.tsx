@@ -1,15 +1,18 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { AtSign, CheckCheck, ChevronDown, Code, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Pin, PinOff, Search, Settings, WifiOff } from "lucide-solid";
+import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Pin, PinOff, Plus, Search, Settings, UserPlus, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { ask, failed } from "./controls";
 import { openDevtools } from "./Devtools";
+import { openCreateRoom } from "./CreateRoom";
 import { EncryptionBanner } from "./EncryptionBanner";
+import { openExplore } from "./Explore";
 import { leaveRoom, markRead, markUnread, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { PaneHandle, sidebarPane } from "./panes";
+import { openInvite, openStartChat } from "./People";
 import { StatusPanel } from "./Presence";
 import { compactRoomList, confirmLeave, developerMode, dmSort, openOnPress, roomAvatars, unreadStyle } from "./settings";
 import { openRoomSettings, openSettings } from "./SettingsHost";
@@ -42,6 +45,7 @@ function roomMenu(room: Room, x: number, y: number) {
         : room.invite
           ? []
           : [{ label: "Mark as unread", icon: EyeOff, action: () => markUnread(room.id) }]),
+      ...(room.invite ? [] : [{ label: "Invite people", icon: UserPlus, action: () => openInvite(room.id) }]),
       {
         label: "Copy link",
         icon: Link,
@@ -185,6 +189,7 @@ function Section(props: {
   rooms: Room[];
   movable?: boolean;
   onSort?: (from: number, to: number) => void;
+  action?: { label: string; run: () => void };
 }) {
   const isCollapsed = () => collapsed().includes(props.id);
   const unread = () => props.rooms.reduce((total, room) => total + room.unread, 0);
@@ -192,20 +197,35 @@ function Section(props: {
 
   return (
     <section class="room-section" classList={{ movable: props.movable }}>
-      <button
-        class="section-toggle"
-        classList={{ collapsed: isCollapsed() }}
-        onClick={() => toggleCollapsed(props.id)}
-        aria-expanded={!isCollapsed()}
-      >
-        <ChevronDown size={14} />
-        {props.title}
-        <Show when={isCollapsed() && unread() > 0}>
-          <span class="badge" classList={{ mention: mentioned() }}>
-            {unread() > 99 ? "99+" : unread()}
-          </span>
+      <div class="section-head">
+        <button
+          class="section-toggle"
+          classList={{ collapsed: isCollapsed() }}
+          onClick={() => toggleCollapsed(props.id)}
+          aria-expanded={!isCollapsed()}
+        >
+          <ChevronDown size={14} />
+          {props.title}
+          <Show when={isCollapsed() && unread() > 0}>
+            <span class="badge" classList={{ mention: mentioned() }}>
+              {unread() > 99 ? "99+" : unread()}
+            </span>
+          </Show>
+        </button>
+        <Show when={props.action}>
+          {(action) => (
+            <button
+              type="button"
+              class="section-action"
+              aria-label={action().label}
+              title={action().label}
+              onClick={() => action().run()}
+            >
+              <Plus size={16} />
+            </button>
+          )}
         </Show>
-      </button>
+      </div>
       <div
         class="section-rooms"
         ref={(element) => {
@@ -270,6 +290,25 @@ export function SpaceRail() {
           </button>
         )}
       </For>
+      <hr class="rail-divider" />
+      <button
+        class="rail-item action"
+        onClick={() => openCreateRoom({ space: true })}
+        aria-label="Create a space"
+        onPointerEnter={showTip("Create a space")}
+        onPointerLeave={hideTip}
+      >
+        <Plus size={22} />
+      </button>
+      <button
+        class="rail-item action"
+        onClick={openExplore}
+        aria-label="Explore rooms"
+        onPointerEnter={showTip("Explore rooms")}
+        onPointerLeave={hideTip}
+      >
+        <Compass size={22} />
+      </button>
       <Show when={tip()}>
         {(current) => (
           <div class="rail-tooltip" style={{ top: `${current().top}px` }} role="tooltip">
@@ -309,7 +348,15 @@ export function Sidebar() {
     }),
     rooms: createMemo(() => unpinned().filter((room) => !room.dm)),
   };
-  const visibleSections = createMemo(() => sectionOrder().filter((id) => sectionRooms[id]().length));
+  const sectionActions: Partial<Record<SectionId, { label: string; run: () => void }>> = {
+    dms: { label: "Start a chat", run: openStartChat },
+    rooms: { label: "Create a room", run: () => openCreateRoom({ space: false, parent: spaceId() }) },
+  };
+  const visibleSections = createMemo(() =>
+    sectionOrder().filter(
+      (id) => sectionRooms[id]().length || id === "rooms" || (id === "dms" && !spaceId()),
+    ),
+  );
 
   return (
     <aside class="sidebar" classList={{ "compact-list": compactRoomList() }}>
@@ -385,6 +432,7 @@ export function Sidebar() {
               rooms={sectionRooms[id]()}
               movable
               onSort={id === "pinned" ? (from, to) => movePin(pinned(), from, to) : undefined}
+              action={sectionActions[id]}
             />
           )}
         </For>

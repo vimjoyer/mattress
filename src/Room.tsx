@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { Check, ChevronLeft, Lock, Settings, Users, X } from "lucide-solid";
+import { Check, ChevronLeft, Lock, Settings, UserPlus, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
@@ -7,6 +7,7 @@ import { failed } from "./controls";
 import { joinedMembers, joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
 import { goToRoom } from "./nav";
 import { membersPane, PaneHandle } from "./panes";
+import { openInvite } from "./People";
 import { PinsButton } from "./Pins";
 import { TrustShield } from "./Presence";
 import { openProfile, openUserMenu, powerLevel, usernameFor } from "./Profile";
@@ -59,6 +60,10 @@ function MemberList(props: { roomId: string }) {
 
   return (
     <aside class="members" aria-label="Members">
+      <button type="button" class="members-invite" onClick={() => openInvite(props.roomId)}>
+        <UserPlus size={18} />
+        Invite people
+      </button>
       <Show when={groups().length} fallback={<MemberSkeleton />}>
         <For each={groups()}>
           {(group) => (
