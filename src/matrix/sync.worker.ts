@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { authed, MatrixError, passwordAuth, refreshSession, type Session } from "./api";
 import { encryptAttachment } from "./attachments";
-import { readCache, readCacheEntries, updateCache, writeCache } from "./cache";
+import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
 import { applyTimeline } from "./timeline";
 import type {
@@ -1689,7 +1689,7 @@ function snapshotEntries(snapshot: Snapshot): [IDBValidKey, unknown][] {
 
 async function migrateSnapshot(key: string) {
   const snapshot = await readCache<Snapshot>(key);
-  if (snapshot) await updateCache([[key, undefined], ...snapshotEntries(snapshot)]);
+  if (snapshot) await migrateCache(key, snapshotEntries(snapshot));
 }
 
 async function start(next: Session) {
