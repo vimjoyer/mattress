@@ -1,4 +1,5 @@
 import {
+  createComputed,
   createContext,
   createRoot,
   createSelector,
@@ -15,6 +16,7 @@ import {
   useContext,
   type Accessor,
   type JSX,
+  type Setter,
 } from "solid-js";
 import { Portal } from "solid-js/web";
 import {
@@ -1200,24 +1202,28 @@ export function SeenByPopover() {
 
 const rowKey = (event: TimelineEvent) => event.txnId ?? event.id;
 
+type Slot = { event: TimelineEvent; previous?: TimelineEvent };
+
+const sameSlot = (a: Slot, b: Slot) => a.event === b.event && a.previous === b.previous;
+
 export function Rows(props: {
   events: TimelineEvent[];
   from?: number;
   children?: (index: Accessor<number>) => JSX.Element;
 }) {
   const keys = createMemo(() => props.events.slice(props.from ?? 0).map(rowKey));
-  const positions = createMemo(() => new Map(keys().map((key, index) => [key, index + (props.from ?? 0)])));
+  const slots = new Map<string, Setter<Slot>>();
+  const slotAt = (index: number): Slot => ({ event: props.events[index]!, previous: props.events[index - 1] });
+  createComputed(() => props.events.forEach((event, index) => slots.get(rowKey(event))?.(slotAt(index))));
   return (
     <For each={keys()}>
-      {(key) => {
-        const index = createMemo((last: number) => positions().get(key) ?? last, positions().get(key) ?? 0);
-        const event = createMemo(
-          (last: TimelineEvent) => (positions().has(key) ? (props.events[index()] ?? last) : last),
-          props.events[index()]!,
-        );
+      {(key, index) => {
+        const [slot, setSlot] = createSignal(slotAt(index() + (props.from ?? 0)), { equals: sameSlot });
+        slots.set(key, setSlot);
+        onCleanup(() => slots.delete(key));
         return (
           <>
-            <Row event={event()} previous={props.events[index() - 1]} />
+            <Row event={slot().event} previous={slot().previous} />
             {props.children?.(index)}
           </>
         );
