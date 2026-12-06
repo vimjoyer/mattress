@@ -250,18 +250,25 @@ export function Timeline(props: { roomId: string; name: string }) {
     scroller.scrollTop = 0;
   };
 
+  const topRow = () => {
+    const frame = scroller.getBoundingClientRect();
+    return [...scroller.querySelectorAll<HTMLElement>(".message")].find((candidate) => {
+      const rect = candidate.getBoundingClientRect();
+      return rect.bottom > frame.top && rect.top < frame.bottom;
+    });
+  };
+
   const rejoinLive = () => {
     const current = history();
     if (!current) return;
     const live = new Set(timeline()?.events.map((event) => event.id));
-    const element = [...scroller.querySelectorAll<HTMLElement>("[data-id]")].findLast((candidate) =>
-      live.has(candidate.dataset.id!),
-    );
-    if (current.after && !element) return;
-    const top = element?.getBoundingClientRect().top;
+    if (current.after && !current.events.some((event) => live.has(event.id))) return;
+    const element = topRow();
+    if (!element) return;
+    if (!live.has(element.dataset.id!)) return loadOlder(props.roomId);
+    const top = element.getBoundingClientRect().top;
     const kept = events().slice(first()).find((event) => live.has(event.id));
     leaveHistory(props.roomId);
-    if (!element || top === undefined) return;
     setFirstId(kept?.id);
     queueMicrotask(() => {
       const next = scroller.querySelector(`[data-id="${CSS.escape(element.dataset.id!)}"]`);
@@ -336,11 +343,7 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const holdAnchor = () => {
     if (!scroller || anchor) return;
-    const frame = scroller.getBoundingClientRect();
-    const element = [...scroller.querySelectorAll(".message")].find((candidate) => {
-      const rect = candidate.getBoundingClientRect();
-      return rect.bottom > frame.top && rect.top < frame.bottom;
-    });
+    const element = topRow();
     anchor = element && { element, top: element.getBoundingClientRect().top };
   };
   const restoreAnchor = () => {
@@ -446,6 +449,7 @@ export function Timeline(props: { roomId: string; name: string }) {
           onScroll={() => {
             if (scroller.scrollTop < -1 && !firstId()) showFrom(first());
             fillOrLoad();
+            rejoinLive();
             readLatest();
             setAway(scroller.scrollTop < -400);
           }}
