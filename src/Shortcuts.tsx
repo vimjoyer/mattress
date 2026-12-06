@@ -201,6 +201,11 @@ const typingTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
+const hasText = (target: EventTarget | null) =>
+  (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.value !== "";
+
+const fieldKeys: ActionId[] = ["previousSpace", "nextSpace"];
+
 const passThrough = /^(Shift\+)?(Escape|Tab|PageUp|PageDown|F\d+)$/;
 
 const overlayKeys: ActionId[] = ["switcher", "shortcuts"];
@@ -210,6 +215,7 @@ function blocked(id: ActionId, combo: string, event: KeyboardEvent) {
   if (settingsTarget()) return id !== "settings";
   if (switcherOpen() || sheetOpen()) return !overlayKeys.includes(id);
   if (!hasModifier(combo) && !passThrough.test(combo) && typingTarget(event.target)) return true;
+  if (fieldKeys.includes(id) && hasText(event.target)) return true;
   if (id === "focusComposer") {
     const active = document.activeElement;
     return !!active && active !== document.body && !active.matches(".message");

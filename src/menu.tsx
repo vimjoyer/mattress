@@ -91,7 +91,7 @@ export function dismissable(inside: HTMLElement[], close: () => void) {
     if (!inside.some((element) => element.contains(event.target as Node))) close();
   };
   const onKey = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || event.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
     close();
