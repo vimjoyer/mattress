@@ -290,11 +290,20 @@ function updateMembers(roomId: string, events: RawEvent[]) {
   post({ type: "members", roomId, members: changed });
 }
 
+function later(roomId: string, next: Receipt, current: Receipt | undefined) {
+  if (!current) return true;
+  const [from, to] = [position(roomId, current.eventId), position(roomId, next.eventId)];
+  return from === to ? next.ts >= current.ts : to > from;
+}
+
 function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   const map = receipts.get(roomId) ?? new Map<string, Receipt>();
   receipts.set(roomId, map);
-  const latest = new Map(incoming.toSorted(([, a], [, b]) => a.ts - b.ts));
-  const changed = [...latest].filter(([userId, receipt]) => receipt.ts >= (map.get(userId)?.ts ?? 0));
+  const latest = incoming.reduce(
+    (latest, [userId, receipt]) => (later(roomId, receipt, latest.get(userId)) ? latest.set(userId, receipt) : latest),
+    new Map<string, Receipt>(),
+  );
+  const changed = [...latest].filter(([userId, receipt]) => later(roomId, receipt, map.get(userId)));
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   const mine = changed.find(([userId]) => userId === session.userId);
