@@ -252,17 +252,19 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const rejoinLive = () => {
     const current = history();
+    if (!current) return;
     const live = new Set(timeline()?.events.map((event) => event.id));
-    const overlap = current?.events.findLast((event) => live.has(event.id) && isVisible(event));
-    if (!current || (current.after && !overlap)) return;
-    const element = overlap && scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
+    const element = [...scroller.querySelectorAll<HTMLElement>("[data-id]")].findLast((candidate) =>
+      live.has(candidate.dataset.id!),
+    );
+    if (current.after && !element) return;
     const top = element?.getBoundingClientRect().top;
     const kept = events().slice(first()).find((event) => live.has(event.id));
     leaveHistory(props.roomId);
-    if (!overlap || top === undefined) return;
+    if (!element || top === undefined) return;
     setFirstId(kept?.id);
     queueMicrotask(() => {
-      const next = scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
+      const next = scroller.querySelector(`[data-id="${CSS.escape(element.dataset.id!)}"]`);
       if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
     });
   };
@@ -408,7 +410,12 @@ export function Timeline(props: { roomId: string; name: string }) {
   );
   createEffect(on([() => timeline()?.events.at(-1)?.id, () => roomId() === props.roomId], readLatest));
   const editTarget = () => editPreview()?.eventId ?? editing()?.id;
-  createComputed(on(editTarget, reveal));
+  createComputed(
+    on(editTarget, (id) => {
+      if (id && history() && !byId().has(id)) presentNow();
+      reveal(id);
+    }),
+  );
   createEffect(
     on(editTarget, (id) => {
       const element = id && scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
