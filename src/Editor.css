@@ -366,3 +366,9 @@
   font-size: 3rem;
   line-height: 1;
 }
+
+@media (pointer: coarse) {
+  .completion-item {
+    min-height: 2.75rem;
+  }
+}

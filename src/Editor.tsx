@@ -34,6 +34,8 @@ const kindIcons: Record<Kind, (props: { size: number }) => JSX.Element> = {
 
 const wrappers: Record<string, string> = { KeyB: "**", KeyI: "*", KeyE: "`" };
 
+export const touch = () => matchMedia("(pointer: coarse)").matches;
+
 export function Editor(props: {
   roomId: string;
   label: string;
@@ -209,7 +211,7 @@ export function Editor(props: {
       return;
     }
     if (props.onKeyDown?.(event)) return;
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "Enter" && !event.shiftKey && !touch()) {
       event.preventDefault();
       props.onSubmit(input.value, mentions());
     }

@@ -1,5 +1,6 @@
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
+import { closeOnBack } from "./nav";
 import "./menu.css";
 
 export type MenuItem = {
@@ -45,6 +46,8 @@ function Menu(props: MenuState) {
     addEventListener("blur", closeMenu);
     addEventListener("resize", closeMenu);
   });
+
+  onCleanup(closeOnBack(closeMenu));
 
   onCleanup(() => {
     removeEventListener("keydown", onKey, true);
@@ -98,6 +101,7 @@ export function dismissable(inside: HTMLElement[], close: () => void) {
   };
   addEventListener("pointerdown", onPointer, true);
   addEventListener("keydown", onKey, true);
+  onCleanup(closeOnBack(close));
   onCleanup(() => {
     removeEventListener("pointerdown", onPointer, true);
     removeEventListener("keydown", onKey, true);

@@ -2,6 +2,7 @@ import { createResource, createSignal, For, onCleanup, onMount, Show, type JSX }
 import { Portal } from "solid-js/web";
 import { ArrowRight, Check, Copy, LoaderCircle } from "lucide-solid";
 import { session } from "./matrix/session";
+import { closeOnBack } from "./nav";
 
 export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -272,12 +273,14 @@ function AskDialog(props: Ask) {
     addEventListener("keydown", onKey, true);
   });
   onCleanup(() => removeEventListener("keydown", onKey, true));
+  onCleanup(closeOnBack(() => finish(undefined)));
   return (
     <div class="ask-backdrop" onPointerDown={(event) => event.target === event.currentTarget && finish(undefined)}>
       <form
         ref={form}
         class="ask"
         role="dialog"
+        aria-modal="true"
         aria-label={props.title}
         onSubmit={(event) => {
           event.preventDefault();

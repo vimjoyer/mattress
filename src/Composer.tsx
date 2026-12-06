@@ -1,11 +1,11 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { EyeOff, File as FileIcon, Plus, Reply, SendHorizontal, Smile, TriangleAlert, Upload, X } from "lucide-solid";
+import { Check, EyeOff, File as FileIcon, Plus, Reply, SendHorizontal, Smile, TriangleAlert, Upload, X } from "lucide-solid";
 import { findCommand, type SendOptions } from "./commands";
 import { editPreview, replyTo, setEditing, setEditPreview, setReplyTo } from "./compose";
 import { emoteMention, userMention, type Mention } from "./complete";
 import { confirmDelete } from "./dialog";
-import { Editor, type EditorHandle } from "./Editor";
+import { Editor, touch, type EditorHandle } from "./Editor";
 import type { Picked } from "./emoji";
 import { openEmojiPicker, preloadEmojis, type PickerMode } from "./EmojiPicker";
 import { toHtml } from "./markdown";
@@ -170,7 +170,9 @@ export function InlineEditor(props: { event: TimelineEvent }) {
     await sendEdit(roomId, props.event, body, mentions);
   };
 
-  onCleanup(() => insertTarget?.focus());
+  const saveCurrent = () => void save(handle?.text() ?? "", handle?.mentions() ?? []);
+
+  onCleanup(() => touch() || insertTarget?.focus());
 
   return (
     <div class="inline-editor">
@@ -192,16 +194,32 @@ export function InlineEditor(props: { event: TimelineEvent }) {
           }}
         />
       </div>
-      <p class="inline-editor-hint">
-        <button type="button" onClick={() => setEditing(undefined)}>
-          Esc
-        </button>{" "}
-        to cancel,{" "}
-        <button type="button" onClick={() => void save(handle?.text() ?? "", handle?.mentions() ?? [])}>
-          Enter
-        </button>{" "}
-        to save
-      </p>
+      <Show
+        when={touch()}
+        fallback={
+          <p class="inline-editor-hint">
+            <button type="button" onClick={() => setEditing(undefined)}>
+              Esc
+            </button>{" "}
+            to cancel,{" "}
+            <button type="button" onClick={saveCurrent}>
+              Enter
+            </button>{" "}
+            to save
+          </p>
+        }
+      >
+        <div class="inline-editor-actions">
+          <button type="button" class="button" onClick={() => setEditing(undefined)}>
+            <X size={16} />
+            Cancel
+          </button>
+          <button type="button" class="button primary" onClick={saveCurrent}>
+            <Check size={16} />
+            Save
+          </button>
+        </div>
+      </Show>
     </div>
   );
 }
@@ -431,9 +449,14 @@ export function Composer(props: { roomId: string; name: string }) {
     if (!editPreview()) return undefined;
     return (
       <div class="completion-status">
-        <span>
-          <kbd>Enter</kbd> edits {replyTo() ? "the message you reply to" : "your last message"}, <kbd>Esc</kbd> cancels
-        </span>
+        <Show
+          when={!touch()}
+          fallback={<span>Sending edits {replyTo() ? "the message you reply to" : "your last message"}</span>}
+        >
+          <span>
+            <kbd>Enter</kbd> edits {replyTo() ? "the message you reply to" : "your last message"}, <kbd>Esc</kbd> cancels
+          </span>
+        </Show>
       </div>
     );
   };
@@ -451,7 +474,9 @@ export function Composer(props: { roomId: string; name: string }) {
                 </span>
                 <span class="composer-context-snippet">{snippet(event())}</span>
               </span>
-              <kbd>Esc</kbd>
+              <Show when={!touch()}>
+                <kbd>Esc</kbd>
+              </Show>
               <button
                 type="button"
                 class="icon-button small"
@@ -538,7 +563,7 @@ export function Composer(props: { roomId: string; name: string }) {
             placeholder={files().length ? "Add a message" : `Message ${props.name}`}
             initial={initial}
             commands
-            autofocus={matchMedia("(pointer: fine)").matches}
+            autofocus={!touch()}
             status={status()}
             ref={(value) => (handle = insertTarget = value)}
             onInput={onInput}

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { CornerDownLeft, Search, SearchX, type LucideProps } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { fuzzy, splitMarks } from "./fuzzy";
@@ -6,7 +6,7 @@ import { bindingOf, keyActions, keyParts, type ActionId } from "./keymap";
 import { openDirect, sortedRooms, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { Room } from "./matrix/types";
-import { goToRoom, roomId } from "./nav";
+import { closeOnBack, goToRoom, roomId } from "./nav";
 import "./Switcher.css";
 
 const recentKey = "mattress.recent";
@@ -234,10 +234,11 @@ export function Switcher(props: { actions: SwitcherAction[]; onClose: () => void
   };
 
   onMount(() => input.focus());
+  onCleanup(closeOnBack(props.onClose));
 
   return (
     <div class="dialog-backdrop switcher-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
-      <div class="switcher" role="dialog" aria-label="Quick switcher">
+      <div class="switcher" role="dialog" aria-modal="true" aria-label="Quick switcher">
         <label class="switcher-search">
           <Search size={20} />
           <input

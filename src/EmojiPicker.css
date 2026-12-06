@@ -491,3 +491,15 @@
 .picker-preview-source .custom-emoji {
   object-fit: cover;
 }
+
+@media (pointer: coarse) {
+  .picker-tab,
+  .picker-rail-item {
+    min-height: 2.75rem;
+  }
+
+  .picker-tone {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}

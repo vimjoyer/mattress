@@ -7,6 +7,7 @@
   z-index: 60;
   display: grid;
   grid-template-columns: minmax(13rem, 1fr) minmax(0, 2.4fr);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg);
   animation: settings-in 0.12s var(--ease) both;
 }
@@ -1029,8 +1030,8 @@
 
   .settings-close {
     position: fixed;
-    top: 0.6rem;
-    right: 0.75rem;
+    top: calc(0.6rem + env(safe-area-inset-top));
+    right: calc(0.75rem + env(safe-area-inset-right));
     margin: 0;
   }
 
@@ -1337,4 +1338,19 @@
 
 .keybind-reset-all {
   margin-top: -0.5rem;
+}
+
+@media (pointer: coarse) {
+  .settings-tab {
+    min-height: 2.75rem;
+  }
+
+  .settings-close-icon {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .settings-close kbd {
+    display: none;
+  }
 }

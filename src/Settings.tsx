@@ -36,6 +36,7 @@ import { entries } from "./sections/registry";
 import { RoomBans, RoomGeneral, RoomNotifications, RoomRoles, RoomSecurity } from "./sections/Room";
 import { Sessions } from "./sections/Sessions";
 import { closeSettings, type SettingsTarget } from "./SettingsHost";
+import { closeOnBack } from "./nav";
 import "./Settings.css";
 
 export { Verification } from "./Verification";
@@ -189,6 +190,7 @@ export function Settings(props: { target: SettingsTarget; onSignOut: () => void 
 
   onMount(() => addEventListener("keydown", onKey));
   onCleanup(() => removeEventListener("keydown", onKey));
+  onCleanup(closeOnBack(closeSettings));
 
   const signOut = async () => {
     const confirmed = await ask({

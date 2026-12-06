@@ -928,3 +928,20 @@
     display: none;
   }
 }
+
+@media (pointer: coarse) {
+  .toolbar-emoji {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .reaction {
+    position: relative;
+  }
+
+  .reaction::after {
+    position: absolute;
+    inset: -0.55rem -0.15rem;
+    content: "";
+  }
+}

@@ -1,6 +1,7 @@
-import { onMount, type JSX } from "solid-js";
+import { onCleanup, onMount, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { Trash2, X } from "lucide-solid";
+import { closeOnBack } from "./nav";
 import "./Dialog.css";
 
 export function showDialog(content: (close: () => void) => JSX.Element, label: string, onClose?: () => void) {
@@ -16,6 +17,7 @@ export function showDialog(content: (close: () => void) => JSX.Element, label: s
   };
   dispose = render(() => {
     let panel!: HTMLDivElement;
+    onCleanup(closeOnBack(close));
     onMount(() => (panel.querySelector<HTMLElement>("[data-autofocus]") ?? panel).focus());
     return (
       <div class="dialog-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
@@ -23,6 +25,7 @@ export function showDialog(content: (close: () => void) => JSX.Element, label: s
           ref={panel}
           class="dialog"
           role="dialog"
+          aria-modal="true"
           aria-label={label}
           tabIndex={-1}
           onKeyDown={(event) => {

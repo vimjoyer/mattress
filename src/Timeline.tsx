@@ -110,6 +110,8 @@ const windowStep = 20;
 
 const windowMargin = 2000;
 
+const readable = 160;
+
 const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
 
 let jumps = 0;
@@ -274,20 +276,27 @@ export function Timeline(props: { roomId: string; name: string }) {
     leaveHistory(props.roomId);
   };
 
-  const inView = (element: Element) => {
-    const frame = scroller.getBoundingClientRect();
+  const inView = (element: Element, frame: Element = scroller) => {
+    const box = frame.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
-    return rect.bottom > frame.top && rect.top < frame.bottom;
+    return rect.bottom > box.top && rect.top < box.bottom;
   };
 
-  const uncovered = (element: Element) => {
-    const frame = scroller.getBoundingClientRect();
-    const rect = element.getBoundingClientRect();
-    const y = (Math.max(rect.top, frame.top) + Math.min(rect.bottom, frame.bottom)) / 2;
-    return [0.1, 0.5, 0.9].some((x) => element.contains(document.elementFromPoint(rect.left + rect.width * x, y)));
+  const uncovered = (frame: Element) => {
+    const rect = frame.getBoundingClientRect();
+    const covers = [...document.querySelectorAll(".room-body > :is(.members, .thread-panel), .picker-sheet:not([hidden])")]
+      .filter((cover) => !cover.contains(frame))
+      .map((cover) => cover.getBoundingClientRect().left);
+    const edge = Math.min(rect.right, innerWidth, ...covers);
+    return edge - Math.max(rect.left, 0) >= Math.min(rect.width, readable);
   };
 
-  const topRow = () => [...scroller.querySelectorAll<HTMLElement>(".message")].find(inView);
+  const seen = (row: Element) => {
+    const frame = row.closest(".timeline")!;
+    return inView(row, frame) && uncovered(frame);
+  };
+
+  const topRow = () => [...scroller.querySelectorAll<HTMLElement>(".message")].find((row) => inView(row));
 
   const rejoinLive = () => {
     const current = history();
@@ -312,9 +321,12 @@ export function Timeline(props: { roomId: string; name: string }) {
     const last = live.at(-1);
     const newest = live.findLast(isVisible);
     const row = newest && scroller.querySelector(`[data-id="${CSS.escape(rowOf(newest.id))}"]`);
-    const shown = newest ? !!row && inView(row) && uncovered(row) : !history();
-    const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
-    if (!last || !shown || !active() || seeking() || readPaused || unseen) return;
+    const shown = newest ? !!row && seen(row) : !history();
+    const read = live.findIndex((event) => event.id === state.receipts[props.roomId]?.[me]?.eventId);
+    const reply = last && document.querySelector(`.thread-panel [data-id="${CSS.escape(last.id)}"]`);
+    const visible = reply ? seen(reply) && (shown || live.findLastIndex(isVisible) <= read) : shown;
+    const unseen = (markReadOnFocus() ? !document.hasFocus() : document.hidden) || !!document.querySelector("[aria-modal='true']");
+    if (!last || !visible || !active() || seeking() || readPaused || unseen) return;
     reading = true;
     markRead(props.roomId, last.id);
   };
@@ -471,7 +483,15 @@ export function Timeline(props: { roomId: string; name: string }) {
         element.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }),
   );
+  const afterTransition = (event: TransitionEvent) => (event.target as Element).contains(scroller) && readLatest();
+  const afterThreadScroll = (event: Event) =>
+    event.target instanceof Element && event.target.matches(".thread-panel .timeline") && readLatest();
+
   addEventListener("focus", readLatest);
+  addEventListener("resize", readLatest);
+  addEventListener("popstate", readLatest);
+  addEventListener("transitionend", afterTransition);
+  addEventListener("scroll", afterThreadScroll, true);
   addEventListener("click", readLatest, true);
   addEventListener("keyup", readLatest, true);
   document.addEventListener("visibilitychange", readLatest);
@@ -480,6 +500,10 @@ export function Timeline(props: { roomId: string; name: string }) {
     cancelAnimationFrame(growing);
     cancelAnimationFrame(readFrame);
     removeEventListener("focus", readLatest);
+    removeEventListener("resize", readLatest);
+    removeEventListener("popstate", readLatest);
+    removeEventListener("transitionend", afterTransition);
+    removeEventListener("scroll", afterThreadScroll, true);
     removeEventListener("click", readLatest, true);
     removeEventListener("keyup", readLatest, true);
     document.removeEventListener("visibilitychange", readLatest);

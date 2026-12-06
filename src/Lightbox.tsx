@@ -15,6 +15,7 @@ import { memberOf } from "./matrix/client";
 import { mediaUrl, sourceOf } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { download, thumbnailUrl } from "./Media";
+import { closeOnBack } from "./nav";
 import "./Lightbox.css";
 
 type Point = { x: number; y: number };
@@ -157,6 +158,7 @@ function Viewer(props: { roomId: string; eventId: string; events: TimelineEvent[
   };
 
   const close = () => setViewing(undefined);
+  onCleanup(closeOnBack(close));
 
   const copy = async () => {
     const url = full() ?? thumb();

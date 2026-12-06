@@ -48,6 +48,7 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  overscroll-behavior: none;
 }
 
 body {
@@ -257,5 +258,23 @@ textarea,
   .skeleton-avatar,
   .skeleton-line {
     animation: none;
+  }
+}
+
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  .editor-highlight {
+    font-size: max(16px, 1rem) !important;
+  }
+
+  .button,
+  .icon-button {
+    min-height: 2.75rem;
+  }
+
+  .icon-button {
+    min-width: 2.75rem;
   }
 }
