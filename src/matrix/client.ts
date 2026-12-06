@@ -35,6 +35,8 @@ import type {
 
 type AccountData = Record<string, Record<string, unknown>>;
 
+type RtcEvent = Extract<WorkerEvent, { type: "rtc" | "toDevice" }>;
+
 type State = {
   rooms: Record<string, Room>;
   timelines: Record<string, Timeline>;
@@ -93,6 +95,7 @@ const replies = new Map<number, { resolve: (value: unknown) => void; reject: (er
 let lastCall = 0;
 const directWaiters = new Map<string, (roomId?: string) => void>();
 let notifier: ((notice: Notice) => void) | undefined;
+let rtcListener: ((event: RtcEvent) => void) | undefined;
 const requests = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
 let nextRequest = 0;
 const uploadPreviews = new Map<string, { roomId: string; url: string }>();
@@ -183,6 +186,10 @@ function handle(event: WorkerEvent) {
     case "notify":
       notifier?.(event);
       break;
+    case "rtc":
+    case "toDevice":
+      rtcListener?.(event);
+      break;
     case "status":
       setState("status", event.status);
       break;
@@ -250,6 +257,10 @@ function handle(event: WorkerEvent) {
 }
 
 export const onNotify = (listener: typeof notifier) => (notifier = listener);
+
+export const onRtc = (listener: typeof rtcListener) => (rtcListener = listener);
+
+export const watchCall = (roomId: string | undefined) => command({ type: "rtc", roomId });
 
 export function startClient(session: Session) {
   worker = new Worker(new URL("./sync.worker.ts", import.meta.url), { type: "module" });

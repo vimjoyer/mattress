@@ -105,6 +105,7 @@ const cachedEvents = 60;
 let session: Session;
 let renewing: Promise<MatrixError | undefined> | undefined;
 let openRoom: string | undefined;
+let callRoom: string | undefined;
 let callTimer: ReturnType<typeof setTimeout> | undefined;
 const callExpiries = new Map<string, number>();
 let controller: AbortController | undefined;
@@ -528,6 +529,10 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   const live = timeline.slice(Math.max(0, timeline.length - (data.num_live ?? (data.initial ? 0 : timeline.length))));
   const arrived = live.filter((event) => !known.has(event.event_id!));
   if (!invited && arrived.length) alert(() => notify(id, arrived));
+  if (id === callRoom) {
+    const events = [...(data.initial ? [] : (data.required_state ?? [])), ...live];
+    if (events.length) post({ type: "rtc", roomId: id, events: events.map((event) => ({ ...event, room_id: id })) });
+  }
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
   return built;
@@ -671,7 +676,8 @@ function storeAccountData(roomId: string, events: RawEvent[]) {
 
 async function decryptSync(response: SyncResponse) {
   if (!olm) return;
-  await olm.receiveSync(response.extensions?.e2ee, response.extensions?.to_device);
+  const toDevice = await olm.receiveSync(response.extensions?.e2ee, response.extensions?.to_device);
+  if (callRoom && toDevice.length) post({ type: "toDevice", events: toDevice });
   olm.receiveAccountData(response.extensions?.account_data?.global ?? []);
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     const events = [...(data.required_state ?? []), ...(data.timeline ?? [])];
@@ -815,9 +821,10 @@ async function syncLoop() {
     const body = {
       conn_id: "mattress",
       lists: { all: { ranges: [[0, range]], timeline_limit: 1, required_state: listState(session.userId) } },
-      room_subscriptions: openRoom
-        ? { [openRoom]: { timeline_limit: 30, required_state: roomState(session.userId) } }
-        : {},
+      room_subscriptions: {
+        ...(callRoom && { [callRoom]: { timeline_limit: 1, required_state: roomState(session.userId) } }),
+        ...(openRoom && { [openRoom]: { timeline_limit: 30, required_state: roomState(session.userId) } }),
+      },
       extensions: {
         account_data: { enabled: true, lists: ["*"], rooms: ["*"] },
         receipts: { enabled: true, lists: ["all"], rooms: ["*"] },
@@ -1773,6 +1780,21 @@ const calls: Calls = {
     await api(profilePath("avatar_url"), { method: "PUT", body: JSON.stringify({ avatar_url: content_uri }) });
     setProfile({ ...profile, avatar: content_uri });
   },
+  async widgetSend(roomId, type, content, stateKey, delay) {
+    const room = `/_matrix/client/v3/rooms/${encode(roomId)}`;
+    const query = delay === undefined ? "" : `?org.matrix.msc4140.delay=${delay}`;
+    const [sentType, body] = stateKey === undefined ? await encryptFor(roomId, type, content) : [type, content];
+    const target = stateKey === undefined ? `send/${encode(sentType)}/${crypto.randomUUID()}` : `state/${encode(type)}/${encode(stateKey)}`;
+    return api(`${room}/${target}${query}`, { method: "PUT", body: JSON.stringify(body) });
+  },
+  async sendToDevice(type, encrypted, messages) {
+    const body = encrypted ? await (await needOlm()).encryptToDevice(type, messages) : messages;
+    const sentType = encrypted ? "m.room.encrypted" : type;
+    await api(`/_matrix/client/v3/sendToDevice/${encode(sentType)}/${crypto.randomUUID()}`, {
+      method: "PUT",
+      body: JSON.stringify({ messages: body }),
+    });
+  },
   setupRecovery: async (password, reset) => (await needOlm()).setupRecovery(password, reset),
   exportKeys: async (passphrase) => (await needOlm()).exportKeys(passphrase),
   importKeys: async (data, passphrase) => (await needOlm()).importKeys(data, passphrase),
@@ -1866,6 +1888,10 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "start") void start(command.session);
   if (command.type === "open" && command.roomId !== openRoom) {
     openRoom = command.roomId;
+    controller?.abort();
+  }
+  if (command.type === "rtc" && command.roomId !== callRoom) {
+    callRoom = command.roomId;
     controller?.abort();
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});

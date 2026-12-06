@@ -115,6 +115,7 @@ export type Status = "connecting" | "live" | "offline";
 
 export type RawEvent = {
   event_id?: string;
+  room_id?: string;
   type: string;
   sender: string;
   origin_server_ts?: number;
@@ -194,6 +195,14 @@ export type Calls = {
   createRoom: (room: NewRoom) => Promise<string>;
   join: (target: string, via: string[]) => Promise<string>;
   context: (roomId: string, eventId: string) => Promise<HistoryOp>;
+  widgetSend: (
+    roomId: string,
+    type: string,
+    content: Record<string, unknown>,
+    stateKey?: string,
+    delay?: number,
+  ) => Promise<{ event_id?: string; delay_id?: string }>;
+  sendToDevice: (type: string, encrypted: boolean, messages: Record<string, Record<string, object>>) => Promise<void>;
 };
 
 export type Snapshot = {
@@ -249,6 +258,8 @@ export type WorkerEvent =
   | { type: "pushRules"; rules: Partial<Ruleset> }
   | ({ type: "requested"; id: number; result?: unknown } & Failure)
   | { type: "session"; session: Session }
+  | { type: "rtc"; roomId: string; events: RawEvent[] }
+  | { type: "toDevice"; events: { event: RawEvent; encrypted: boolean }[] }
   | { type: "signedOut"; soft: boolean };
 
 export type WorkerCommand =
@@ -256,6 +267,7 @@ export type WorkerCommand =
   | { type: "search"; generation: number; query: string; roomId?: string; from?: string }
   | { type: "start"; session: Session }
   | { type: "open"; roomId?: string }
+  | { type: "rtc"; roomId?: string }
   | { type: "older"; roomId: string }
   | { type: "typing"; roomId: string; typing: boolean }
   | { type: "prepare"; roomId: string }
