@@ -72,6 +72,8 @@ export function closeOnNavigate(close: () => void) {
 
 export const closeTransients = () => [...transients].forEach((close) => close());
 
+export const layered = () => overlays.length > 0;
+
 addEventListener(
   "pointerdown",
   (event) => {

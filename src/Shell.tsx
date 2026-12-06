@@ -5,6 +5,7 @@ import { CallHost } from "./Call";
 import { forgetDrafts } from "./Composer";
 import { AskHost } from "./controls";
 import { DevtoolsHost } from "./Devtools";
+import { touch } from "./Editor";
 import { ExploreHost } from "./Explore";
 import { Lightbox } from "./Lightbox";
 import { trackNotifications } from "./notify";
@@ -23,6 +24,7 @@ import { membersByDefault, setSetting } from "./settings";
 import { SettingsHost, settingsTarget } from "./SettingsHost";
 import { Shortcuts } from "./Shortcuts";
 import { Sidebar, SpaceRail } from "./Sidebar";
+import { swipePanels } from "./swipe";
 import "./Shell.css";
 
 const typingTarget = (target: EventTarget | null) =>
@@ -66,9 +68,14 @@ export function Shell(props: { session: Session }) {
   createEffect(() => openRoom(room() ? roomId() : undefined));
   addEventListener("keydown", focusComposer);
   onCleanup(() => removeEventListener("keydown", focusComposer));
+  let shell!: HTMLDivElement;
+  createEffect(() => {
+    if (phone() && touch()) onCleanup(swipePanels(shell, { closedRoom: shown, setMembers: setMembersSheet }));
+  });
 
   return (
     <div
+      ref={shell}
       class="shell"
       classList={{ "has-room": !!room() || !!page(), settling: sidebarPane.settling() || membersPane.settling() }}
       style={{ "--sidebar": `${sidebarPane.width()}px`, "--members": `${membersPane.width()}px` }}

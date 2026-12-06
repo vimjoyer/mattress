@@ -7,8 +7,9 @@ import { CallButton, callChat, CallView, JoinBar, setCallChat } from "./Call";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
 import { failed } from "./controls";
+import { touch } from "./Editor";
 import { joinedMembers, joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
-import { closeOnBack, goBack } from "./nav";
+import { closeOnBack, closeOnNavigate, goBack } from "./nav";
 import { membersPane, PaneHandle, phone } from "./panes";
 import { openInvite } from "./People";
 import { PinsButton } from "./Pins";
@@ -16,6 +17,7 @@ import { TrustShield } from "./Presence";
 import { openProfile, openUserMenu, powerLevel, usernameFor } from "./Profile";
 import { openRoomSettings } from "./SettingsHost";
 import { openSwitcher } from "./Shortcuts";
+import { drawerTrack, slide } from "./swipe";
 import { ThreadPanel } from "./Thread";
 import { Timeline } from "./Timeline";
 import { EmojiText } from "./Twemoji";
@@ -100,6 +102,27 @@ function MemberList(props: { roomId: string }) {
         </For>
       </Show>
     </aside>
+  );
+}
+
+function MemberDrawer(props: { roomId: string; onClose: () => void }) {
+  let panel!: HTMLDivElement;
+  let closing = false;
+  const close = () => {
+    if (closing) return;
+    closing = true;
+    slide(drawerTrack(panel, (shown) => !shown && props.onClose()), 0, false);
+  };
+  onCleanup(closeOnBack(close));
+  onCleanup(closeOnNavigate(props.onClose));
+
+  return (
+    <>
+      <div class="drawer-shade" onClick={close} />
+      <div ref={panel} class="member-drawer" role="dialog" aria-modal="true" aria-label="Members">
+        <MemberList roomId={props.roomId} />
+      </div>
+    </>
   );
 }
 
@@ -257,9 +280,16 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
                       </>
                     }
                   >
-                    <BottomSheet label="Members" onClose={props.onToggleMembers}>
-                      <MemberList roomId={props.roomId} />
-                    </BottomSheet>
+                    <Show
+                      when={touch()}
+                      fallback={
+                        <BottomSheet label="Members" onClose={props.onToggleMembers}>
+                          <MemberList roomId={props.roomId} />
+                        </BottomSheet>
+                      }
+                    >
+                      <MemberDrawer roomId={props.roomId} onClose={props.onToggleMembers} />
+                    </Show>
                   </Show>
                 </Show>
               }

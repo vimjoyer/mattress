@@ -63,6 +63,7 @@ import { keyName } from "./keymap";
 import { FileCard, Image, Video } from "./Media";
 import { closeMenu, openMenu, openSheet, type MenuItem } from "./menu";
 import { closeOnBack, closeOnNavigate } from "./nav";
+import { phone } from "./panes";
 import { Poll, pollOf, pollText } from "./Poll";
 import { LinkPreviews } from "./Preview";
 import { openProfile, powerLevel, roleOf } from "./Profile";
@@ -88,6 +89,7 @@ import {
   urlPreviews,
   viewSource,
 } from "./settings";
+import { edge } from "./swipe";
 import { emojify, emojiOnly, EmojiText } from "./Twemoji";
 import "./Message.css";
 
@@ -1075,7 +1077,8 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             const dy = event.clientY - press.y;
             if (!press.swiping) {
               if (Math.hypot(dx, dy) < 10) return;
-              if (!press.timer || -dx < Math.abs(dy) * 1.5) return settle(event.currentTarget);
+              if (!press.timer || -dx < Math.abs(dy) * 1.5 || (phone() && press.x > innerWidth - edge))
+                return settle(event.currentTarget);
               clearTimeout(press.timer);
               press.swiping = true;
             }

@@ -23,7 +23,7 @@ import { ThemePicker } from "./ThemePicker";
 import { EmojiText } from "./Twemoji";
 
 const pressOpen = (id: string) => (event: PointerEvent) => {
-  if (!openOnPress() || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!openOnPress() || event.pointerType === "touch" || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
   goToRoom(id);
 };
