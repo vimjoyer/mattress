@@ -122,6 +122,7 @@ let presenceSupported = true;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const joining = new Set<string>();
 const leaving = new Set<string>();
+const unconfirmed = new Set<string>();
 const markedUnread = new Set<string>();
 const mentioned = new Map<string, Set<string>>();
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
@@ -261,8 +262,10 @@ const dirty = new Map<Cached, Set<string>>();
 const mark = (kind: Cached, roomId: string) => dirty.set(kind, (dirty.get(kind) ?? new Set()).add(roomId));
 
 function flushCache() {
-  const flushing = [...dirty].flatMap(([kind, ids]) => [...ids].map((id) => [kind, id] as const));
-  dirty.clear();
+  const flushing = [...dirty].flatMap(([kind, ids]) =>
+    [...ids].filter((id) => !unconfirmed.has(id)).map((id) => [kind, id] as const),
+  );
+  for (const [kind, id] of flushing) dirty.get(kind)?.delete(id);
   clearTimeout(cacheTimer);
   cacheTimer = undefined;
   void updateCache(
@@ -1485,6 +1488,7 @@ async function membership(roomId: string, action: "join" | "leave") {
   const pending = action === "join" ? joining : leaving;
   pending.add(roomId);
   if (action === "leave" && rooms.has(roomId)) {
+    unconfirmed.add(roomId);
     publish([], [roomId]);
   } else if (state) {
     state.invite = false;
@@ -1492,14 +1496,12 @@ async function membership(roomId: string, action: "join" | "leave") {
   }
   try {
     await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" });
-    if (action === "leave") flushCache();
+    if (unconfirmed.delete(roomId)) flushCache();
   } catch (error) {
     pending.delete(roomId);
+    unconfirmed.delete(roomId);
     if (state && invite !== undefined) state.invite = invite;
-    if (before) {
-      publish([before]);
-      for (const kind of kinds) touch(kind, roomId);
-    }
+    if (before) publish([before]);
     throw error;
   } finally {
     controller?.abort();
