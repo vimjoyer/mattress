@@ -281,7 +281,7 @@ const nextHistory = (roomId: string) => {
 };
 
 export const loadContext = (roomId: string, eventId: string) =>
-  command({ type: "context", roomId, eventId, generation: nextHistory(roomId) });
+  call("context", roomId, eventId, nextHistory(roomId));
 
 export const loadPage = (roomId: string, from: string, dir: "b" | "f") =>
   command({ type: "page", roomId, from, dir, generation: historyGenerations.get(roomId) ?? 0 });

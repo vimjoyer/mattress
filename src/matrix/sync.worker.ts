@@ -1566,6 +1566,7 @@ const calls: Calls = {
   membership,
   createRoom,
   join,
+  context: loadContext,
   async devices() {
     const [{ devices }, verified] = await Promise.all([
       api<{ devices: { device_id: string; display_name?: string; last_seen_ts?: number; last_seen_ip?: string }[] }>(
@@ -1685,7 +1686,6 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   }
   if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId);
   if (command.type === "markUnread") void markUnread(command.roomId);
-  if (command.type === "context") void loadContext(command.roomId, command.eventId, command.generation).catch(() => {});
   if (command.type === "page") void page(command.roomId, command.from, command.dir, command.generation).catch(() => {});
   if (command.type === "pinEvents") void pinEvents(command.roomId, command.pinned);
   if (command.type === "thread") void loadThread(command.roomId, command.rootId).catch(() => {});

@@ -292,14 +292,18 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   let requested: string | undefined;
 
+  const stopSeeking = () => {
+    setSeeking(undefined);
+    requested = undefined;
+  };
+
   const seek = () => {
     const id = seeking();
     if (!id) return;
     const element = scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
     const index = events().findIndex((event) => event.id === id);
     if (element) {
-      setSeeking(undefined);
-      requested = undefined;
+      stopSeeking();
       element.scrollIntoView({ block: "center" });
       requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
       flash(element);
@@ -307,11 +311,14 @@ export function Timeline(props: { roomId: string; name: string }) {
       showFrom(index - 20);
       requestAnimationFrame(seek);
     } else if (byId().has(id)) {
-      setSeeking(undefined);
-      requested = undefined;
+      stopSeeking();
     } else if (requested !== id) {
       requested = id;
-      loadContext(props.roomId, id);
+      loadContext(props.roomId, id).catch((error) => {
+        if (requested !== id) return;
+        stopSeeking();
+        failed("Couldn't load the message")(error);
+      });
     }
   };
 

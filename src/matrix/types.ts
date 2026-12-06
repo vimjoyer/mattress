@@ -183,6 +183,7 @@ export type Calls = {
   membership: (roomId: string, action: "join" | "leave") => Promise<void>;
   createRoom: (room: NewRoom) => Promise<string>;
   join: (target: string, via: string[]) => Promise<string>;
+  context: (roomId: string, eventId: string, generation: number) => Promise<void>;
 };
 
 export type Snapshot = {
@@ -253,7 +254,6 @@ export type WorkerCommand =
   | { type: "redact"; roomId: string; txnId: string; eventId: string }
   | { type: "fetch"; roomId: string; eventId: string }
   | { type: "markUnread"; roomId: string }
-  | { type: "context"; roomId: string; eventId: string; generation: number }
   | { type: "page"; roomId: string; from: string; dir: "b" | "f"; generation: number }
   | { type: "pinEvents"; roomId: string; pinned: string[] }
   | { type: "thread"; roomId: string; rootId: string }
