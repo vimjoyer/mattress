@@ -257,16 +257,20 @@ type Cached = keyof typeof cached;
 
 const dirty = new Map<Cached, Set<string>>();
 
+const mark = (kind: Cached, roomId: string) => dirty.set(kind, (dirty.get(kind) ?? new Set()).add(roomId));
+
+function flushCache() {
+  const flushing = [...dirty].flatMap(([kind, ids]) => [...ids].map((id) => [kind, id] as const));
+  dirty.clear();
+  cacheTimer = undefined;
+  void updateCache(
+    flushing.map(([kind, id]) => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
+  ).catch(() => flushing.forEach(([kind, id]) => mark(kind, id)));
+}
+
 function touch(kind: Cached, roomId: string) {
-  dirty.set(kind, (dirty.get(kind) ?? new Set()).add(roomId));
-  cacheTimer ??= setTimeout(() => {
-    const entries = [...dirty].flatMap(([kind, ids]) =>
-      [...ids].map((id): [string[], unknown] => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
-    );
-    dirty.clear();
-    cacheTimer = undefined;
-    void updateCache(entries).catch(() => {});
-  }, 2000);
+  mark(kind, roomId);
+  cacheTimer ??= setTimeout(flushCache, 2000);
 }
 
 function publish(changed: Room[], removed: string[] = []) {
