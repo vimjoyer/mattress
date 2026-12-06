@@ -99,19 +99,13 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  box-shadow: inset 3px 0 0 transparent;
   transition:
     background var(--quick) var(--ease),
-    box-shadow var(--quick) var(--ease),
     opacity var(--quick) var(--ease);
 }
 
 .event-card:hover {
   background: var(--surface);
-}
-
-.event-card.unread {
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .event-card.read:not(:hover, :focus-within) {
