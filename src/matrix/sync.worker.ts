@@ -690,7 +690,9 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     seen.add(id);
     const room = applyRoom(id, data);
-    if (!room || leaving.get(id)?.member !== ownMember(id)?.event_id) leaving.delete(id);
+    const pending = leaving.get(id);
+    if (room && pending && pending.member === ownMember(id)?.event_id) continue;
+    leaving.delete(id);
     if (room) changed.push(room);
     else if (rooms.has(id)) removed.push(id);
   }
