@@ -581,6 +581,10 @@
     transform: none;
   }
 
+  .picker-docked .main {
+    padding-bottom: var(--picker-dock);
+  }
+
   .room-back,
   .room-search {
     display: grid;
