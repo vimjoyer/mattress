@@ -295,8 +295,10 @@ function publish(changed: Room[], removed: string[] = []) {
 }
 
 function reveal(roomId: string) {
-  const room = rooms.get(roomId);
-  if (leaving.delete(roomId) && room) post({ type: "rooms", rooms: [room], removed: [] });
+  const state = roomStates.get(roomId);
+  const room = state ? buildRoom(roomId, state) : rooms.get(roomId);
+  leaving.delete(roomId);
+  if (room) publish([room]);
 }
 
 function applyOp(roomId: string, op: TimelineOp) {
@@ -1497,11 +1499,12 @@ async function accept(roomId: string) {
   const invite = state?.invite;
   const show = () => state && rooms.has(roomId) && publish([buildRoom(roomId, state)]);
   joining.add(roomId);
-  reveal(roomId);
+  leaving.delete(roomId);
   if (state) state.invite = false;
   show();
   try {
     await api(`/_matrix/client/v3/rooms/${encode(roomId)}/join`, { method: "POST", body: "{}" });
+    reveal(roomId);
   } catch (error) {
     joining.delete(roomId);
     if (state && invite !== undefined) state.invite = invite;
