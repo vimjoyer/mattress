@@ -21,7 +21,7 @@ import {
   LogIn,
   Pencil,
 } from "lucide-solid";
-import { createBackdrop } from "./backdrop";
+import { createFoam } from "./foam";
 import { login, MatrixError, resolveServer } from "./matrix/api";
 import { clearCryptoStore } from "./matrix/cache";
 import { expired, saveExpired, saveSession } from "./matrix/session";
@@ -72,10 +72,10 @@ export function Login() {
   const [busy, setBusy] = createSignal(false);
   let card!: HTMLFormElement;
   let canvas!: HTMLCanvasElement;
-  let backdrop: ReturnType<typeof createBackdrop> | undefined;
+  let backdrop: ReturnType<typeof createFoam> | undefined;
 
   onMount(() => {
-    backdrop = createBackdrop(canvas);
+    backdrop = createFoam(canvas);
     onCleanup(() => backdrop?.dispose());
   });
 
@@ -98,7 +98,7 @@ export function Login() {
 
   const fail = (message: string) => {
     setError(message);
-    backdrop?.burst("red", 6);
+    backdrop?.burst(6);
     if (reducedMotion()) return;
     card.animate(
       [
@@ -147,11 +147,6 @@ export function Login() {
 
   return (
     <main class="login">
-      <div class="login-glow" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </div>
       <canvas class="login-backdrop" ref={canvas} aria-hidden="true" />
       <form class="login-card" ref={card} onSubmit={submit}>
         <header class="login-header">
