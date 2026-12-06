@@ -1,4 +1,4 @@
-import { batch } from "solid-js";
+import { batch, createEffect, createRoot } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
 import { MatrixError, type Session } from "./api";
 import { sendReadReceipts, sendTyping } from "../settings";
@@ -12,6 +12,7 @@ import type {
   History,
   LinkPreview,
   Member,
+  NewRoom,
   Mention,
   Pack,
   Presence,
@@ -360,6 +361,23 @@ export const fetchAccountData = (roomId?: string) =>
 export const joinRoom = (roomId: string) => call("membership", roomId, "join");
 
 export const leaveRoom = (roomId: string) => call("membership", roomId, "leave");
+
+export const roomReady = (roomId: string) =>
+  new Promise<string>((resolve) =>
+    createRoot((dispose) => {
+      const done = () => {
+        dispose();
+        clearTimeout(timer);
+        resolve(roomId);
+      };
+      const timer = setTimeout(done, 15_000);
+      createEffect(() => state.rooms[roomId] && !state.rooms[roomId].invite && done());
+    }),
+  );
+
+export const createRoom = (room: NewRoom) => call("createRoom", room).then(roomReady);
+
+export const joinAddress = (target: string, via: string[] = []) => call("join", target, via).then(roomReady);
 
 export function pinRoom(roomId: string, order: number | undefined) {
   setState("rooms", roomId, "pinned", order);

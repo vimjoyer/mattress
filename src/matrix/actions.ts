@@ -183,3 +183,32 @@ export const removeAlias = (alias: string) => v3(`/directory/room/${encode(alias
 export const unban = (roomId: string, userId: string) => v3(`${roomPath(roomId)}/unban`, "POST", { user_id: userId });
 
 export const upload = (file: Blob) => call("upload", file);
+
+export type PublicRoom = {
+  room_id: string;
+  name?: string;
+  topic?: string;
+  canonical_alias?: string;
+  avatar_url?: string;
+  num_joined_members: number;
+  room_type?: string;
+};
+
+export const publicRooms = (server: string | undefined, term: string, since?: string) =>
+  v3<{ chunk: PublicRoom[]; next_batch?: string }>(
+    `/publicRooms${server ? `?${new URLSearchParams({ server })}` : ""}`,
+    "POST",
+    { limit: 30, since, filter: term ? { generic_search_term: term } : undefined },
+  );
+
+export type DirectoryUser = { user_id: string; display_name?: string; avatar_url?: string };
+
+export const searchUsers = (term: string) =>
+  v3<{ results: DirectoryUser[] }>("/user_directory/search", "POST", { search_term: term, limit: 12 }).then(
+    (result) => result.results,
+  );
+
+export const resolveAlias = (alias: string) =>
+  v3<{ room_id: string; servers: string[] }>(`/directory/room/${encode(alias)}`);
+
+export const invite = (roomId: string, userId: string) => v3(`${roomPath(roomId)}/invite`, "POST", { user_id: userId });

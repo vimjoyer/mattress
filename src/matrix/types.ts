@@ -158,6 +158,15 @@ export type Device = {
   verified: boolean;
 };
 
+export type NewRoom = {
+  space: boolean;
+  name: string;
+  topic?: string;
+  public: boolean;
+  alias?: string;
+  parent?: string;
+};
+
 export type Calls = {
   devices: () => Promise<Device[]>;
   renameDevice: (deviceId: string, name: string) => Promise<void>;
@@ -172,6 +181,8 @@ export type Calls = {
   recover: (secret: string) => Promise<void>;
   setPresence: (presence: Presence["presence"], status?: string) => Promise<void>;
   membership: (roomId: string, action: "join" | "leave") => Promise<void>;
+  createRoom: (room: NewRoom) => Promise<string>;
+  join: (target: string, via: string[]) => Promise<string>;
 };
 
 export type Snapshot = {

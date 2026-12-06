@@ -9,6 +9,7 @@ import type {
   Emote,
   Failure,
   Member,
+  NewRoom,
   Pack,
   Presence,
   RawEvent,
@@ -1410,6 +1411,48 @@ async function openDirect(userId: string) {
   }
 }
 
+async function createRoom(room: NewRoom) {
+  const server = session.userId.slice(session.userId.indexOf(":") + 1);
+  const encrypted = !room.public && !room.space;
+  const { room_id } = await api<{ room_id: string }>("/_matrix/client/v3/createRoom", {
+    method: "POST",
+    body: JSON.stringify({
+      name: room.name,
+      topic: room.topic || undefined,
+      preset: room.public ? "public_chat" : "private_chat",
+      visibility: room.public ? "public" : "private",
+      room_alias_name: room.public ? room.alias : undefined,
+      creation_content: room.space ? { type: "m.space" } : undefined,
+      power_level_content_override: room.space ? { events_default: 100 } : undefined,
+      initial_state: [
+        ...(encrypted
+          ? [{ type: "m.room.encryption", state_key: "", content: { algorithm: "m.megolm.v1.aes-sha2" } }]
+          : []),
+        ...(room.parent
+          ? [{ type: "m.space.parent", state_key: room.parent, content: { via: [server], canonical: true } }]
+          : []),
+      ],
+    }),
+  });
+  if (room.parent)
+    await api(`/_matrix/client/v3/rooms/${encode(room.parent)}/state/m.space.child/${encode(room_id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ via: [server] }),
+    });
+  controller?.abort();
+  return room_id;
+}
+
+async function join(target: string, via: string[]) {
+  const query = new URLSearchParams(via.flatMap((server) => [["via", server], ["server_name", server]]));
+  const { room_id } = await api<{ room_id: string }>(
+    `/_matrix/client/v3/join/${encode(target)}${via.length ? `?${query}` : ""}`,
+    { method: "POST", body: "{}" },
+  );
+  controller?.abort();
+  return room_id;
+}
+
 const failure = (error: unknown, fallback = String(error)): Failure => ({
   error: error instanceof Error ? error.message : fallback,
   ...(error instanceof MatrixError && { status: error.status, errcode: error.errcode }),
@@ -1521,6 +1564,8 @@ function watchPresence(userIds: string[]) {
 
 const calls: Calls = {
   membership,
+  createRoom,
+  join,
   async devices() {
     const [{ devices }, verified] = await Promise.all([
       api<{ devices: { device_id: string; display_name?: string; last_seen_ts?: number; last_seen_ip?: string }[] }>(

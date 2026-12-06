@@ -6,7 +6,7 @@ import { openImage } from "./Lightbox";
 import { colorFor } from "./colors";
 import { insertMention } from "./Composer";
 import { setIgnored } from "./commands";
-import { memberOf, openDirect, sortedRooms, state } from "./matrix/client";
+import { memberOf, openDirect, roomReady, sortedRooms, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { Room } from "./matrix/types";
 import { openMenu, type MenuItem } from "./menu";
@@ -235,7 +235,7 @@ export const canSendState = (room: Room | undefined, userId: string, type: strin
 
 export async function messageUser(userId: string) {
   const roomId = await openDirect(userId);
-  if (roomId) goToRoom(roomId);
+  if (roomId) goToRoom(await roomReady(roomId));
   return roomId;
 }
 
