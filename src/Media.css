@@ -200,12 +200,12 @@
   background: color-mix(in srgb, var(--bg-deep) 45%, transparent);
 }
 
-.upload-progress svg,
-.upload-progress button {
+.upload-progress > svg,
+.upload-progress > button {
   grid-area: 1 / 1;
 }
 
-.upload-progress svg {
+.upload-progress > svg {
   width: 3rem;
   height: 3rem;
   rotate: -90deg;
@@ -224,7 +224,7 @@
   transition: stroke-dashoffset 0.2s linear;
 }
 
-.upload-progress button {
+.upload-progress > button {
   display: grid;
   place-items: center;
   width: 2rem;
