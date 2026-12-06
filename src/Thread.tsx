@@ -8,10 +8,10 @@ import {
   Show,
 } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
-import { MessageSquare, Reply, Smile, X } from "lucide-solid";
+import { MessageSquare, Reply, SendHorizontal, Smile, X } from "lucide-solid";
 import { emoteMention, type Mention } from "./complete";
 import { mentionField, messageContent } from "./Composer";
-import { Editor, type EditorHandle } from "./Editor";
+import { Editor, touch, type EditorHandle } from "./Editor";
 import { openEmojiPicker } from "./EmojiPicker";
 import { replyTo, setReplyTo, setThreadRoot } from "./compose";
 import { fetchEvent, loadThread, markUnread, sendMessage, state } from "./matrix/client";
@@ -28,6 +28,7 @@ function ThreadComposer(props: { roomId: string; rootId: string; latest: () => s
   let handle: EditorHandle | undefined;
   let box!: HTMLDivElement;
   let emojiButton!: HTMLButtonElement;
+  const [text, setText] = createSignal("");
   const target = () => {
     const event = replyTo();
     return event && (event.id === props.rootId || threadOf(event) === props.rootId) ? event : undefined;
@@ -93,6 +94,7 @@ function ThreadComposer(props: { roomId: string; rootId: string; latest: () => s
             placeholder="Reply in thread"
             autofocus
             ref={(value) => (handle = value)}
+            onInput={setText}
             onSubmit={(text, mentions) => void send(text, mentions)}
             onKeyDown={(event) => {
               if (event.key !== "Escape" || !target()) return false;
@@ -104,6 +106,17 @@ function ThreadComposer(props: { roomId: string; rootId: string; latest: () => s
           <button ref={emojiButton} type="button" class="icon-button" aria-label="Emoji" title="Emoji" onClick={pickEmoji}>
             <Smile size={20} />
           </button>
+          <Show when={touch() && text().trim()}>
+            <button
+              type="button"
+              class="icon-button send"
+              aria-label="Send"
+              title="Send"
+              onClick={() => void send(handle?.text() ?? "", handle?.mentions() ?? [])}
+            >
+              <SendHorizontal size={20} />
+            </button>
+          </Show>
         </div>
       </div>
     </form>
