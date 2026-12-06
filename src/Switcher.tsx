@@ -7,7 +7,7 @@ import { bindingOf, keyActions, keyParts, type ActionId } from "./keymap";
 import { openDirect, sortedRooms, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { Room } from "./matrix/types";
-import { closeOnBack, goToRoom, roomId } from "./nav";
+import { closeOnBack, closeOnNavigate, goToRoom, roomId } from "./nav";
 import { phone } from "./panes";
 import "./Switcher.css";
 
@@ -236,7 +236,10 @@ export function Switcher(props: { actions: SwitcherAction[]; onClose: () => void
   };
 
   onMount(() => input.focus());
-  if (!phone()) onCleanup(closeOnBack(props.onClose));
+  if (!phone()) {
+    onCleanup(closeOnBack(props.onClose));
+    onCleanup(closeOnNavigate(props.onClose));
+  }
 
   const panel = (
     <div class="switcher" role="dialog" aria-modal="true" aria-label="Quick switcher">

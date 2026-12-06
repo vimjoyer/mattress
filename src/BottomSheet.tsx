@@ -1,6 +1,6 @@
 import { onCleanup, onMount, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
-import { closeOnBack } from "./nav";
+import { closeOnBack, closeOnNavigate } from "./nav";
 import { reduceMotion } from "./settings";
 import "./BottomSheet.css";
 
@@ -11,6 +11,7 @@ export function BottomSheet(props: { label: string; class?: string; onClose: () 
   let panel!: HTMLDivElement;
   let drag: Drag | undefined;
   let closing = false;
+  let disposed = false;
 
   const shift = (offset: number) => {
     panel.style.transform = offset ? `translateY(${offset}px)` : "";
@@ -29,7 +30,7 @@ export function BottomSheet(props: { label: string; class?: string; onClose: () 
     if (closing) return;
     closing = true;
     panel.removeAttribute("aria-modal");
-    void slide(from, panel.offsetHeight).then(() => props.onClose());
+    void slide(from, panel.offsetHeight).then(() => !disposed && props.onClose());
   };
 
   const scrolled = (target: EventTarget | null) => {
@@ -40,8 +41,9 @@ export function BottomSheet(props: { label: string; class?: string; onClose: () 
 
   const onStart = (event: TouchEvent) => {
     const touch = event.touches[0]!;
+    const handle = (event.target as Element).closest(".bottom-sheet-handle");
     drag =
-      event.touches.length === 1 && !scrolled(event.target)
+      event.touches.length === 1 && (handle || !scrolled(event.target))
         ? { x: touch.clientX, y: touch.clientY, time: event.timeStamp, offset: 0, active: false }
         : undefined;
   };
@@ -74,7 +76,20 @@ export function BottomSheet(props: { label: string; class?: string; onClose: () 
     panel.addEventListener("touchend", onEnd);
     panel.addEventListener("touchcancel", onEnd);
   });
+  const opener = document.activeElement;
   onCleanup(closeOnBack(() => close()));
+  onCleanup(closeOnNavigate(props.onClose));
+  onCleanup(() => {
+    disposed = true;
+    if (opener instanceof HTMLElement && opener.closest(".bottom-sheet")) opener.focus({ preventScroll: true });
+  });
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
 
   return (
     <Portal>
@@ -86,6 +101,7 @@ export function BottomSheet(props: { label: string; class?: string; onClose: () 
         aria-modal="true"
         aria-label={props.label}
         tabIndex={-1}
+        onKeyDown={onKeyDown}
       >
         <div class="bottom-sheet-handle" />
         {props.children}

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
 import { forgetDrafts } from "./Composer";
@@ -34,10 +34,12 @@ export function Shell(props: { session: Session }) {
     (previous) => room()?.id ?? (phone() && previous && state.rooms[previous] ? previous : undefined),
   );
 
-  const toggleMembers = () => setSetting("membersByDefault", !membersByDefault());
+  const [membersSheet, setMembersSheet] = createSignal(false);
+  const membersOpen = () => (phone() ? membersSheet() : membersByDefault());
+  const toggleMembers = () => (phone() ? setMembersSheet(!membersSheet()) : setSetting("membersByDefault", !membersByDefault()));
 
   const focusComposer = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || settingsTarget() || state.verification) return;
+    if (event.defaultPrevented || settingsTarget() || state.verification || document.querySelector("[aria-modal=true]")) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return;
     if (typingTarget(event.target)) return;
     document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
@@ -84,7 +86,7 @@ export function Shell(props: { session: Session }) {
                 </div>
               }
             >
-              {(id) => <RoomView roomId={id} membersOpen={membersByDefault()} onToggleMembers={toggleMembers} />}
+              {(id) => <RoomView roomId={id} membersOpen={membersOpen()} onToggleMembers={toggleMembers} />}
             </Show>
           }
         >

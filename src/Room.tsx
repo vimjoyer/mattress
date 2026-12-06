@@ -157,19 +157,21 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
     <section class="room">
       <header class="room-header">
         <BackButton />
-        <Avatar
-          id={room().dmUser ?? room().id}
-          name={room().name}
-          mxc={room().avatar}
-          size={28}
-          square={!room().dm}
-        />
-        <h2>
-          <EmojiText text={room().name} />
-        </h2>
-        <Show when={room().encrypted}>
-          <Lock size={14} class="room-lock" aria-label="Encrypted" />
-        </Show>
+        <button class="room-title" type="button" onClick={() => openRoomSettings(props.roomId)}>
+          <Avatar
+            id={room().dmUser ?? room().id}
+            name={room().name}
+            mxc={room().avatar}
+            size={28}
+            square={!room().dm}
+          />
+          <h2>
+            <EmojiText text={room().name} />
+          </h2>
+          <Show when={room().encrypted}>
+            <Lock size={14} class="room-lock" aria-label="Encrypted" />
+          </Show>
+        </button>
         <Show when={room().topic}>
           <span class="room-topic" title={room().topic}>
             {room().topic}
@@ -191,7 +193,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
             <Users size={20} />
           </button>
           <button
-            class="icon-button"
+            class="icon-button room-settings"
             onClick={() => openRoomSettings(props.roomId)}
             aria-label="Room settings"
             title="Room settings"

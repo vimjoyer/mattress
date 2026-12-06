@@ -25,9 +25,11 @@ import {
   Code,
   Copy,
   Ellipsis,
+  ExternalLink,
   EyeOff,
   ImageIcon,
   Link,
+  Link2,
   Lock,
   MessageSquare,
   Pencil,
@@ -60,7 +62,7 @@ import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { keyName } from "./keymap";
 import { FileCard, Image, Video } from "./Media";
 import { closeMenu, openMenu, openSheet, type MenuItem } from "./menu";
-import { closeOnBack } from "./nav";
+import { closeOnBack, closeOnNavigate } from "./nav";
 import { Poll, pollOf, pollText } from "./Poll";
 import { LinkPreviews } from "./Preview";
 import { openProfile, powerLevel, roleOf } from "./Profile";
@@ -668,16 +670,22 @@ function pinItem(roomId: string, eventId: string): MenuItem {
     : { label: "Pin message", icon: Pin, action: () => setPinned(roomId, [...pinned, eventId]) };
 }
 
-function menuItems(view: View, event: TimelineEvent): MenuItem[] {
+function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] {
   const content = latestContent(event, view.related);
   return [
+    ...(link
+      ? [
+          { label: "Open link", icon: ExternalLink, action: () => void open(link, "_blank", "noopener,noreferrer") },
+          { label: "Copy link address", icon: Link2, action: () => copy(link) },
+        ]
+      : []),
     { label: "Reply", icon: Reply, action: () => startReply(view, event) },
     ...(view.thread || threadOf(event)
       ? []
       : [{ label: "Reply in thread", icon: MessageSquare, action: () => startThread(view.roomId, event) }]),
     ...(isEditable(event) ? [{ label: "Edit", icon: Pencil, action: () => setEditing(event) }] : []),
     { label: "Copy text", icon: Copy, action: () => copy(textOf(content)) },
-    { label: "Copy link", icon: Link, action: () => copy(`https://matrix.to/#/${view.roomId}/${event.id}`) },
+    { label: "Copy message link", icon: Link, action: () => copy(`https://matrix.to/#/${view.roomId}/${event.id}`) },
     pinItem(view.roomId, event.id),
     { label: "Mark unread", icon: EyeOff, action: () => view.markUnread(event.id) },
     ...(viewSource() ? [{ label: "View source", icon: Code, action: () => openSource(view.roomId, event.id) }] : []),
@@ -981,7 +989,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
     ["m.text", "m.notice", "m.emote"].includes(latestContent(props.event, view.related).msgtype);
   const role = () => roleOf(powerLevel(state.rooms[view.roomId], props.event.sender));
   const [swipe, setSwipe] = createSignal(0);
-  let press: { x: number; y: number; timer?: ReturnType<typeof setTimeout>; swiping?: boolean } | undefined;
+  let press: { x: number; y: number; link?: string; timer?: ReturnType<typeof setTimeout>; swiping?: boolean } | undefined;
   let held = false;
   const showActions = () => {
     press!.timer = undefined;
@@ -990,7 +998,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
     openSheet({
       label: "Message actions",
       head: () => <SheetReactions view={view} event={props.event} />,
-      items: menuItems(view, props.event),
+      items: menuItems(view, props.event, press?.link),
     });
   };
   const settle = (article: HTMLElement) => {
@@ -1054,7 +1062,12 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
           onPointerDown={(event) => {
             if (event.pointerType !== "touch" || !event.isPrimary || !actionable()) return;
             if ((event.target as HTMLElement).closest("textarea, input")) return;
-            press = { x: event.clientX, y: event.clientY, timer: setTimeout(showActions, 450) };
+            press = {
+              x: event.clientX,
+              y: event.clientY,
+              link: (event.target as HTMLElement).closest("a")?.href,
+              timer: setTimeout(showActions, 450),
+            };
           }}
           onPointerMove={(event) => {
             if (!press) return;
@@ -1273,6 +1286,7 @@ export function SeenByPopover() {
     <Show when={seenBy()}>
       {(current) => {
         onCleanup(closeOnBack(close));
+        onCleanup(closeOnNavigate(close));
         const rect = current().anchor.getBoundingClientRect();
         return (
           <Portal>

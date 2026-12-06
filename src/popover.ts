@@ -45,20 +45,25 @@ export function dismiss(
     if (element()?.contains(target) || anchor()?.contains(target)) return;
     close();
   };
+  addEventListener("pointerdown", onPointer, true);
+  addEventListener("resize", close);
+  const release = closeOnBack(close);
+  const stopEscape = closeOnEscape(escape);
+  return () => {
+    release();
+    stopEscape();
+    removeEventListener("pointerdown", onPointer, true);
+    removeEventListener("resize", close);
+  };
+}
+
+export function closeOnEscape(close: () => void) {
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    escape();
+    close();
   };
-  addEventListener("pointerdown", onPointer, true);
   addEventListener("keydown", onKey, true);
-  addEventListener("resize", close);
-  const release = closeOnBack(close);
-  return () => {
-    release();
-    removeEventListener("pointerdown", onPointer, true);
-    removeEventListener("keydown", onKey, true);
-    removeEventListener("resize", close);
-  };
+  return () => removeEventListener("keydown", onKey, true);
 }

@@ -215,9 +215,10 @@ function ProfileCard() {
                       class="button"
                       title="Mention"
                       onClick={() => {
+                        const label = name();
                         restoreFocus = undefined;
                         setRequest(undefined);
-                        insertMention(current.userId, name());
+                        insertMention(current.userId, label);
                       }}
                     >
                       <AtSign size={17} />

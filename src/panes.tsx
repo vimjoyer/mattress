@@ -1,4 +1,5 @@
 import { createSignal, onCleanup } from "solid-js";
+import { closeTransients } from "./nav";
 import "./panes.css";
 
 type Options = { key: string; fallback: number; min: number; max: number; share: number };
@@ -8,7 +9,10 @@ addEventListener("resize", () => setViewport(innerWidth));
 
 const phoneQuery = matchMedia("(max-width: 767px), (max-height: 500px) and (pointer: coarse)");
 const [phone, setPhone] = createSignal(phoneQuery.matches);
-phoneQuery.addEventListener("change", () => setPhone(phoneQuery.matches));
+phoneQuery.addEventListener("change", () => {
+  closeTransients();
+  setPhone(phoneQuery.matches);
+});
 
 export { phone };
 

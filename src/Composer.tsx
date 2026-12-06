@@ -152,6 +152,7 @@ export const openComposerPicker = (mode: PickerMode) => pickerTarget?.(mode);
 export const insertMention = (userId: string, name: string) => {
   const mention = userMention(userId, name);
   insertTarget?.insert(`${mention.text} `, mention);
+  insertTarget?.focus();
 };
 
 export function InlineEditor(props: { event: TimelineEvent }) {

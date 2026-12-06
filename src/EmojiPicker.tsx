@@ -40,9 +40,9 @@ import { openSettings } from "./SettingsHost";
 import { sendEvent, sendRemoteFile } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { Emote, Pack } from "./matrix/types";
-import { closeOnBack } from "./nav";
+import { closeOnBack, closeOnNavigate } from "./nav";
 import { phone } from "./panes";
-import { dismiss, place, type Side } from "./popover";
+import { closeOnEscape, dismiss, place, type Side } from "./popover";
 import { Emoji } from "./Twemoji";
 import "./EmojiPicker.css";
 
@@ -522,6 +522,8 @@ function Picker() {
       addEventListener("click", outside);
       onCleanup(() => removeEventListener("click", outside));
       onCleanup(closeOnBack(() => setRequest(undefined)));
+      onCleanup(closeOnNavigate(() => setRequest(undefined)));
+      onCleanup(closeOnEscape(() => (tones() ? closeTones() : setRequest(undefined))));
     }),
   );
 
