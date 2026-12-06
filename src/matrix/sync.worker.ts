@@ -291,7 +291,7 @@ function updateMembers(roomId: string, events: RawEvent[]) {
 function later(roomId: string, next: Receipt, current: Receipt | undefined) {
   if (!current) return true;
   const [from, to] = [position(roomId, current.eventId), position(roomId, next.eventId)];
-  return from < 0 || to < 0 || from === to ? next.ts >= current.ts : to > from;
+  return from === to ? next.ts >= current.ts : to > from;
 }
 
 function setReceipts(roomId: string, incoming: [string, Receipt][]) {
