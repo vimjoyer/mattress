@@ -103,9 +103,11 @@ function flash(element: Element) {
   element.addEventListener("animationend", () => element.classList.remove("flash"), { once: true });
 }
 
-const windowSize = 150;
+const windowSize = 40;
 
-const windowStep = 100;
+const windowStep = 20;
+
+const windowLimit = 250;
 
 const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
 
@@ -217,12 +219,17 @@ export function Timeline(props: { roomId: string; name: string }) {
     return unreadAtOpen ? unread.at(-unreadAtOpen)?.id : undefined;
   });
 
+  let growing = 0;
+
   const fillOrLoad = () => {
+    cancelAnimationFrame(growing);
     if (!scroller) return;
     const current = history();
     const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
-    if (fromTop < 2000 && first() > 0) showFrom(first() - windowStep);
-    else if (fromTop < 2000 && !atStart()) {
+    if (fromTop < 2000 && first() > 0) {
+      showFrom(first() - windowStep);
+      growing = requestAnimationFrame(fillOrLoad);
+    } else if (fromTop < 2000 && !atStart()) {
       if (current?.before) loadPage(props.roomId, current.before, "b");
       else if (!current) loadOlder(props.roomId);
     }
@@ -402,6 +409,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   addEventListener("focus", readLatest);
   document.addEventListener("visibilitychange", readLatest);
   onCleanup(() => {
+    cancelAnimationFrame(growing);
     removeEventListener("focus", readLatest);
     document.removeEventListener("visibilitychange", readLatest);
   });
@@ -417,7 +425,7 @@ export function Timeline(props: { roomId: string; name: string }) {
           onKeyDown={settle}
           onScroll={() => {
             if (scroller.scrollTop < -1 && !firstId()) showFrom(first());
-            if (scroller.scrollTop > -2 && !history() && events().length - first() > windowSize + windowStep)
+            if (scroller.scrollTop > -2 && !history() && events().length - first() > windowLimit)
               setFirstId(undefined);
             fillOrLoad();
             readLatest();
