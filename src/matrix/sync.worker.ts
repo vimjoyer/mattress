@@ -1275,12 +1275,15 @@ function countMentions(roomId: string, events: RawEvent[]) {
   const read = position(roomId, receipts.get(roomId)?.get(session.userId)?.eventId);
   const fresh = events
     .filter((event) => event.event_id && position(roomId, event.event_id) > read)
-    .map((event) => ({ id: event.event_id!, actions: actionsFor(roomId, event) }));
+    .map((event) => ({
+      id: event.event_id!,
+      decrypted: !!event.unsigned?.decrypted,
+      actions: actionsFor(roomId, event),
+    }));
   if (!fresh.length) return false;
   noisy.set(roomId, fresh.some(({ actions }) => actions.sound));
-  if (!roomStates.get(roomId)?.state.has(stateKey("m.room.encryption"))) return true;
   const known = mentioned.get(roomId) ?? new Set<string>();
-  for (const { id, actions } of fresh) if (actions.highlight) known.add(id);
+  for (const { id, decrypted, actions } of fresh) if (decrypted && actions.highlight) known.add(id);
   mentioned.set(roomId, known);
   return true;
 }

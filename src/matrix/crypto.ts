@@ -205,7 +205,7 @@ export async function decrypt(roomId: string, event: RawEvent): Promise<RawEvent
       decryption(),
     );
     const clear = JSON.parse(result.event) as { type: string; content: Record<string, any> };
-    return { ...event, type: clear.type, content: clear.content };
+    return { ...event, type: clear.type, content: clear.content, unsigned: { ...event.unsigned, decrypted: true } };
   } catch (error) {
     const reason = undecryptable(error);
     if ((reason === "missing" || reason === "partial") && typeof event.content.session_id === "string")
