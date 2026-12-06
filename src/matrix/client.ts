@@ -53,6 +53,7 @@ type State = {
   presenceSupported: boolean;
   packs: Record<string, Pack[]>;
   ignored: string[];
+  keywords: string[];
 };
 
 const empty = (): State => ({
@@ -75,6 +76,7 @@ const empty = (): State => ({
   presenceSupported: true,
   packs: {},
   ignored: [],
+  keywords: [],
 });
 
 const [state, setState] = createStore<State>(empty());
@@ -160,6 +162,9 @@ function handle(event: WorkerEvent) {
       break;
     case "ignored":
       setState("ignored", event.users);
+      break;
+    case "keywords":
+      setState("keywords", event.keywords);
       break;
     case "packs":
       setState("packs", event.scope, event.packs);

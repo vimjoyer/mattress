@@ -5,7 +5,13 @@ export type Room = {
   name: string;
   avatar?: string;
   topic?: string;
-  power?: { users: Record<string, number>; usersDefault: number; events?: Record<string, number>; stateDefault?: number };
+  power?: {
+    users: Record<string, number>;
+    usersDefault: number;
+    events?: Record<string, number>;
+    stateDefault?: number;
+    roomNotify: number;
+  };
   alias?: string;
   pinnedEvents?: string[];
   replacement?: string;
@@ -19,6 +25,7 @@ export type Room = {
   children: string[];
   unread: number;
   highlights: number;
+  noisy: boolean;
   bump: number;
   joined: number;
 };
@@ -231,6 +238,7 @@ export type WorkerEvent =
   | ({ type: "reply"; id: number; value?: unknown } & Failure)
   | { type: "dm"; userId: string; roomId?: string }
   | { type: "ignored"; users: string[] }
+  | { type: "keywords"; keywords: string[] }
   | ({ type: "requested"; id: number; result?: unknown } & Failure)
   | { type: "session"; session: Session }
   | { type: "signedOut"; soft: boolean };

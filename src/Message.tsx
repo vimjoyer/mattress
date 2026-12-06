@@ -50,6 +50,7 @@ import { discardSend, fetchEvent, memberOf, react, redact, retrySend, setPinned,
 import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
 import { emojiUrl, sourceOf } from "./matrix/media";
+import { canNotifyRoom, mentionsMe } from "./matrix/mentions";
 import { latestContent, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
@@ -943,13 +944,11 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
     ["m.text", "m.notice", "m.emote"].includes(latestContent(props.event, view.related).msgtype);
   const role = () => roleOf(powerLevel(state.rooms[view.roomId], props.event.sender));
   const mentioned = createMemo(() => {
-    const me = session()?.userId;
-    if (!me || props.event.sender === me) return false;
-    const mentions = props.event.content["m.mentions"];
-    if (mentions) return mentions.room === true || (mentions.user_ids ?? []).includes(me);
-    const body = String(props.event.content.body ?? "").toLowerCase();
-    const own = state.profile.name?.toLowerCase();
-    return body.includes(me) || (own !== undefined && own.length > 2 && body.includes(own));
+    const userId = session()?.userId;
+    if (!userId) return false;
+    const me = { userId, name: state.profile.name, keywords: state.keywords };
+    const roomNotify = canNotifyRoom(state.rooms[view.roomId]?.power, props.event.sender);
+    return mentionsMe(me, props.event.sender, props.event.content, roomNotify);
   });
 
   return (
