@@ -280,6 +280,13 @@ export function Timeline(props: { roomId: string; name: string }) {
     return rect.bottom > frame.top && rect.top < frame.bottom;
   };
 
+  const uncovered = (element: Element) => {
+    const frame = scroller.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    const y = (Math.max(rect.top, frame.top) + Math.min(rect.bottom, frame.bottom)) / 2;
+    return [0.1, 0.5, 0.9].some((x) => element.contains(document.elementFromPoint(rect.left + rect.width * x, y)));
+  };
+
   const topRow = () => [...scroller.querySelectorAll<HTMLElement>(".message")].find(inView);
 
   const rejoinLive = () => {
@@ -305,7 +312,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     const last = live.at(-1);
     const newest = live.findLast(isVisible);
     const row = newest && scroller.querySelector(`[data-id="${CSS.escape(rowOf(newest.id))}"]`);
-    const shown = newest ? !!row && inView(row) : !history();
+    const shown = newest ? !!row && inView(row) && uncovered(row) : !history();
     const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
     if (!last || !shown || !active() || seeking() || readPaused || unseen) return;
     reading = true;
@@ -465,12 +472,16 @@ export function Timeline(props: { roomId: string; name: string }) {
     }),
   );
   addEventListener("focus", readLatest);
+  addEventListener("click", readLatest, true);
+  addEventListener("keyup", readLatest, true);
   document.addEventListener("visibilitychange", readLatest);
   onCleanup(() => {
     dropJump();
     cancelAnimationFrame(growing);
     cancelAnimationFrame(readFrame);
     removeEventListener("focus", readLatest);
+    removeEventListener("click", readLatest, true);
+    removeEventListener("keyup", readLatest, true);
     document.removeEventListener("visibilitychange", readLatest);
   });
 
