@@ -3,17 +3,7 @@ import { authed, MatrixError, passwordAuth, refreshSession, type Session } from 
 import { encryptAttachment } from "./attachments";
 import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
-import {
-  backoff,
-  pending,
-  reduce,
-  settled,
-  view,
-  type Asked,
-  type Intent,
-  type MembershipEvent,
-  type RoomMembership,
-} from "./membership";
+import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -132,9 +122,6 @@ let presenceUsers: string[] = [];
 let presenceSupported = true;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const memberships = new Map<string, RoomMembership>();
-const membershipWaiters = new Map<number, PromiseWithResolvers<void>>();
-const membershipSenders = new Set<string>();
-const lookups = new Set<number>();
 let clock = 0;
 let syncing = 0;
 const markedUnread = new Set<string>();
@@ -317,32 +304,14 @@ function refresh(roomId: string) {
   if (state && rooms.has(roomId)) publish([buildRoom(roomId, state)]);
 }
 
-const unfinished: Record<"replaced" | "changed", Record<Intent, string>> = {
-  replaced: {
-    join: "You asked to leave this room before the join went through",
-    leave: "You asked to join this room again before the leave went through",
-  },
-  changed: {
-    join: "Your membership changed on the server before the join went through",
-    leave: "Your membership changed on the server before the leave went through",
-  },
-};
-
-function track(roomId: string, event: MembershipEvent, error?: unknown) {
-  const { room, action, finished } = reduce(memberships.get(roomId), event);
-  if (room) memberships.set(roomId, room);
-  const waiter = finished && membershipWaiters.get(finished.generation);
-  if (!finished || !waiter) return action;
-  membershipWaiters.delete(finished.generation);
-  const { result, intent } = finished;
-  if (result === "done") waiter.resolve();
-  else if (result === "renewed") void waitMembership(pending(room)!).then(waiter.resolve, waiter.reject);
-  else waiter.reject(result === "failed" ? error : new Error(unfinished[result][intent]));
+function track(roomId: string, event: MembershipEvent) {
+  const { room, action } = reduce(memberships.get(roomId), event);
+  memberships.set(roomId, room);
   return action;
 }
 
-function update(roomId: string, event: MembershipEvent, error?: unknown) {
-  const action = track(roomId, event, error);
+function update(roomId: string, event: MembershipEvent) {
+  const action = track(roomId, event);
   const state = roomStates.get(roomId);
   const cached = rooms.get(roomId);
   const invite = view(memberships.get(roomId)) === "invite";
@@ -758,11 +727,6 @@ function pruneUnseen(seen: Set<string>) {
   if (removed.length) publish([], removed);
 }
 
-function forgetSettled() {
-  const oldest = Math.min(syncing, ...lookups);
-  for (const [id, room] of memberships) if (settled(room, oldest)) memberships.delete(id);
-}
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function syncLoop() {
@@ -823,7 +787,6 @@ async function syncLoop() {
         pruned = true;
         pruneUnseen(seen);
       }
-      forgetSettled();
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
         fresh = true;
@@ -1510,17 +1473,16 @@ async function createRoom(room: NewRoom) {
 }
 
 async function join(target: string, via: string[]) {
-  const since = ++clock;
-  lookups.add(since);
-  try {
-    const { room_id, servers = [] } = target.startsWith("!")
-      ? { room_id: target }
-      : await api<{ room_id: string; servers?: string[] }>(`/_matrix/client/v3/directory/room/${encode(target)}`);
-    await membership(room_id, "join", via.length ? via : servers, since);
-    return room_id;
-  } finally {
-    lookups.delete(since);
-  }
+  const query = new URLSearchParams(via.flatMap((server) => [["via", server], ["server_name", server]]));
+  const { room_id } = await api<{ room_id: string }>(
+    `/_matrix/client/v3/join/${encode(target)}${via.length ? `?${query}` : ""}`,
+    { method: "POST", body: "{}" },
+  );
+  const id = ++clock;
+  update(room_id, { type: "request", id, intent: "join" });
+  update(room_id, { type: "succeeded", id, at: ++clock });
+  controller?.abort();
+  return room_id;
 }
 
 const failure = (error: unknown, fallback = String(error)): Failure => ({
@@ -1547,58 +1509,18 @@ async function fetchJson(id: number, url: string) {
   }
 }
 
-const alreadyLeft = (intent: Intent, error: unknown) =>
-  intent === "leave" && error instanceof MatrixError && error.errcode === "M_FORBIDDEN";
-
-function membershipPath(roomId: string, intent: Intent, via: string[] = []) {
-  const query = new URLSearchParams(via.flatMap((server) => [["via", server], ["server_name", server]]));
-  return intent === "join"
-    ? `/_matrix/client/v3/join/${encode(roomId)}${via.length ? `?${query}` : ""}`
-    : `/_matrix/client/v3/rooms/${encode(roomId)}/leave`;
-}
-
-function sendWanted(roomId: string) {
-  let want: Asked | undefined;
-  const send = () => {
-    const room = memberships.get(roomId);
-    want = pending(room);
-    if (!want) return Promise.resolve();
-    update(roomId, { type: "sent", generation: want.generation });
-    return authed(session)(membershipPath(roomId, want.intent, room?.via), { method: "POST", body: "{}" });
-  };
-  return withSession(send).then(
-    () => ({ want, error: undefined }),
-    (error: unknown) => ({ want, error }),
-  );
-}
-
-async function sendMemberships(roomId: string) {
-  if (membershipSenders.has(roomId)) return;
-  membershipSenders.add(roomId);
-  while (pending(memberships.get(roomId))) {
-    const { want, error } = await sendWanted(roomId);
-    if (!want) continue;
-    const answer = !error || alreadyLeft(want.intent, error) ? "ok" : transient(error) ? "unclear" : "refused";
-    update(roomId, { type: "answered", generation: want.generation, answer, at: ++clock }, error);
+async function membership(roomId: string, intent: Intent) {
+  const id = ++clock;
+  update(roomId, { type: "request", id, intent });
+  try {
+    await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${intent}`, { method: "POST", body: "{}" });
+    update(roomId, { type: "succeeded", id, at: ++clock });
+  } catch (error) {
+    update(roomId, { type: "failed", id });
+    throw error;
+  } finally {
     controller?.abort();
-    const retryAfter = error instanceof MatrixError ? error.retryAfterMs : undefined;
-    if (answer === "unclear") await sleep(backoff(want.tries, retryAfter));
   }
-  membershipSenders.delete(roomId);
-}
-
-async function membership(roomId: string, intent: Intent, via: string[] = [], since = ++clock) {
-  update(roomId, { type: "want", intent, generation: ++clock, since, via });
-  const want = pending(memberships.get(roomId));
-  if (want?.intent !== intent) throw new Error(unfinished.replaced[intent]);
-  void sendMemberships(roomId);
-  return waitMembership(want);
-}
-
-function waitMembership({ generation }: Asked) {
-  const waiter = membershipWaiters.get(generation) ?? Promise.withResolvers<void>();
-  membershipWaiters.set(generation, waiter);
-  return waiter.promise;
 }
 
 async function needOlm() {
