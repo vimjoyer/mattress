@@ -12,7 +12,7 @@
   <img src="docs/hero.webp" alt="Mattress">
 </p>
 
-<p align="center">Fast, pleasant to use, and out of your way.</p>
+<p align="center">It's fast, it's pleasant, and it stays out of your way.</p>
 
 ## Themes
 
