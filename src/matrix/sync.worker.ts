@@ -120,6 +120,7 @@ const members = new Map<string, Map<string, Member>>();
 const receipts = new Map<string, Map<string, Receipt>>();
 const unreads = new Map<string, RoomUnread>();
 const sealed = new Map<string, Map<string, RawEvent>>();
+const seeding = new Set<string>();
 const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
 const presences = new Map<string, Presence>();
@@ -714,6 +715,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   applyUserPacks(response.extensions?.account_data?.global ?? []);
   applyIgnored(response.extensions?.account_data?.global ?? []);
   applyPushRules(response.extensions?.account_data?.global ?? []);
+  if (pushRules()) seedMentions();
   if (applyDirect(response.extensions?.account_data?.global ?? [])) {
     for (const [id, state] of roomStates) if (rooms.has(id)) changed.push(buildRoom(id, state));
   }
@@ -1375,6 +1377,15 @@ function notify(roomId: string, ringing: ReturnType<typeof arrive>) {
   });
 }
 
+function seedMentions() {
+  for (const id of seeding) {
+    if (!rooms.get(id)?.encrypted) continue;
+    const events = (timelines.get(id)?.events ?? []).filter((event) => !event.status);
+    arrive(id, "decrypted", events.map((event) => ({ ...toRaw(event), unsigned: { encrypted: {} } })));
+  }
+  seeding.clear();
+}
+
 async function notifyGap(
   roomId: string,
   from: string,
@@ -1815,6 +1826,7 @@ async function start(next: Session) {
       const ordered = reduce(undefined, { type: "order", events: timeline.events.filter((event) => !event.status) });
       const mine = receipts.get(id)?.get(session.userId)?.eventId;
       unreads.set(id, mine ? reduce(ordered.room, { type: "receipt", id: mine }).room : ordered.room);
+      seeding.add(id);
     }
     profile = cached.profile;
     post({ type: "snapshot", ...snapshot });
