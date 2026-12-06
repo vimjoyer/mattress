@@ -2,12 +2,12 @@ import { For, Show, type JSX } from "solid-js";
 import { Code, CornerDownRight, Link, Lock, Reply } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
-import { setReplyTo } from "./compose";
+import { setReplyTo, setThreadRoot } from "./compose";
 import { openSource } from "./Devtools";
 import { memberOf, state } from "./matrix/client";
 import type { TimelineEvent } from "./matrix/types";
 import { openMenu } from "./menu";
-import { ReplyPreview } from "./Message";
+import { ReplyPreview, threadOf } from "./Message";
 import { viewSource } from "./settings";
 import { jumpToEvent } from "./Timeline";
 
@@ -41,8 +41,10 @@ export function EventCard(props: {
   const name = () => member().name || localpart(props.event.sender);
   const jump = () => jumpToEvent(props.roomId, props.event.id);
   const reply = () => {
+    const root = threadOf(props.event);
     setReplyTo(props.event);
-    jump();
+    if (root) setThreadRoot({ roomId: props.roomId, eventId: root });
+    jumpToEvent(props.roomId, root ?? props.event.id);
   };
 
   return (
@@ -51,7 +53,11 @@ export function EventCard(props: {
       classList={{ unread: props.unread, read: props.unread === false }}
       tabIndex={0}
       onClick={(event) => !(event.target as Element).closest("button") && jump()}
-      onKeyDown={(event) => event.key === "Enter" && event.target === event.currentTarget && jump()}
+      onKeyDown={(event) => {
+        if ((event.key !== "Enter" && event.key !== " ") || event.target !== event.currentTarget) return;
+        event.preventDefault();
+        jump();
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         openMenu({

@@ -18,6 +18,7 @@ import {
   type JSX,
   type Setter,
 } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { Portal } from "solid-js/web";
 import {
   ChevronRight,
@@ -53,7 +54,7 @@ import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
 import { emojiUrl, sourceOf } from "./matrix/media";
 import { pushActions } from "./matrix/mentions";
-import { latestContent, replyId, type Reaction, type Relations } from "./matrix/relations";
+import { latestContent, relations, replyId, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { keyName } from "./keymap";
@@ -415,7 +416,12 @@ export function ReplyPreview(props: { roomId: string; eventId: string; onClick: 
   createEffect(() => {
     if (!target()) fetchEvent(props.roomId, props.eventId);
   });
-  const preview = () => eventPreview(target()!, view?.related);
+  const preview = () =>
+    eventPreview(
+      target()!,
+      view?.related ??
+        relations([target()!, ...unwrap(state.timelines[props.roomId]?.events ?? [])], session()?.userId ?? ""),
+    );
   return (
     <button class="reply" type="button" onClick={props.onClick}>
       <Show

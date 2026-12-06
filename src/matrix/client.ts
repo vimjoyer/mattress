@@ -4,6 +4,7 @@ import type { Ruleset } from "./actions";
 import { MatrixError, type Session } from "./api";
 import { sendReadReceipts, sendTyping } from "../settings";
 import { clearCache, clearCryptoStore } from "./cache";
+import { replyId } from "./relations";
 import { saveExpired, saveSession, session } from "./session";
 import { applyHistory, applyTimeline } from "./timeline";
 import type {
@@ -188,10 +189,19 @@ function handle(event: WorkerEvent) {
       break;
     case "mentions":
       setState("mentions", (mentions) => ({
-        items: event.reset ? event.items : [...mentions.items, ...event.items],
+        items: event.reset
+          ? event.items
+          : [...mentions.items, ...event.items.filter((item) => !mentions.items.some((other) => other.event.id === item.event.id))],
         next: event.next,
         loaded: true,
       }));
+      for (const { roomId, event: mention } of event.items) {
+        const id = replyId(mention);
+        if (!id || state.events[id]) continue;
+        const known = state.timelines[roomId]?.events.find((other) => other.id === id);
+        if (known) setState("events", id, known);
+        else fetchEvent(roomId, id);
+      }
       break;
     case "search":
       if (event.generation !== searchGeneration) break;
@@ -409,8 +419,14 @@ export function pinRoom(roomId: string, order: number | undefined) {
   command({ type: "pin", roomId, order });
 }
 
-export const loadMentions = (more = false) =>
-  command({ type: "mentions", from: more ? state.mentions.next : undefined });
+let mentionsFrom: string | undefined;
+
+export function loadMentions(more = false) {
+  const from = more ? state.mentions.next : undefined;
+  if (more && (!from || from === mentionsFrom)) return;
+  mentionsFrom = from;
+  command({ type: "mentions", from });
+}
 
 let searchGeneration = 0;
 

@@ -6,7 +6,6 @@ import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } fr
 import type { E2ee, ToDevice } from "./crypto";
 import { pushActions } from "./mentions";
 import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
-import { replyId } from "./relations";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -14,7 +13,6 @@ import type {
   Failure,
   HistoryOp,
   Member,
-  Mention,
   NewRoom,
   Pack,
   Presence,
@@ -1390,12 +1388,10 @@ async function scanMentions() {
   post({
     type: "mentions",
     reset: true,
-    items: await withReplies(
-      batches
-        .flat()
-        .sort((a, b) => b.event.ts - a.event.ts)
-        .slice(0, 50),
-    ),
+    items: batches
+      .flat()
+      .sort((a, b) => b.event.ts - a.event.ts)
+      .slice(0, 50),
   });
 }
 
@@ -1410,26 +1406,12 @@ async function loadMentions(from?: string) {
     type: "mentions",
     reset: !from,
     next: response.next_token,
-    items: await withReplies(
-      response.notifications.map((item) => ({
-        roomId: item.room_id,
-        event: normalize(item.event),
-        read: item.read,
-      })),
-    ),
+    items: response.notifications.map((item) => ({
+      roomId: item.room_id,
+      event: normalize(item.event),
+      read: item.read,
+    })),
   });
-}
-
-async function withReplies(items: Mention[]) {
-  await Promise.all(
-    items.map(({ roomId, event }) => {
-      const eventId = replyId(event);
-      if (!eventId) return;
-      const known = timelines.get(roomId)?.events.find(({ id }) => id === eventId);
-      return known ? post({ type: "event", roomId, eventId, event: known }) : fetchEvent(roomId, eventId);
-    }),
-  );
-  return items;
 }
 
 async function search(generation: number, term: string, roomId?: string, from?: string) {

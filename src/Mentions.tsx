@@ -113,7 +113,7 @@ export function Mentions() {
                   roomId={item.roomId}
                   event={item.event}
                   unread={!item.read}
-                  quote={kind() === "reply" ? replyId(item.event) : undefined}
+                  quote={replyId(item.event)}
                   tag={
                     <span class="event-card-tag" data-kind={kind()}>
                       <Dynamic component={kinds[kind()].icon} size={13} />
