@@ -37,7 +37,7 @@
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
             fetcherVersion = 5;
-            hash = "sha256-AOZRi1d1BJFvxcgE65F135kgAC9lbxaxA8f6YduryeI=";
+            hash = "sha256-8g5lvW+NDZTExRtVEqHWe4H3MFUW3MxvlhUqIJcZTEA=";
           };
           buildPhase = ''
             runHook preBuild

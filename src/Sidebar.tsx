@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Pin, PinOff, Plus, Search, Settings, UserPlus, WifiOff } from "lucide-solid";
+import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Phone, Pin, PinOff, Plus, Search, Settings, UserPlus, Volume2, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { CallBar, CallPeople, startCall } from "./Call";
 import { ask, failed } from "./controls";
 import { openDevtools } from "./Devtools";
 import { openCreateRoom } from "./CreateRoom";
@@ -99,48 +100,66 @@ export function roomsInSpace(id: string | undefined) {
 
 function RoomItem(props: { room: Room }) {
   return (
-    <a
-      class="room-item"
-      classList={{ active: roomId() === props.room.id, unread: props.room.unread > 0 || props.room.invite }}
-      href={roomHref(props.room.id)}
-      onPointerDown={pressOpen(props.room.id)}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        roomMenu(props.room, event.clientX, event.clientY);
-      }}
-      draggable={false}
-    >
-      <Show
-        when={roomAvatars() || props.room.dm}
-        fallback={
-          <span class="room-item-icon">
-            <Hash size={compactRoomList() ? 18 : 20} />
-          </span>
-        }
+    <>
+      <a
+        class="room-item"
+        classList={{ active: roomId() === props.room.id, unread: props.room.unread > 0 || props.room.invite }}
+        href={roomHref(props.room.id)}
+        onPointerDown={pressOpen(props.room.id)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          roomMenu(props.room, event.clientX, event.clientY);
+        }}
+        onClick={(event) => {
+          if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          if (props.room.voice && !props.room.invite) void startCall(props.room.id);
+        }}
+        draggable={false}
       >
-        <Avatar
-          id={props.room.dmUser ?? props.room.id}
-          name={props.room.name}
-          mxc={props.room.avatar}
-          size={compactRoomList() ? 24 : 32}
-          square={!props.room.dm}
-          presence={props.room.dm && !props.room.invite ? props.room.dmUser : undefined}
-        />
-      </Show>
-      <span class="room-item-name">
-        <EmojiText text={props.room.name} />
-      </span>
-      <Show when={props.room.unread > 0}>
         <Show
-          when={unreadStyle() === "count" || props.room.highlights > 0}
-          fallback={<span class="unread-dot" aria-label="Unread" />}
+          when={roomAvatars() || props.room.dm}
+          fallback={
+            <span class="room-item-icon">
+              <Show when={props.room.voice} fallback={<Hash size={compactRoomList() ? 18 : 20} />}>
+                <Volume2 size={compactRoomList() ? 18 : 20} />
+              </Show>
+            </span>
+          }
         >
-          <span class="badge" classList={{ mention: props.room.highlights > 0 }}>
-            {props.room.unread > 99 ? "99+" : props.room.unread}
+          <Avatar
+            id={props.room.dmUser ?? props.room.id}
+            name={props.room.name}
+            mxc={props.room.avatar}
+            size={compactRoomList() ? 24 : 32}
+            square={!props.room.dm}
+            presence={props.room.dm && !props.room.invite ? props.room.dmUser : undefined}
+          />
+        </Show>
+        <span class="room-item-name">
+          <EmojiText text={props.room.name} />
+        </span>
+        <Show when={props.room.call?.length || (props.room.voice && roomAvatars())}>
+          <span class="room-item-call" classList={{ live: !!props.room.call?.length }}>
+            <Show when={props.room.voice} fallback={<Phone size={14} aria-label="Call in progress" />}>
+              <Volume2 size={14} />
+            </Show>
           </span>
         </Show>
+        <Show when={props.room.unread > 0}>
+          <Show
+            when={unreadStyle() === "count" || props.room.highlights > 0}
+            fallback={<span class="unread-dot" aria-label="Unread" />}
+          >
+            <span class="badge" classList={{ mention: props.room.highlights > 0 }}>
+              {props.room.unread > 99 ? "99+" : props.room.unread}
+            </span>
+          </Show>
+        </Show>
+      </a>
+      <Show when={props.room.voice}>
+        <CallPeople roomId={props.room.id} />
       </Show>
-    </a>
+    </>
   );
 }
 
@@ -452,6 +471,7 @@ export function Sidebar() {
       </div>
       <EncryptionBanner />
       <NotificationBanner />
+      <CallBar />
       <footer class="me">
         <button
           ref={statusButton}

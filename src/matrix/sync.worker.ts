@@ -7,6 +7,7 @@ import type { E2ee, ToDevice } from "./crypto";
 import { highlights, pushActions } from "./mentions";
 import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
 import { replyId } from "./relations";
+import { callMembers, callMemberType, callRoomType } from "./rtc";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -67,6 +68,7 @@ type SyncResponse = {
 
 type RoomState = {
   state: Map<string, RawEvent>;
+  calls: Map<string, RawEvent>;
   heroes: Hero[];
   name?: string;
   avatar?: string;
@@ -88,6 +90,7 @@ const listState = (userId: string) => [
   ["m.room.power_levels", ""],
   ["m.room.member", userId],
   ["m.space.child", "*"],
+  [callMemberType, "*"],
 ];
 
 const roomState = (userId: string) => [
@@ -104,6 +107,9 @@ const cachedEvents = 60;
 let session: Session;
 let renewing: Promise<MatrixError | undefined> | undefined;
 let openRoom: string | undefined;
+let callRoom: string | undefined;
+let callTimer: ReturnType<typeof setTimeout> | undefined;
+const callExpiries = new Map<string, number>();
 let controller: AbortController | undefined;
 let profile: Member = {};
 let direct: Record<string, string[]> = {};
@@ -304,6 +310,18 @@ function publish(changed: Room[], removed: string[] = []) {
     for (const kind of kinds) touch(kind, id);
   }
   post({ type: "rooms", rooms: changed.filter((room) => visible(room.id)), removed });
+  expireCalls();
+}
+
+function expireCalls() {
+  clearTimeout(callTimer);
+  for (const id of callExpiries.keys()) if (!roomStates.has(id)) callExpiries.delete(id);
+  if (!callExpiries.size) return;
+  const next = Math.min(...callExpiries.values());
+  callTimer = setTimeout(
+    () => publish([...callExpiries].filter(([, at]) => at <= Date.now()).map(([id]) => buildRoom(id, roomStates.get(id)!))),
+    Math.min(Math.max(next - Date.now(), 0) + 1000, 2 ** 31 - 1),
+  );
 }
 
 function refresh(roomId: string) {
@@ -425,6 +443,11 @@ function buildRoom(id: string, room: RoomState): Room {
   const children = [...room.state.values()]
     .filter((event) => event.type === "m.space.child" && event.content?.via?.length)
     .map((event) => event.state_key!);
+  const call = callMembers([...room.calls.values()], Date.now(), (userId) =>
+    ["leave", "ban"].includes(members.get(id)?.get(userId)?.membership ?? ""),
+  );
+  if (call.expires) callExpiries.set(id, call.expires);
+  else callExpiries.delete(id);
   return {
     id,
     name:
@@ -449,6 +472,8 @@ function buildRoom(id: string, room: RoomState): Room {
     dmUser: (room.dm || directRooms.has(id)) && others.length === 1 ? others[0]!.user_id : undefined,
     pinned: pins.get(id),
     space: content("m.room.create")?.type === "m.space",
+    voice: content("m.room.create")?.type === callRoomType,
+    call: call.users.length ? call.users : undefined,
     encrypted: content("m.room.encryption") !== undefined,
     children,
     unread: Math.max(room.unread, highlights, markedUnread.has(id) ? 1 : 0),
@@ -461,6 +486,7 @@ function buildRoom(id: string, room: RoomState): Room {
 function applyRoom(id: string, data: SyncRoom): Room | undefined {
   const room: RoomState = (!data.initial && roomStates.get(id)) || {
     state: new Map(),
+    calls: new Map(),
     heroes: [],
     dm: false,
     bump: 0,
@@ -475,7 +501,10 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     ...(data.required_state ?? []),
     ...timeline.filter((event) => event.state_key !== undefined),
   ];
-  for (const event of stateEvents) room.state.set(stateKey(event.type, event.state_key), event);
+  for (const event of stateEvents) {
+    if (event.type === callMemberType) room.calls.set(event.state_key!, event);
+    else room.state.set(stateKey(event.type, event.state_key), event);
+  }
   if (data.heroes) room.heroes = data.heroes;
   if (data.name !== undefined) room.name = data.name;
   if (data.avatar !== undefined) room.avatar = data.avatar;
@@ -508,6 +537,10 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   const live = timeline.slice(Math.max(0, timeline.length - (data.num_live ?? (data.initial ? 0 : timeline.length))));
   const arrived = live.filter((event) => !known.has(event.event_id!));
   if (!invited && arrived.length) alert(() => notify(id, arrived));
+  if (id === callRoom) {
+    const events = [...(data.initial ? [] : (data.required_state ?? [])), ...live];
+    if (events.length) post({ type: "rtc", roomId: id, events: events.map((event) => ({ ...event, room_id: id })) });
+  }
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
   return built;
@@ -651,7 +684,8 @@ function storeAccountData(roomId: string, events: RawEvent[]) {
 
 async function decryptSync(response: SyncResponse) {
   if (!olm) return;
-  await olm.receiveSync(response.extensions?.e2ee, response.extensions?.to_device);
+  const toDevice = await olm.receiveSync(response.extensions?.e2ee, response.extensions?.to_device);
+  if (callRoom && toDevice.length) post({ type: "toDevice", events: toDevice });
   olm.receiveAccountData(response.extensions?.account_data?.global ?? []);
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     const events = [...(data.required_state ?? []), ...(data.timeline ?? [])];
@@ -795,9 +829,10 @@ async function syncLoop() {
     const body = {
       conn_id: "mattress",
       lists: { all: { ranges: [[0, range]], timeline_limit: 1, required_state: listState(session.userId) } },
-      room_subscriptions: openRoom
-        ? { [openRoom]: { timeline_limit: 30, required_state: roomState(session.userId) } }
-        : {},
+      room_subscriptions: {
+        ...(callRoom && { [callRoom]: { timeline_limit: 1, required_state: roomState(session.userId) } }),
+        ...(openRoom && { [openRoom]: { timeline_limit: 30, required_state: roomState(session.userId) } }),
+      },
       extensions: {
         account_data: { enabled: true, lists: ["*"], rooms: ["*"] },
         receipts: { enabled: true, lists: ["all"], rooms: ["*"] },
@@ -1560,6 +1595,18 @@ async function openDirect(userId: string) {
   }
 }
 
+const roomEventLevels = {
+  "m.room.name": 50,
+  "m.room.power_levels": 100,
+  "m.room.history_visibility": 100,
+  "m.room.canonical_alias": 50,
+  "m.room.avatar": 50,
+  "m.room.tombstone": 100,
+  "m.room.server_acl": 100,
+  "m.room.encryption": 100,
+  [callMemberType]: 0,
+};
+
 async function createRoom(room: NewRoom) {
   const server = session.userId.slice(session.userId.indexOf(":") + 1);
   const encrypted = !room.public && !room.space;
@@ -1571,8 +1618,8 @@ async function createRoom(room: NewRoom) {
       preset: room.public ? "public_chat" : "private_chat",
       visibility: room.public ? "public" : "private",
       room_alias_name: room.public ? room.alias : undefined,
-      creation_content: room.space ? { type: "m.space" } : undefined,
-      power_level_content_override: room.space ? { events_default: 100 } : undefined,
+      creation_content: room.space ? { type: "m.space" } : room.voice ? { type: callRoomType } : undefined,
+      power_level_content_override: room.space ? { events_default: 100 } : { events: roomEventLevels },
       initial_state: [
         ...(encrypted
           ? [{ type: "m.room.encryption", state_key: "", content: { algorithm: "m.megolm.v1.aes-sha2" } }]
@@ -1622,7 +1669,7 @@ async function request(id: number, method: string, path: string, body: unknown) 
 async function fetchJson(id: number, url: string) {
   try {
     const response = await fetch(url);
-    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    if (!response.ok) throw new MatrixError(response.status, "M_UNKNOWN", `Request failed (${response.status})`);
     post({ type: "requested", id, result: await response.json() });
   } catch (error) {
     post({ type: "requested", id, ...failure(error, "Request failed") });
@@ -1753,6 +1800,31 @@ const calls: Calls = {
     await api(profilePath("avatar_url"), { method: "PUT", body: JSON.stringify({ avatar_url: content_uri }) });
     setProfile({ ...profile, avatar: content_uri });
   },
+  async widgetSend(roomId, type, content, stateKey, delay) {
+    const room = `/_matrix/client/v3/rooms/${encode(roomId)}`;
+    const query = delay === undefined ? "" : `?org.matrix.msc4140.delay=${delay}`;
+    const [target, body] =
+      stateKey !== undefined
+        ? [`state/${encode(type)}/${encode(stateKey)}`, content]
+        : type === "m.room.redaction"
+          ? [`redact/${encode(String(content.redacts))}/${crypto.randomUUID()}`, {}]
+          : await encryptFor(roomId, type, content).then(([sentType, sent]) => [
+              `send/${encode(sentType)}/${crypto.randomUUID()}`,
+              sent,
+            ]);
+    return api(`${room}/${target}${query}`, { method: "PUT", body: JSON.stringify(body) });
+  },
+  async sendToDevice(roomId, type, encrypted, messages) {
+    const members = new Set(rooms.get(roomId)?.call);
+    const recipients = Object.fromEntries(Object.entries(messages).filter(([userId]) => members.has(userId)));
+    if (!Object.keys(recipients).length) return;
+    const body = encrypted ? await (await needOlm()).encryptToDevice(type, recipients) : recipients;
+    const sentType = encrypted ? "m.room.encrypted" : type;
+    await api(`/_matrix/client/v3/sendToDevice/${encode(sentType)}/${crypto.randomUUID()}`, {
+      method: "PUT",
+      body: JSON.stringify({ messages: body }),
+    });
+  },
   setupRecovery: async (password, reset) => (await needOlm()).setupRecovery(password, reset),
   exportKeys: async (passphrase) => (await needOlm()).exportKeys(passphrase),
   importKeys: async (data, passphrase) => (await needOlm()).importKeys(data, passphrase),
@@ -1846,6 +1918,10 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "start") void start(command.session);
   if (command.type === "open" && command.roomId !== openRoom) {
     openRoom = command.roomId;
+    controller?.abort();
+  }
+  if (command.type === "rtc" && command.roomId !== callRoom) {
+    callRoom = command.roomId;
     controller?.abort();
   }
   if (command.type === "older") void loadOlder(command.roomId).catch(() => {});

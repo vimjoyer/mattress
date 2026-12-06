@@ -27,8 +27,36 @@ const twemoji = (): Plugin => {
   };
 };
 
+const elementCall = (): Plugin => {
+  let source = "";
+  let target = "";
+  return {
+    name: "element-call",
+    configResolved(config) {
+      source = `${config.root}/node_modules/@element-hq/element-call-embedded/dist`;
+      target = `${config.publicDir}/element-call`;
+    },
+    async buildStart() {
+      const copy = async (from: string, to: string): Promise<void> => {
+        await this.fs.mkdir(to, { recursive: true });
+        const entries = await this.fs.readdir(from, { withFileTypes: true });
+        await Promise.all(
+          entries
+            .filter((entry) => !entry.name.endsWith(".map"))
+            .map((entry) =>
+              entry.isDirectory()
+                ? copy(`${from}/${entry.name}`, `${to}/${entry.name}`)
+                : this.fs.copyFile(`${from}/${entry.name}`, `${to}/${entry.name}`),
+            ),
+        );
+      };
+      await copy(source, target);
+    },
+  };
+};
+
 export default defineConfig({
-  plugins: [solid(), twemoji()],
+  plugins: [solid(), twemoji(), elementCall()],
   build: { target: "es2024" },
   worker: { format: "es" },
 });

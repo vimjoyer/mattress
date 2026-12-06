@@ -16,6 +16,7 @@ import {
   OlmMachine,
   OtherUserIdentity,
   OwnUserIdentity,
+  ProcessedToDeviceEventType,
   RoomId,
   RoomMessageRequest,
   Sas,
@@ -181,12 +182,19 @@ export async function receiveSync(e2ee: E2ee = {}, toDevice: ToDevice = {}) {
     fallback ? new Set(fallback) : undefined,
     decryption(),
   );
-  for (const event of processed) noticeRequest(JSON.parse(event.rawEvent) as RawEvent);
+  const events = processed
+    .filter(({ type }) => type === ProcessedToDeviceEventType.Decrypted || type === ProcessedToDeviceEventType.PlainText)
+    .map(({ type, rawEvent }) => ({
+      event: JSON.parse(rawEvent) as RawEvent,
+      encrypted: type === ProcessedToDeviceEventType.Decrypted,
+    }));
+  for (const { event } of events) noticeRequest(event);
   if (toDevice.next_batch && toDevice.next_batch !== since) {
     since = toDevice.next_batch;
     void writeCache(sinceKey(), since).catch(() => {});
   }
   void flush();
+  return events;
 }
 
 export function receiveAccountData(events: RawEvent[]) {
@@ -327,6 +335,26 @@ async function shareRoomKey(roomId: string, room: RoomEncryption) {
   if (room.encryption.rotation_period_ms) settings.rotationPeriod = BigInt(room.encryption.rotation_period_ms * 1000);
   if (room.encryption.rotation_period_msgs) settings.rotationPeriodMessages = BigInt(room.encryption.rotation_period_msgs);
   await Promise.all((await machine.shareRoomKey(new RoomId(roomId), ids(), settings)).map(send));
+}
+
+export async function encryptToDevice(type: string, messages: Record<string, Record<string, object>>) {
+  const ids = () => Object.keys(messages).map((id) => new UserId(id));
+  await machine.updateTrackedUsers(ids());
+  await flush(true);
+  await claimSessions(ids());
+  const encryptFor = async (userId: string, deviceId: string, content: object) => {
+    const device = await machine.getDevice(new UserId(userId), new DeviceId(deviceId));
+    return device ? [[deviceId, JSON.parse(await device.encryptToDeviceEvent(type, content))]] : [];
+  };
+  const users = await Promise.all(
+    Object.entries(messages).map(async ([userId, devices]) => {
+      const encrypted = await Promise.all(
+        Object.entries(devices).map(([deviceId, content]) => encryptFor(userId, deviceId, content)),
+      );
+      return [userId, Object.fromEntries(encrypted.flat())];
+    }),
+  );
+  return Object.fromEntries(users) as Record<string, Record<string, object>>;
 }
 
 function deliver(outgoing: Outgoing) {

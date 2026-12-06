@@ -1,0 +1,139 @@
+.call-slot {
+  flex: 1;
+  min-width: 0;
+  anchor-name: --call-slot;
+}
+
+.call-frame {
+  position: fixed;
+  position-anchor: --call-slot;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.call-frame.shown {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.call-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--bg-deep);
+}
+
+.call-idle {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  gap: 1.5rem;
+  padding: 2rem;
+  background: var(--bg-deep);
+}
+
+.call-stack {
+  display: flex;
+}
+
+.call-stack:empty {
+  display: none;
+}
+
+.call-stack > * {
+  box-shadow: 0 0 0 2px var(--bg-deep);
+}
+
+.call-stack > * + * {
+  margin-left: -0.35rem;
+}
+
+.call-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--surface-raised);
+  color: var(--text-faint);
+  font-size: calc(var(--size) * 0.4);
+  font-weight: 650;
+}
+
+.join-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  background: var(--bg-mid);
+}
+
+.join-bar .call-stack > * {
+  box-shadow: 0 0 0 2px var(--bg-mid);
+}
+
+.join-bar-people {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.join-bar-count {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.join-bar .button {
+  flex: none;
+  padding: 0.35rem 0.8rem;
+}
+
+.call-people {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0 0 0.25rem;
+  padding: 0 0 0 2.4rem;
+  list-style: none;
+}
+
+.call-people li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  height: 1.75rem;
+  color: var(--text-faint);
+  font-size: 0.85rem;
+}
+
+.call-people span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.room-item-call {
+  display: grid;
+  flex: none;
+}
+
+.room-item-call.live {
+  color: var(--green);
+}
+
+.room-header .icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
