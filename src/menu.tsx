@@ -91,12 +91,15 @@ export function dismissable(inside: HTMLElement[], close: () => void) {
     if (!inside.some((element) => element.contains(event.target as Node))) close();
   };
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape") close();
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
   };
   addEventListener("pointerdown", onPointer, true);
-  addEventListener("keydown", onKey);
+  addEventListener("keydown", onKey, true);
   onCleanup(() => {
     removeEventListener("pointerdown", onPointer, true);
-    removeEventListener("keydown", onKey);
+    removeEventListener("keydown", onKey, true);
   });
 }

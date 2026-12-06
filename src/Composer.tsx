@@ -327,7 +327,7 @@ export function Composer(props: { roomId: string; name: string }) {
 
   const onKeyDown = (event: KeyboardEvent) => {
     const value = handle?.text() ?? "";
-    if (event.key === "ArrowUp" && event.shiftKey && !value) {
+    if (event.key === "ArrowUp" && event.shiftKey && !event.ctrlKey && !event.metaKey && !value) {
       const last = [...document.querySelectorAll<HTMLElement>(".room-main .timeline .message")].at(-1);
       if (!last) return false;
       event.preventDefault();
