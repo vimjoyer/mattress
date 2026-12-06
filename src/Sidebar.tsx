@@ -73,8 +73,11 @@ async function leave(room: Room) {
 
 export function topSpaces() {
   const all = sortedRooms().filter((room) => room.space && !room.invite);
-  const nested = new Set(all.flatMap((space) => space.children));
-  return all.filter((space) => !nested.has(space.id));
+  const contents = new Map(all.map((space) => [space.id, spaceContents(space.id)]));
+  return all.filter(
+    (space) =>
+      !all.some((parent) => contents.get(parent.id)!.has(space.id) && !contents.get(space.id)!.has(parent.id)),
+  );
 }
 
 function spaceContents(id: string, found = new Set<string>()) {

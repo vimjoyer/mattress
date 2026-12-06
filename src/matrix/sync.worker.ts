@@ -383,7 +383,7 @@ function buildRoom(id: string, room: RoomState): Room {
 }
 
 function applyRoom(id: string, data: SyncRoom): Room | undefined {
-  const room: RoomState = roomStates.get(id) ?? {
+  const room: RoomState = (!data.initial && roomStates.get(id)) || {
     state: new Map(),
     heroes: [],
     dm: false,
@@ -788,7 +788,7 @@ async function syncLoop() {
       syncedOnce();
       setStatus("live");
       backoff = 1000;
-      const count = response.lists?.all?.count ?? 0;
+      const count = response.lists?.all?.count ?? listed;
       const dropped = pruned && count < listed;
       listed = count;
       if (dropped) {
