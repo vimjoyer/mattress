@@ -846,13 +846,8 @@
 }
 
 .about-logo {
-  display: grid;
-  place-items: center;
   width: 3.5rem;
   height: 3.5rem;
-  border-radius: 1rem;
-  background: var(--settings-accent);
-  color: var(--bg);
 }
 
 .ask-backdrop {

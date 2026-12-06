@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import { ArrowLeftRight, BedDouble, Plus, RotateCcw, TriangleAlert, X } from "lucide-solid";
+import { ArrowLeftRight, Plus, RotateCcw, TriangleAlert, X } from "lucide-solid";
 import { cached, errorText, Group, Row, Selectable } from "../controls";
 import { ignoredUsers, setIgnoredUsers } from "../matrix/actions";
 import { clearCache } from "../matrix/cache";
@@ -255,9 +255,7 @@ export function About() {
   return (
     <>
       <div class="about-hero">
-        <span class="about-logo">
-          <BedDouble size={30} />
-        </span>
+        <img class="about-logo" src="/logo.svg" alt="" />
         <strong>Mattress</strong>
       </div>
       <Group anchor="about">

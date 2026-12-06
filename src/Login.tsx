@@ -11,7 +11,6 @@ import {
 import {
   ArrowBigUp,
   AtSign,
-  BedDouble,
   Check,
   CircleAlert,
   Eye,
@@ -156,9 +155,7 @@ export function Login() {
       <canvas class="login-backdrop" ref={canvas} aria-hidden="true" />
       <form class="login-card" ref={card} onSubmit={submit}>
         <header class="login-header">
-          <span class="login-mark">
-            <BedDouble size={24} />
-          </span>
+          <img class="login-mark" src="/logo.svg" alt="" />
           <h1>{resuming() ? "Session expired" : "Sign in to Mattress"}</h1>
         </header>
 
