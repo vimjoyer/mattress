@@ -1519,6 +1519,12 @@ async function fetchJson(id: number, url: string) {
   }
 }
 
+const landed = (roomId: string, intent: Intent) =>
+  retrying(() => api<{ joined_rooms: string[] }>("/_matrix/client/v3/joined_rooms")).then(
+    ({ joined_rooms }) => joined_rooms.includes(roomId) === (intent === "join"),
+    () => false,
+  );
+
 async function membership(roomId: string, intent: Intent, via: string[] = [], id = ++clock) {
   const query = new URLSearchParams(via.flatMap((server) => [["via", server], ["server_name", server]]));
   const path =
@@ -1527,7 +1533,9 @@ async function membership(roomId: string, intent: Intent, via: string[] = [], id
       : `/_matrix/client/v3/rooms/${encode(roomId)}/leave`;
   update(roomId, { type: "request", id, intent });
   const sent = (membershipQueues.get(roomId) ?? Promise.resolve()).then(() =>
-    api(path, { method: "POST", body: "{}" }),
+    api(path, { method: "POST", body: "{}" }).catch(async (error) => {
+      if (!transient(error) || !(await landed(roomId, intent))) throw error;
+    }),
   );
   const settled = sent.then(() => undefined, () => undefined);
   membershipQueues.set(roomId, settled);
