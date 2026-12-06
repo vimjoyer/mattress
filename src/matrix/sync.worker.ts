@@ -627,7 +627,9 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   if (!olm || !pending.length) return;
   const before = new Map(pending.map((event) => [event.id, event.undecryptable]));
   const decrypted = (await olm.decryptAll(roomId, pending.map(toRaw))).filter(
-    (event) => event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!),
+    (event) =>
+      position(roomId, event.event_id) >= 0 &&
+      (event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!)),
   );
   if (!decrypted.length) return;
   applyOp(roomId, { mode: "append", events: decrypted.map(normalize) });
