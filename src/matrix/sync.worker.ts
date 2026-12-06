@@ -255,6 +255,7 @@ const cached = {
 
 type Cached = keyof typeof cached;
 
+const kinds = Object.keys(cached) as Cached[];
 const dirty = new Map<Cached, Set<string>>();
 
 const mark = (kind: Cached, roomId: string) => dirty.set(kind, (dirty.get(kind) ?? new Set()).add(roomId));
@@ -262,6 +263,7 @@ const mark = (kind: Cached, roomId: string) => dirty.set(kind, (dirty.get(kind) 
 function flushCache() {
   const flushing = [...dirty].flatMap(([kind, ids]) => [...ids].map((id) => [kind, id] as const));
   dirty.clear();
+  clearTimeout(cacheTimer);
   cacheTimer = undefined;
   void updateCache(
     flushing.map(([kind, id]) => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
@@ -280,7 +282,7 @@ function publish(changed: Room[], removed: string[] = []) {
   }
   for (const id of removed) {
     rooms.delete(id);
-    for (const kind of Object.keys(cached) as Cached[]) touch(kind, id);
+    for (const kind of kinds) touch(kind, id);
   }
   post({ type: "rooms", rooms: changed, removed });
 }
@@ -1490,11 +1492,13 @@ async function membership(roomId: string, action: "join" | "leave") {
   }
   try {
     await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" });
+    if (action === "leave") flushCache();
   } catch (error) {
     pending.delete(roomId);
     if (state && invite !== undefined) state.invite = invite;
     if (before) {
       publish([before]);
+      for (const kind of kinds) touch(kind, roomId);
     }
     throw error;
   } finally {
