@@ -142,7 +142,8 @@ export function Timeline(props: { roomId: string; name: string }) {
   });
   const showFrom = (index: number) => {
     const id = events()[Math.max(0, index)]?.id;
-    setFirstId(id && (runs().get(id)?.start ?? id));
+    const start = id && runs().get(id)?.start;
+    setFirstId(start && !expandedRuns().has(start) ? start : id);
   };
   const [related, setRelated] = createStore<Relations>({
     redacted: {},
@@ -225,7 +226,10 @@ export function Timeline(props: { roomId: string; name: string }) {
   const rows = () =>
     events()
       .slice(first())
-      .filter((event) => (runs().get(event.id)?.start ?? event.id) === event.id).length;
+      .filter((event) => {
+        const start = runs().get(event.id)?.start ?? event.id;
+        return start === event.id || expandedRuns().has(start);
+      }).length;
 
   let growing = 0;
 
