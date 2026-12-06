@@ -15,6 +15,7 @@ import type {
   Member,
   NewRoom,
   Mention,
+  Notice,
   Pack,
   Presence,
   Receipt,
@@ -90,6 +91,7 @@ const fetched = new Set<string>();
 const replies = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 let lastCall = 0;
 const directWaiters = new Map<string, (roomId?: string) => void>();
+let notifier: ((notice: Notice) => void) | undefined;
 const requests = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
 let nextRequest = 0;
 const uploadPreviews = new Map<string, { roomId: string; url: string }>();
@@ -175,6 +177,9 @@ function handle(event: WorkerEvent) {
     case "loaded":
       setState("loaded", true);
       break;
+    case "notify":
+      notifier?.(event);
+      break;
     case "status":
       setState("status", event.status);
       break;
@@ -240,6 +245,8 @@ function handle(event: WorkerEvent) {
       break;
   }
 }
+
+export const onNotify = (listener: typeof notifier) => (notifier = listener);
 
 export function startClient(session: Session) {
   worker = new Worker(new URL("./sync.worker.ts", import.meta.url), { type: "module" });

@@ -26,8 +26,6 @@ export type Room = {
   children: string[];
   unread: number;
   highlights: number;
-  noisy: boolean;
-  marked: boolean;
   bump: number;
   joined: number;
 };
@@ -216,6 +214,8 @@ export type SearchHit = {
 
 export type Failure = { error?: string; status?: number; errcode?: string };
 
+export type Notice = { roomId: string; event: TimelineEvent; highlight: boolean; sound: boolean };
+
 export type WorkerEvent =
   | { type: "mentions"; items: Mention[]; next?: string; reset: boolean }
   | { type: "search"; generation: number; items: SearchHit[]; next?: string; count: number; reset: boolean }
@@ -234,6 +234,7 @@ export type WorkerEvent =
   | { type: "packs"; scope: string; packs: Pack[] }
   | { type: "status"; status: Status }
   | { type: "loaded" }
+  | ({ type: "notify" } & Notice)
   | { type: "accountData"; roomId?: string; data: Record<string, Record<string, unknown>> }
   | { type: "crypto"; status: CryptoStatus }
   | { type: "verification"; verification?: Verification }

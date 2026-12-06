@@ -127,7 +127,6 @@ const joining = new Set<string>();
 const leaving = new Set<string>();
 const markedUnread = new Set<string>();
 const mentioned = new Map<string, Set<string>>();
-const noisy = new Map<string, string>();
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
 const readSending = new Set<string>();
 const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread"]);
@@ -306,10 +305,7 @@ function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   const mine = changed.find(([userId]) => userId === session.userId);
-  if (mine) {
-    if (position(roomId, noisy.get(roomId)) <= position(roomId, mine[1].eventId)) noisy.delete(roomId);
-    forgetMentions(roomId, mine[1].eventId);
-  }
+  if (mine) forgetMentions(roomId, mine[1].eventId);
   post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
   scheduleCache();
 }
@@ -390,8 +386,6 @@ function buildRoom(id: string, room: RoomState): Room {
     children,
     unread: Math.max(room.unread, highlights, markedUnread.has(id) ? 1 : 0),
     highlights,
-    noisy: noisy.has(id),
-    marked: markedUnread.has(id),
     bump: room.bump,
     joined: room.joined,
   };
@@ -441,16 +435,19 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     );
   if (data.limited) rosters.delete(id);
 
+  const loaded = timelines.get(id);
+  const known = new Set(loaded?.events.map((event) => event.id));
   if (timeline.length && !room.invite) {
     const events = timeline.map(normalize);
-    const loaded = timelines.get(id);
-    const known = new Set(loaded?.events.map((event) => event.id));
     const contiguous = loaded && (known.has(events[0]!.id) || (!data.limited && !data.initial));
     applyOp(id, contiguous ? { mode: "tail", events } : { mode: "reset", events, prevBatch: data.prev_batch });
   }
 
   const live = data.initial ? timeline.slice(Math.max(0, timeline.length - (data.num_live ?? 0))) : timeline;
-  if (!room.invite) countMentions(id, live);
+  if (!room.invite) {
+    countMentions(id, live);
+    notify(id, live.filter((event) => !known.has(event.event_id!)));
+  }
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
   return built;
@@ -1296,13 +1293,25 @@ function countMentions(roomId: string, events: RawEvent[]) {
       actions: actionsFor(roomId, event),
     }));
   if (!fresh.length) return false;
-  const loud = fresh.findLast(({ actions }) => actions.sound);
-  if (loud) noisy.set(roomId, loud.id);
-  else noisy.delete(roomId);
   const known = mentioned.get(roomId) ?? new Set<string>();
   for (const { id, hidden, actions } of fresh) if (hidden && actions.highlight) known.add(id);
   mentioned.set(roomId, known);
   return true;
+}
+
+function notify(roomId: string, events: RawEvent[]) {
+  const ringing = events
+    .map((event) => ({ event, actions: actionsFor(roomId, event) }))
+    .filter(({ actions }) => actions.notify);
+  const last = ringing.at(-1);
+  if (!last) return;
+  post({
+    type: "notify",
+    roomId,
+    event: normalize(last.event),
+    highlight: ringing.some(({ actions }) => actions.highlight),
+    sound: ringing.some(({ actions }) => actions.sound),
+  });
 }
 
 function forgetMentions(roomId: string, eventId: string) {
