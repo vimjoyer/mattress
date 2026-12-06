@@ -28,7 +28,7 @@ export function Verification() {
   return (
     <Portal>
       <div class="ask-backdrop verify-backdrop">
-        <div class="ask verify" role="dialog" aria-label="Verify session">
+        <div class="ask verify" role="dialog" aria-modal="true" aria-label="Verify session">
           <Switch>
             <Match when={current().phase === "requested" && current().incoming}>
               <span class="verify-icon">

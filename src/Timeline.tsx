@@ -12,7 +12,7 @@ import {
 } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { ArrowDown, ArrowRight, History } from "lucide-solid";
-import { editing, editPreview } from "./compose";
+import { editing, editPreview, threadRoot } from "./compose";
 import { failed } from "./controls";
 import { Lightbox } from "./Lightbox";
 import {
@@ -37,6 +37,7 @@ import {
   Rows,
   sameDay,
   SeenByPopover,
+  threadOf,
   ViewContext,
   type Run,
   type View,
@@ -109,6 +110,8 @@ const windowSize = 40;
 const windowStep = 20;
 
 const windowMargin = 2000;
+
+const readable = 160;
 
 const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
 
@@ -280,11 +283,23 @@ export function Timeline(props: { roomId: string; name: string }) {
     return rect.bottom > frame.top && rect.top < frame.bottom;
   };
 
+  const panels = () => [...(scroller.closest(".room-body")?.querySelectorAll(":scope > .members, :scope > .thread-panel") ?? [])];
+
   const uncovered = (element: Element) => {
-    const frame = scroller.getBoundingClientRect();
-    const rect = element.getBoundingClientRect();
-    const y = (Math.max(rect.top, frame.top) + Math.min(rect.bottom, frame.bottom)) / 2;
-    return [0.1, 0.5, 0.9].some((x) => element.contains(document.elementFromPoint(rect.left + rect.width * x, y)));
+    const text = (element.querySelector(".message-main") ?? element).getBoundingClientRect();
+    const edge = Math.min(text.right, innerWidth, ...panels().map((panel) => panel.getBoundingClientRect().left));
+    return edge - Math.max(text.left, 0) >= Math.min(text.width, readable);
+  };
+
+  const inOpenThread = (live: TimelineEvent[], last: TimelineEvent) => {
+    const panel = panels().find((element) => element.matches(".thread-panel"));
+    const read = live.findIndex((event) => event.id === state.receipts[props.roomId]?.[me]?.eventId);
+    return (
+      !!panel &&
+      panel.getBoundingClientRect().left < innerWidth &&
+      threadOf(last) === threadRoot()?.eventId &&
+      live.findLastIndex(isVisible) <= read
+    );
   };
 
   const topRow = () => [...scroller.querySelectorAll<HTMLElement>(".message")].find(inView);
@@ -313,8 +328,8 @@ export function Timeline(props: { roomId: string; name: string }) {
     const newest = live.findLast(isVisible);
     const row = newest && scroller.querySelector(`[data-id="${CSS.escape(rowOf(newest.id))}"]`);
     const shown = newest ? !!row && inView(row) && uncovered(row) : !history();
-    const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
-    if (!last || !shown || !active() || seeking() || readPaused || unseen) return;
+    const unseen = (markReadOnFocus() ? !document.hasFocus() : document.hidden) || !!document.querySelector("[aria-modal='true']");
+    if (!last || !(shown || inOpenThread(live, last)) || !active() || seeking() || readPaused || unseen) return;
     reading = true;
     markRead(props.roomId, last.id);
   };
@@ -471,7 +486,12 @@ export function Timeline(props: { roomId: string; name: string }) {
         element.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }),
   );
+  const afterTransition = (event: TransitionEvent) => (event.target as Element).contains(scroller) && readLatest();
+
   addEventListener("focus", readLatest);
+  addEventListener("resize", readLatest);
+  addEventListener("popstate", readLatest);
+  addEventListener("transitionend", afterTransition);
   addEventListener("click", readLatest, true);
   addEventListener("keyup", readLatest, true);
   document.addEventListener("visibilitychange", readLatest);
@@ -480,6 +500,9 @@ export function Timeline(props: { roomId: string; name: string }) {
     cancelAnimationFrame(growing);
     cancelAnimationFrame(readFrame);
     removeEventListener("focus", readLatest);
+    removeEventListener("resize", readLatest);
+    removeEventListener("popstate", readLatest);
+    removeEventListener("transitionend", afterTransition);
     removeEventListener("click", readLatest, true);
     removeEventListener("keyup", readLatest, true);
     document.removeEventListener("visibilitychange", readLatest);

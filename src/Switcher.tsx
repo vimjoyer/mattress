@@ -238,7 +238,7 @@ export function Switcher(props: { actions: SwitcherAction[]; onClose: () => void
 
   return (
     <div class="dialog-backdrop switcher-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
-      <div class="switcher" role="dialog" aria-label="Quick switcher">
+      <div class="switcher" role="dialog" aria-modal="true" aria-label="Quick switcher">
         <label class="switcher-search">
           <Search size={20} />
           <input

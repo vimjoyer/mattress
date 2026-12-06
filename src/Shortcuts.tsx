@@ -49,6 +49,7 @@ function Sheet() {
         ref={panel}
         class="sheet"
         role="dialog"
+        aria-modal="true"
         aria-label="Keyboard shortcuts"
         tabIndex={-1}
         onKeyDown={(event) => {

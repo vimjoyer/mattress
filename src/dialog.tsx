@@ -25,6 +25,7 @@ export function showDialog(content: (close: () => void) => JSX.Element, label: s
           ref={panel}
           class="dialog"
           role="dialog"
+          aria-modal="true"
           aria-label={label}
           tabIndex={-1}
           onKeyDown={(event) => {

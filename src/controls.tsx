@@ -280,6 +280,7 @@ function AskDialog(props: Ask) {
         ref={form}
         class="ask"
         role="dialog"
+        aria-modal="true"
         aria-label={props.title}
         onSubmit={(event) => {
           event.preventDefault();
