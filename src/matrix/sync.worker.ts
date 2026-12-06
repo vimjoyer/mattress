@@ -656,7 +656,9 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
       roomId,
       decrypted.filter(
         (event) =>
-          alerted.get(event.event_id!) === false && Date.now() - (event.origin_server_ts ?? 0) < 120_000,
+          event.type !== "m.room.encrypted" &&
+          alerted.get(event.event_id!) === false &&
+          Date.now() - (event.origin_server_ts ?? 0) < 120_000,
       ),
     ),
   );
