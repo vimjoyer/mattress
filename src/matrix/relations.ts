@@ -33,7 +33,7 @@ export function relations(events: TimelineEvent[], me: string): Relations {
     const target = event.content.redacts;
     if (event.type === "m.room.redaction" && typeof target === "string") redacted[target] = true;
   }
-  for (const event of events) if (event.redacted) redacted[event.id] = true;
+  for (const event of events) if (event.redacted || (event.txnId && redacted[event.txnId])) redacted[event.id] = true;
   const kept = live.filter((event) => !redacted[event.id]);
 
   const originals = new Map(events.map((event) => [event.id, event]));

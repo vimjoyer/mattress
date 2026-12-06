@@ -478,7 +478,7 @@ function toggleReaction(roomId: string, related: Relations, eventId: string, key
   if (!mine) {
     countReaction(key);
     react(roomId, eventId, key);
-  } else if (mine.startsWith("$")) redact(roomId, mine);
+  } else redact(roomId, mine);
 }
 
 function pickReaction(anchor: HTMLElement, roomId: string, related: Relations, eventId: string) {

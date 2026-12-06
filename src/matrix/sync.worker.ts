@@ -1008,6 +1008,8 @@ const sendQueues = new Map<string, Promise<unknown>>();
 const retries = new Map<string, () => void>();
 const durable = new Set<string>();
 const unordered = new Set(["m.reaction", "m.room.redaction"]);
+const deliveries = new Map<string, Promise<{ event_id: string }>>();
+const deliveredId = async (id: string) => (await deliveries.get(id))?.event_id ?? id;
 
 function queued<T>(roomId: string, task: () => Promise<T>) {
   const run = (sendQueues.get(roomId) ?? Promise.resolve()).catch(() => {}).then(task);
@@ -1025,7 +1027,7 @@ function settle(roomId: string, txnId: string, change: Partial<TimelineEvent>) {
 
 const putEvent = (roomId: string, txnId: string, type: string, content: Record<string, unknown>) =>
   retrying(async () => {
-    const redacts = type === "m.room.redaction" ? String(content.redacts) : undefined;
+    const redacts = type === "m.room.redaction" ? await deliveredId(String(content.redacts)) : undefined;
     const [sentType, body] = redacts ? [type, {}] : await encryptFor(roomId, type, content);
     const target = redacts ? `redact/${encode(redacts)}` : `send/${encode(sentType)}`;
     return api<{ event_id: string }>(`/_matrix/client/v3/rooms/${encode(roomId)}/${target}/${encode(txnId)}`, {
@@ -1047,13 +1049,17 @@ async function deliver(roomId: string, echo: TimelineEvent) {
   remember(roomId, echo);
   applyOp(roomId, { mode: "append", events: [{ ...echo, status: "sending" }] });
   const attempt = () => putEvent(roomId, txnId, echo.type, echo.content);
+  const delivery = unordered.has(echo.type) ? attempt() : queued(roomId, attempt);
+  deliveries.set(txnId, delivery);
   try {
-    const { event_id } = await (unordered.has(echo.type) ? attempt() : queued(roomId, attempt));
+    const { event_id } = await delivery;
     retries.delete(txnId);
     durable.delete(txnId);
     settle(roomId, txnId, { id: event_id, status: undefined });
   } catch {
     settle(roomId, txnId, { status: "failed" });
+  } finally {
+    deliveries.delete(txnId);
   }
 }
 
