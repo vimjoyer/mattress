@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { Globe, Hash, LoaderCircle, Lock, Plus, X } from "lucide-solid";
+import { Globe, Hash, LoaderCircle, Lock, Plus, Volume2, X } from "lucide-solid";
 import { serverOf } from "./address";
 import { errorText } from "./controls";
 import { showDialog } from "./dialog";
@@ -20,9 +20,15 @@ const kinds = [
   { public: true, icon: Globe, label: "Public", hint: "Anyone can join" },
 ];
 
+const types = [
+  { voice: false, icon: Hash, label: "Text", hint: "Messages and files" },
+  { voice: true, icon: Volume2, label: "Voice", hint: "Talk and share screens" },
+];
+
 function CreateForm(props: { space: boolean; parent?: string; close: () => void }) {
   const [name, setName] = createSignal("");
   const [open, setOpen] = createSignal(false);
+  const [voice, setVoice] = createSignal(false);
   const [alias, setAlias] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string>();
@@ -38,6 +44,7 @@ function CreateForm(props: { space: boolean; parent?: string; close: () => void 
     try {
       const roomId = await createRoom({
         space: props.space,
+        voice: voice(),
         name: name().trim(),
         topic: topic.value.trim(),
         public: open(),
@@ -76,6 +83,28 @@ function CreateForm(props: { space: boolean; parent?: string; close: () => void 
           Topic
           <input ref={topic} placeholder="Optional" maxLength={500} />
         </label>
+        <Show when={!props.space}>
+          <div class="create-kinds" role="radiogroup" aria-label="Room type">
+            <For each={types}>
+              {(type) => (
+                <button
+                  type="button"
+                  role="radio"
+                  class="create-kind"
+                  classList={{ active: voice() === type.voice }}
+                  aria-checked={voice() === type.voice}
+                  onClick={() => setVoice(type.voice)}
+                >
+                  <type.icon size={20} />
+                  <span class="create-kind-text">
+                    <strong>{type.label}</strong>
+                    <span>{type.hint}</span>
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
         <div class="create-kinds" role="radiogroup" aria-label="Who can join">
           <For each={kinds}>
             {(kind) => (

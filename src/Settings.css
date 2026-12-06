@@ -1338,3 +1338,13 @@
 .keybind-reset-all {
   margin-top: -0.5rem;
 }
+
+.about-credit {
+  margin: -0.75rem 0 1.5rem;
+  color: var(--text-faint);
+  font-size: 0.85rem;
+}
+
+.about-credit a {
+  color: var(--text-soft);
+}

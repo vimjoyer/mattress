@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 import { MessagesSquare } from "lucide-solid";
 import { trackUnread } from "./badge";
+import { CallHost } from "./Call";
 import { forgetDrafts } from "./Composer";
 import { AskHost } from "./controls";
 import { DevtoolsHost } from "./Devtools";
@@ -100,6 +101,7 @@ export function Shell(props: { session: Session }) {
             <Search />
           </Match>
         </Switch>
+        <CallHost />
       </main>
       <MenuHost />
       <DevtoolsHost />

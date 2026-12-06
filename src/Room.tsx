@@ -1,6 +1,8 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { Check, ChevronLeft, Lock, Settings, UserPlus, Users, X } from "lucide-solid";
+import { AudioLines, Check, ChevronLeft, Lock, MessageSquare, Settings, UserPlus, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { call } from "./widget";
+import { CallButton, callChat, CallView, JoinBar, setCallChat } from "./Call";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
 import { failed } from "./controls";
@@ -129,6 +131,9 @@ export const BackButton = () => (
 
 export function RoomView(props: { roomId: string; membersOpen: boolean; onToggleMembers: () => void }) {
   const room = () => state.rooms[props.roomId]!;
+  const inCall = () => call.roomId === props.roomId;
+  const callView = () => !room().invite && !callChat() && (inCall() || !!room().voice);
+  onMount(() => setCallChat(false));
   const [bodyWidth, setBodyWidth] = createSignal(Infinity);
   const overlay = createMemo<boolean>(
     (previous) => (membersPane.dragging() ? previous : bodyWidth() - membersPane.width() < roomMin),
@@ -173,17 +178,33 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           </span>
         </Show>
         <div class="room-actions">
+          <Show when={!room().invite}>
+            <Show when={inCall() || room().voice} fallback={<CallButton roomId={props.roomId} />}>
+              <button
+                class="icon-button"
+                onClick={() => setCallChat((chat) => !chat)}
+                aria-label={callChat() ? "Show call" : "Show chat"}
+                title={callChat() ? "Show call" : "Show chat"}
+              >
+                <Show when={callChat()} fallback={<MessageSquare size={20} />}>
+                  <AudioLines size={20} />
+                </Show>
+              </button>
+            </Show>
+          </Show>
           <PinsButton roomId={props.roomId} />
-          <button
-            class="icon-button"
-            classList={{ active: props.membersOpen }}
-            onClick={props.onToggleMembers}
-            aria-label="Members"
-            aria-pressed={props.membersOpen}
-            title="Members"
-          >
-            <Users size={20} />
-          </button>
+          <Show when={!callView()}>
+            <button
+              class="icon-button"
+              classList={{ active: props.membersOpen }}
+              onClick={props.onToggleMembers}
+              aria-label="Members"
+              aria-pressed={props.membersOpen}
+              title="Members"
+            >
+              <Users size={20} />
+            </button>
+          </Show>
           <button
             class="icon-button"
             onClick={() => openRoomSettings(props.roomId)}
@@ -195,33 +216,43 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
         </div>
       </header>
       <Show when={!room().invite} fallback={<Invite roomId={props.roomId} />}>
-        <div
-          ref={measure}
-          class="room-body"
-          classList={{ "collapsing-members": membersPane.collapsing(), "overlay-members": overlay() }}
+        <Show
+          when={!callView()}
+          fallback={
+            <div class="room-body">
+              <CallView roomId={props.roomId} />
+            </div>
+          }
         >
-          <div class="room-main">
-            <Timeline roomId={props.roomId} name={room().name} />
-            <Composer roomId={props.roomId} name={room().name} />
-          </div>
-          <Show
-            when={threadRoot()?.roomId === props.roomId && threadRoot()}
-            fallback={
-              <Show when={props.membersOpen}>
-                <div class="pane-edge">
-                  <PaneHandle pane={membersPane} side="start" label="Resize members" onCollapse={props.onToggleMembers} />
-                </div>
-                <MemberList roomId={props.roomId} />
-              </Show>
-            }
+          <div
+            ref={measure}
+            class="room-body"
+            classList={{ "collapsing-members": membersPane.collapsing(), "overlay-members": overlay() }}
           >
-            {(root) => (
-              <Show when={root().eventId} keyed>
-                {(rootId) => <ThreadPanel roomId={props.roomId} rootId={rootId} />}
-              </Show>
-            )}
-          </Show>
-        </div>
+            <div class="room-main">
+              <JoinBar roomId={props.roomId} />
+              <Timeline roomId={props.roomId} name={room().name} />
+              <Composer roomId={props.roomId} name={room().name} />
+            </div>
+            <Show
+              when={threadRoot()?.roomId === props.roomId && threadRoot()}
+              fallback={
+                <Show when={props.membersOpen}>
+                  <div class="pane-edge">
+                    <PaneHandle pane={membersPane} side="start" label="Resize members" onCollapse={props.onToggleMembers} />
+                  </div>
+                  <MemberList roomId={props.roomId} />
+                </Show>
+              }
+            >
+              {(root) => (
+                <Show when={root().eventId} keyed>
+                  {(rootId) => <ThreadPanel roomId={props.roomId} rootId={rootId} />}
+                </Show>
+              )}
+            </Show>
+          </div>
+        </Show>
       </Show>
     </section>
   );

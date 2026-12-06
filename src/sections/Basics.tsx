@@ -271,6 +271,12 @@ export function About() {
           Report an issue
         </a>
       </div>
+      <p class="about-credit">
+        Calls use{" "}
+        <a href="https://github.com/element-hq/element-call" target="_blank" rel="noreferrer">
+          Element Call
+        </a>
+      </p>
       <Group anchor="about">
         <Row label="Homeserver">
           <Selectable text={session()?.homeserver ?? ""} label="Copy homeserver" />

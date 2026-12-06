@@ -1,0 +1,194 @@
+.call-slot {
+  flex: 1;
+  min-width: 0;
+  anchor-name: --call-slot;
+}
+
+.call-frame {
+  position: fixed;
+  position-anchor: --call-slot;
+  top: anchor(top);
+  left: anchor(left);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.call-frame.shown {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.call-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--bg-deep);
+}
+
+.call-idle {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  gap: 1.5rem;
+  padding: 2rem;
+  background: var(--bg-deep);
+}
+
+.call-stack {
+  display: flex;
+}
+
+.call-stack:empty {
+  display: none;
+}
+
+.call-stack .avatar {
+  box-shadow: 0 0 0 2px var(--bg-deep);
+}
+
+.call-stack .avatar + .avatar {
+  margin-left: -0.35rem;
+}
+
+.join-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  background: var(--bg-mid);
+}
+
+.join-bar .call-stack .avatar {
+  box-shadow: 0 0 0 2px var(--bg-mid);
+}
+
+.join-bar .button {
+  padding: 0.35rem 0.8rem;
+}
+
+.call-people {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0 0 0.25rem;
+  padding: 0 0 0 2.4rem;
+  list-style: none;
+}
+
+.call-people li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  height: 1.75rem;
+  color: var(--text-faint);
+  font-size: 0.85rem;
+}
+
+.call-people span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.room-item-call {
+  display: grid;
+  flex: none;
+}
+
+.room-item-call.live {
+  color: var(--green);
+}
+
+.call-bar {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.5rem;
+  background: var(--footer);
+  box-shadow: 0 -1px 0 rgb(255 255 255 / 0.04);
+}
+
+.call-bar-head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.call-bar-room {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: var(--corner-small);
+  background: none;
+  text-align: left;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.call-bar-room:hover {
+  background: var(--hover);
+}
+
+.call-bar-status {
+  color: var(--yellow);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.call-bar-status.live {
+  color: var(--green);
+}
+
+.call-bar-name {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.call-leave:hover {
+  background: var(--red);
+  color: var(--danger-ink);
+}
+
+.call-bar-controls {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.call-bar-controls .icon-button {
+  flex: 1;
+  width: auto;
+  height: 2.25rem;
+  background: var(--surface);
+}
+
+.call-bar-controls .icon-button:hover {
+  background: var(--surface-raised);
+}
+
+.call-bar-controls .icon-button.active {
+  background: var(--green);
+  color: var(--primary-ink);
+}
+
+.call-bar-controls .icon-button.off {
+  color: var(--red);
+}
+
+.call-bar-controls .icon-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.room-header .icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
