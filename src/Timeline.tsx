@@ -457,6 +457,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   addEventListener("focus", readLatest);
   document.addEventListener("visibilitychange", readLatest);
   onCleanup(() => {
+    jumps++;
     cancelAnimationFrame(growing);
     cancelAnimationFrame(readFrame);
     removeEventListener("focus", readLatest);
