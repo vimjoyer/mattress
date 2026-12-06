@@ -94,3 +94,9 @@
   background: var(--hover, var(--surface));
   color: var(--text);
 }
+
+@media (pointer: coarse) {
+  .status-choice {
+    min-height: 2.75rem;
+  }
+}

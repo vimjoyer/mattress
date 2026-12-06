@@ -151,3 +151,9 @@
   background: color-mix(in srgb, var(--red) 18%, transparent);
   color: var(--red);
 }
+
+@media (pointer: coarse) {
+  .poll-answer {
+    min-height: 2.75rem;
+  }
+}

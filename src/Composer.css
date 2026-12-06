@@ -259,3 +259,14 @@
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
+
+@media (pointer: coarse) {
+  .composer-row {
+    padding-block: 0;
+  }
+
+  .composer-row .editor-highlight,
+  .composer-row .editor textarea {
+    padding-block: calc((var(--field) - 1.375rem) / 2);
+  }
+}

@@ -235,3 +235,21 @@ textarea,
     animation: none;
   }
 }
+
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  .editor-highlight {
+    font-size: 16px !important;
+  }
+
+  .button,
+  .icon-button {
+    min-height: 2.75rem;
+  }
+
+  .icon-button {
+    min-width: 2.75rem;
+  }
+}

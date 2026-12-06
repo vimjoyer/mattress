@@ -56,3 +56,9 @@
     animation: none;
   }
 }
+
+@media (pointer: coarse) {
+  .menu button {
+    min-height: 2.75rem;
+  }
+}

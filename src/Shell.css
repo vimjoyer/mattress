@@ -744,3 +744,16 @@
   gap: 0.55rem;
   font-size: 0.9rem;
 }
+
+@media (pointer: coarse) {
+  .room-item,
+  .section-toggle {
+    min-height: 2.75rem;
+  }
+
+  .section-action {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin-bottom: 0;
+  }
+}

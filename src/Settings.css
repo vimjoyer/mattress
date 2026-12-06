@@ -1338,3 +1338,18 @@
 .keybind-reset-all {
   margin-top: -0.5rem;
 }
+
+@media (pointer: coarse) {
+  .settings-tab {
+    min-height: 2.75rem;
+  }
+
+  .settings-close-icon {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .settings-close kbd {
+    display: none;
+  }
+}
