@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Pin, PinOff, Plus, Search, Settings, UserPlus, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { ask, failed } from "./controls";
@@ -77,14 +77,19 @@ export function topSpaces() {
   return all.filter((space) => !nested.has(space.id));
 }
 
+function spaceContents(id: string, found = new Set<string>()) {
+  for (const child of state.rooms[id]?.children ?? []) {
+    if (found.has(child)) continue;
+    found.add(child);
+    spaceContents(child, found);
+  }
+  return found;
+}
+
 export function roomsInSpace(id: string | undefined) {
   const all = sortedRooms().filter((room) => !room.space && !upgraded(room));
-  const current = id ? state.rooms[id] : undefined;
-  if (!current) return all;
-  const ids = new Set(current.children);
-  for (const child of current.children) {
-    for (const nested of state.rooms[child]?.children ?? []) ids.add(nested);
-  }
+  if (!id || !state.rooms[id]) return all;
+  const ids = spaceContents(id);
   return all.filter((room) => ids.has(room.id));
 }
 
@@ -258,8 +263,12 @@ export function SpaceRail() {
   };
   const hideTip = () => setTip();
 
-  const hasUnread = (space: Room) =>
-    space.children.some((id) => (state.rooms[id]?.unread ?? 0) > 0);
+  const hasUnread = (space: Room) => [...spaceContents(space.id)].some((id) => (state.rooms[id]?.unread ?? 0) > 0);
+
+  createEffect(() => {
+    const id = spaceId();
+    if (id && !state.rooms[id]) setSpaceId(undefined);
+  });
 
   return (
     <nav class="rail" aria-label="Spaces">
