@@ -391,6 +391,7 @@ function buildRoom(id: string, room: RoomState): Room {
     unread: Math.max(room.unread, highlights, markedUnread.has(id) ? 1 : 0),
     highlights,
     noisy: noisy.has(id),
+    marked: markedUnread.has(id),
     bump: room.bump,
     joined: room.joined,
   };

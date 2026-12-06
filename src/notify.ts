@@ -58,15 +58,15 @@ function preview(id: string) {
 }
 
 export function trackNotifications() {
-  const counts = new Map<string, { unread: number; highlights: number }>();
+  const counts = new Map<string, { unread: number; highlights: number; marked: boolean }>();
   createEffect(() => {
     if (state.status !== "live") return;
     for (const room of Object.values(state.rooms)) {
       const previous = counts.get(room.id);
-      counts.set(room.id, { unread: room.unread, highlights: room.highlights });
+      counts.set(room.id, { unread: room.unread, highlights: room.highlights, marked: room.marked });
       if (!previous) continue;
       const mention = room.highlights > previous.highlights;
-      if (!mention && room.unread <= previous.unread) continue;
+      if (!mention && (room.unread <= previous.unread || (room.marked && !previous.marked))) continue;
       if (mention && !desktopNotifications() && permission() === "default" && !localStorage.getItem(askedKey))
         setAsking(true);
       if (document.hasFocus() && roomId() === room.id) continue;

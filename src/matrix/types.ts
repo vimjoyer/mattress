@@ -27,6 +27,7 @@ export type Room = {
   unread: number;
   highlights: number;
   noisy: boolean;
+  marked: boolean;
   bump: number;
   joined: number;
 };
