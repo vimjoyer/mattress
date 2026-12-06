@@ -134,7 +134,6 @@ const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread
 const accountData = new Map<string, Map<string, Record<string, any>>>();
 let syncedOnce: () => void;
 const firstSync = new Promise<void>((resolve) => (syncedOnce = resolve));
-const uploadEchoes = new Map<string, Promise<unknown>>();
 const uploads = new Map<string, XMLHttpRequest>();
 const cancelled = new Set<string>();
 
@@ -1149,18 +1148,15 @@ function uploadMedia(txnId: string, file: File, onProgress: (progress: number) =
 async function upload(roomId: string, txnId: string, source: File | RemoteFile, extra: Record<string, unknown>) {
   const local = source instanceof File ? source : undefined;
   const msgtype = msgtypeFor(source.type);
-  const measured = Promise.all([
-    uploadEchoes.get(roomId),
-    local && msgtype === "m.image" ? dimensions(local) : { w: (source as RemoteFile).w, h: (source as RemoteFile).h },
-  ]);
-  uploadEchoes.set(roomId, measured);
-  const content = measured.then(([, size]) => ({
+  const known = local ? {} : { w: (source as RemoteFile).w, h: (source as RemoteFile).h };
+  const contentOf = (size: { w?: number; h?: number }) => ({
     msgtype,
     body: source.name,
     filename: source.name,
     info: { mimetype: source.type || undefined, size: source.size, ...size },
     ...extra,
-  }));
+  });
+  const content = local && msgtype === "m.image" ? dimensions(local).then(contentOf) : Promise.resolve(contentOf(known));
   const uploaded = content.then(async (content) => {
     let shown = 0;
     const file = local ?? (await retrying(() => download(source as RemoteFile)));
@@ -1190,7 +1186,7 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
     type: "m.room.message",
     sender: session.userId,
     ts: Date.now(),
-    content: await content,
+    content: contentOf(known),
     status: "sending",
     progress: 0,
   };
@@ -1199,6 +1195,7 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
     void upload(roomId, txnId, source, extra);
   });
   applyOp(roomId, { mode: "append", events: [echo] });
+  void content.then((content) => settle(roomId, txnId, { content }));
   try {
     const [final, { event_id }] = await sent;
     retries.delete(txnId);
