@@ -64,10 +64,15 @@ function apply(room: RoomMembership, event: MembershipEvent): RoomMembership {
   }
 }
 
-export function reduce(room: RoomMembership = blank, event: MembershipEvent) {
-  const next = apply(room, event);
+export const settled = (room: RoomMembership, sync: number) =>
+  !room.requests.length && view(room) === "gone" && sync >= room.at;
+
+export function reduce(room: RoomMembership | undefined, event: MembershipEvent) {
+  if (!room && (event.type === "succeeded" || event.type === "failed")) return { room, action: undefined };
+  const current = room ?? (event.type === "request" ? known("leave", 0) : blank);
+  const next = apply(current, event);
   const shown = view(next);
   const action: MembershipAction = shown === "gone" ? "delete" : shown === "hidden" ? "hide" : "show";
-  const changed = view(room) !== shown || (event.type === "synced" && action === "show");
+  const changed = view(current) !== shown || (event.type === "synced" && action === "show");
   return { room: next, action: changed ? action : undefined };
 }

@@ -1,4 +1,4 @@
-import { reduce, view, type Intent, type MembershipEvent, type RoomMembership, type View } from "./membership.ts";
+import { reduce, settled, view, type Intent, type MembershipEvent, type RoomMembership, type View } from "./membership.ts";
 
 type World = {
   room?: RoomMembership;
@@ -82,6 +82,7 @@ function sync(name: string, listing = false, after: string[] = []): Step[] {
         if (state !== "generated") return;
         if (membership) dispatch(world, { type: "synced", sync: stamp, membership });
         else if (listing) dispatch(world, { type: "gone", sync: stamp });
+        if (world.room && settled(world.room, stamp)) world.room = undefined;
       },
     },
   ];
@@ -97,7 +98,8 @@ function* schedules(threads: Step[][], done: string[] = []): Generator<Step[]> {
   }
 }
 
-const shown = (world: World) => ["join", "invite"].includes(view(world.room));
+const current = (world: World): View => (world.room ? view(world.room) : world.cached ? view() : "gone");
+const shown = (world: World) => ["join", "invite"].includes(current(world));
 const latest = (world: World) => world.views.at(-1)!;
 const between = (world: World, from: string, to?: string) =>
   world.done.has(from) && (to === undefined || !world.done.has(to));
@@ -120,12 +122,13 @@ function run(test: Case, leaves: boolean, schedule: Step[]) {
   for (const step of [...schedule, ...sync("settle")]) {
     step.run(world);
     world.done.add(step.name);
-    world.views.push(view(world.room));
+    world.views.push(current(world));
     const consistent = world.listed === shown(world) && world.cached === (latest(world) !== "gone");
     if (!consistent) return `${step.name}: actions disagree with view ${latest(world)}`;
     if (test.expect && !test.expect(world)) return `${step.name}: unexpected view ${latest(world)}`;
   }
-  return latest(world) === test.final ? undefined : `settled as ${latest(world)}, expected ${test.final}`;
+  if (latest(world) !== test.final) return `settled as ${latest(world)}, expected ${test.final}`;
+  return world.room && latest(world) === "gone" ? "kept the membership of a settled room" : undefined;
 }
 
 const cases: Case[] = [

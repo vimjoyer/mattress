@@ -3,7 +3,7 @@ import { authed, MatrixError, passwordAuth, refreshSession, type Session } from 
 import { encryptAttachment } from "./attachments";
 import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
-import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
+import { reduce, settled, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -302,7 +302,7 @@ function publish(changed: Room[], removed: string[] = []) {
 
 function track(roomId: string, event: MembershipEvent) {
   const { room, action } = reduce(memberships.get(roomId), event);
-  memberships.set(roomId, room);
+  if (room) memberships.set(roomId, room);
   return action;
 }
 
@@ -723,6 +723,10 @@ function pruneUnseen(seen: Set<string>) {
   if (removed.length) publish([], removed);
 }
 
+function forgetSettled() {
+  for (const [id, room] of memberships) if (settled(room, syncing)) memberships.delete(id);
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function syncLoop() {
@@ -783,6 +787,7 @@ async function syncLoop() {
         pruned = true;
         pruneUnseen(seen);
       }
+      forgetSettled();
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
         fresh = true;
