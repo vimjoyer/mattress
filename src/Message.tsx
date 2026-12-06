@@ -59,7 +59,7 @@ import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { keyName } from "./keymap";
 import { FileCard, Image, Video } from "./Media";
-import { openMenu, type MenuItem } from "./menu";
+import { closeMenu, openMenu, openSheet, type MenuItem } from "./menu";
 import { closeOnBack } from "./nav";
 import { Poll, pollOf, pollText } from "./Poll";
 import { LinkPreviews } from "./Preview";
@@ -75,6 +75,7 @@ import {
   groupMinutes,
   learnReactions,
   quickReactions as pinnedReactions,
+  reduceMotion,
   relativeTimes,
   showHiddenEvents,
   showJoinLeave,
@@ -636,6 +637,8 @@ function countReaction(key: string) {
   localStorage.setItem(usageKey, JSON.stringify(next));
 }
 
+const swipeReply = 64;
+
 const isOwn = (event: TimelineEvent) => event.sender === session()?.userId;
 
 const isEditable = (event: TimelineEvent) =>
@@ -808,6 +811,35 @@ function Toolbar(props: { event: TimelineEvent }) {
   );
 }
 
+function SheetReactions(props: { view: View; event: TimelineEvent }) {
+  const react = (key: string) => {
+    closeMenu();
+    toggleReaction(props.view.roomId, props.view.related, props.event.id, key);
+  };
+  return (
+    <div class="sheet-reactions">
+      <For each={quickReactions()}>
+        {(key) => (
+          <button class="sheet-reaction" type="button" aria-label={`React with ${key}`} onClick={() => react(key)}>
+            <ReactionKey value={key} />
+          </button>
+        )}
+      </For>
+      <button
+        class="sheet-reaction"
+        type="button"
+        aria-label="Add reaction"
+        onClick={(event) => {
+          closeMenu();
+          pickReaction(event.currentTarget, props.view.roomId, props.view.related, props.event.id);
+        }}
+      >
+        <SmilePlus size={22} />
+      </button>
+    </div>
+  );
+}
+
 function noticeText(event: TimelineEvent, name: string) {
   const content = event.content;
   if (event.type === "m.room.create") return `${name} created the room`;
@@ -948,6 +980,29 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
     (state.rooms[view.roomId]?.encrypted ? encryptedUrlPreviews() : urlPreviews()) &&
     ["m.text", "m.notice", "m.emote"].includes(latestContent(props.event, view.related).msgtype);
   const role = () => roleOf(powerLevel(state.rooms[view.roomId], props.event.sender));
+  const [swipe, setSwipe] = createSignal(0);
+  let press: { x: number; y: number; timer?: ReturnType<typeof setTimeout>; swiping?: boolean } | undefined;
+  let held = false;
+  const showActions = () => {
+    press!.timer = undefined;
+    held = true;
+    navigator.vibrate?.(10);
+    openSheet({
+      label: "Message actions",
+      head: () => <SheetReactions view={view} event={props.event} />,
+      items: menuItems(view, props.event),
+    });
+  };
+  const settle = (article: HTMLElement) => {
+    const from = swipe();
+    clearTimeout(press?.timer);
+    press = undefined;
+    if (!from) return;
+    const options = { duration: reduceMotion() ? 0 : 200, easing: "cubic-bezier(0.16, 1, 0.3, 1)" };
+    void article
+      .animate([{ transform: `translateX(${from}px)` }, { transform: "none" }], options)
+      .finished.then(() => setSwipe(0));
+  };
   const mentioned = createMemo(() => {
     const userId = session()?.userId;
     const room = state.rooms[view.roomId];
@@ -986,6 +1041,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             sending: props.event.status === "sending",
             failed: props.event.status === "failed",
           }}
+          style={{ transform: swipe() ? `translateX(${swipe()}px)` : undefined }}
           onKeyDown={(event) => {
             if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
             messageKey(view, props.event, event, actionable());
@@ -995,7 +1051,36 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             event.preventDefault();
             view.markUnread(props.event.id);
           }}
+          onPointerDown={(event) => {
+            if (event.pointerType !== "touch" || !event.isPrimary || !actionable()) return;
+            if ((event.target as HTMLElement).closest("textarea, input")) return;
+            press = { x: event.clientX, y: event.clientY, timer: setTimeout(showActions, 450) };
+          }}
+          onPointerMove={(event) => {
+            if (!press) return;
+            const dx = event.clientX - press.x;
+            const dy = event.clientY - press.y;
+            if (!press.swiping) {
+              if (Math.hypot(dx, dy) < 10) return;
+              if (!press.timer || -dx < Math.abs(dy) * 1.5) return settle(event.currentTarget);
+              clearTimeout(press.timer);
+              press.swiping = true;
+            }
+            const offset = Math.min(0, dx > -swipeReply ? dx : -swipeReply + (dx + swipeReply) / 4);
+            if (offset <= -swipeReply && swipe() > -swipeReply) navigator.vibrate?.(10);
+            setSwipe(offset);
+          }}
+          onPointerUp={(event) => {
+            if (press?.swiping && swipe() <= -swipeReply) startReply(view, props.event);
+            settle(event.currentTarget);
+          }}
+          onPointerCancel={(event) => settle(event.currentTarget)}
+          onTouchEnd={(event) => {
+            if (held) event.preventDefault();
+            held = false;
+          }}
           onContextMenu={(event) => {
+            if (press) return event.preventDefault();
             if (!actionable() || getSelection()?.toString() || (event.target as HTMLElement).closest("a"))
               return;
             event.preventDefault();
@@ -1065,6 +1150,15 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
           </Show>
           <Show when={actionable() && view.hovered(props.event.id)}>
             <Toolbar event={props.event} />
+          </Show>
+          <Show when={swipe()}>
+            <span
+              class="swipe-reply"
+              classList={{ ready: swipe() <= -swipeReply }}
+              style={{ opacity: Math.min(1, -swipe() / swipeReply) }}
+            >
+              <Reply size={20} />
+            </span>
           </Show>
         </article>
       </Show>

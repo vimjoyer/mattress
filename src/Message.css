@@ -922,6 +922,61 @@
   background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
+.swipe-reply {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.75rem);
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-soft);
+  translate: 0 -50%;
+  transition: scale var(--quick) var(--ease);
+}
+
+.swipe-reply.ready {
+  background: var(--accent);
+  color: var(--accent-ink);
+  scale: 1.15;
+}
+
+.sheet-reactions {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.25rem 1rem 0.75rem;
+  overflow-x: auto;
+}
+
+.sheet-reaction {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.sheet-reaction:active {
+  background: var(--surface-raised);
+}
+
+.sheet-reaction .reaction-key {
+  font-size: 1.5rem;
+}
+
+.sheet-reaction .reaction-image,
+.sheet-reaction .reaction-key .twemoji {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
 @container (max-width: 22rem) {
   .toolbar-emoji,
   .toolbar-divider {
@@ -930,6 +985,18 @@
 }
 
 @media (pointer: coarse) {
+  .message {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .message :is(textarea, input) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   .toolbar-emoji {
     width: 2.75rem;
     height: 2.75rem;

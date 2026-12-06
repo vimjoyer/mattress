@@ -1,5 +1,6 @@
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
+import { BottomSheet } from "./BottomSheet";
 import { closeOnBack } from "./nav";
 import "./menu.css";
 
@@ -12,9 +13,13 @@ export type MenuItem = {
 
 type MenuState = { x: number; y: number; items: MenuItem[] };
 
-const [menu, setMenu] = createSignal<MenuState>();
+type SheetState = { label: string; head: () => JSX.Element; items: MenuItem[] };
+
+const [menu, setMenu] = createSignal<MenuState | SheetState>();
 
 export const openMenu = (next: MenuState) => setMenu(next);
+
+export const openSheet = (next: SheetState) => setMenu(next);
 
 export const closeMenu = () => setMenu(undefined);
 
@@ -58,33 +63,48 @@ function Menu(props: MenuState) {
 
   return (
     <div class="menu" ref={element} role="menu" onContextMenu={(event) => event.preventDefault()}>
-      <For each={props.items}>
-        {(item) => (
-          <button
-            role="menuitem"
-            classList={{ danger: item.danger }}
-            onClick={() => {
-              closeMenu();
-              item.action();
-            }}
-          >
-            <Show when={item.icon}>{(Icon) => Icon()({ size: 16 })}</Show>
-            {item.label}
-          </button>
-        )}
-      </For>
+      <Items items={props.items} size={16} />
     </div>
+  );
+}
+
+function Items(props: { items: MenuItem[]; size: number }) {
+  return (
+    <For each={props.items}>
+      {(item) => (
+        <button
+          role="menuitem"
+          classList={{ danger: item.danger }}
+          onClick={() => {
+            closeMenu();
+            item.action();
+          }}
+        >
+          <Show when={item.icon}>{(Icon) => Icon()({ size: props.size })}</Show>
+          {item.label}
+        </button>
+      )}
+    </For>
   );
 }
 
 export function MenuHost() {
   return (
     <Show when={menu()} keyed>
-      {(current) => (
-        <Portal>
-          <Menu {...current} />
-        </Portal>
-      )}
+      {(current) =>
+        "head" in current ? (
+          <BottomSheet label={current.label} onClose={closeMenu}>
+            {current.head()}
+            <div class="menu-sheet" role="menu">
+              <Items items={current.items} size={20} />
+            </div>
+          </BottomSheet>
+        ) : (
+          <Portal>
+            <Menu {...current} />
+          </Portal>
+        )
+      }
     </Show>
   );
 }
