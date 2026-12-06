@@ -1,5 +1,5 @@
 import { createEffect, createMemo, For, on, onMount, Show } from "solid-js";
-import { AtSign, CheckCheck, CircleDot, Megaphone, Reply, Tag } from "lucide-solid";
+import { AtSign, CheckCheck, CircleDot, History, Megaphone, Reply, Tag } from "lucide-solid";
 import { Dynamic } from "solid-js/web";
 import { EventCard, EventCardSkeleton } from "./EventCard";
 import { loadMentions, markAllMentionsRead, state } from "./matrix/client";
@@ -114,6 +114,12 @@ export function Mentions() {
                   No {unreadMentionsOnly() ? "unread " : ""}
                   {only()?.empty ?? "mentions"}
                 </p>
+                <Show when={state.mentions.next}>
+                  <button class="button" onClick={() => loadMentions(true)}>
+                    <History size={16} />
+                    Load older
+                  </button>
+                </Show>
               </div>
             }
           >
