@@ -707,6 +707,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
     if (!room) {
       leaving.delete(id);
       roomStates.delete(id);
+      unreads.delete(id);
     }
     if (room && leaving.has(id)) continue;
     if (room) {
@@ -736,12 +737,12 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
 
 function pruneUnseen(seen: Set<string>) {
   for (const id of roomStates.keys()) if (!seen.has(id)) roomStates.delete(id);
+  for (const id of unreads.keys()) if (!seen.has(id)) unreads.delete(id);
   const removed = [...rooms.keys()].filter((id) => !seen.has(id));
   if (!removed.length) return;
   for (const id of removed) {
     rooms.delete(id);
     timelines.delete(id);
-    unreads.delete(id);
   }
   post({ type: "rooms", rooms: [], removed });
   scheduleCache();
