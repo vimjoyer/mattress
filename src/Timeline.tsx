@@ -144,10 +144,13 @@ export function Timeline(props: { roomId: string; name: string }) {
     const index = firstId() ? list.findIndex((event) => event.id === firstId()) : -1;
     return index >= 0 ? index : Math.max(0, list.length - windowSize);
   });
+  const rowOf = (id: string) => {
+    const start = runs().get(id)?.start;
+    return start && !expandedRuns().has(start) ? start : id;
+  };
   const showFrom = (index: number) => {
     const id = events()[Math.max(0, index)]?.id;
-    const start = id && runs().get(id)?.start;
-    setFirstId(start && !expandedRuns().has(start) ? start : id);
+    setFirstId(id && rowOf(id));
   };
   const [related, setRelated] = createStore<Relations>({
     redacted: {},
@@ -300,8 +303,8 @@ export function Timeline(props: { roomId: string; name: string }) {
   const readVisible = () => {
     const live = timeline()?.events ?? [];
     const last = live.at(-1);
-    const newest = live.findLast((event) => isMessage(event) && isVisible(event));
-    const row = newest && scroller.querySelector(`[data-id="${CSS.escape(newest.id)}"]`);
+    const newest = live.findLast(isVisible);
+    const row = newest && scroller.querySelector(`[data-id="${CSS.escape(rowOf(newest.id))}"]`);
     const shown = newest ? !!row && inView(row) : !history();
     const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
     if (!last || !shown || !active() || seeking() || readPaused || unseen) return;

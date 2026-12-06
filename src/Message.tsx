@@ -883,7 +883,7 @@ function Notice(props: { event: TimelineEvent; name: string }) {
   const view = useView();
   const run = () => view.runs().get(props.event.id);
   const notice = () => (
-    <div class="notice-row" classList={{ nested: run() !== undefined }}>
+    <div class="notice-row" classList={{ nested: run() !== undefined }} data-id={props.event.id}>
       <span>{noticeText(props.event, props.name)}</span>
       <time title={fullTimeFormat().format(props.event.ts)}>{stamp(props.event.ts)}</time>
     </div>
@@ -896,6 +896,7 @@ function Notice(props: { event: TimelineEvent; name: string }) {
             <button
               class="notice-summary"
               type="button"
+              data-id={run().start}
               aria-expanded={view.expanded(run().start)}
               onClick={() => view.toggleRun(run().start)}
             >
