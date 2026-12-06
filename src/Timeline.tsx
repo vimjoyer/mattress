@@ -107,7 +107,7 @@ const windowSize = 40;
 
 const windowStep = 20;
 
-const windowLimit = 250;
+const windowMargin = 2000;
 
 const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
 
@@ -223,28 +223,27 @@ export function Timeline(props: { roomId: string; name: string }) {
     return unreadAtOpen ? unread.at(-unreadAtOpen)?.id : undefined;
   });
 
-  const rows = () =>
-    events()
-      .slice(first())
-      .filter((event) => {
-        const start = runs().get(event.id)?.start ?? event.id;
-        return start === event.id || expandedRuns().has(start);
-      }).length;
-
   let growing = 0;
+
+  const trim = () => {
+    const edge = scroller.getBoundingClientRect().top - windowMargin;
+    const kept = [...scroller.querySelectorAll<HTMLElement>(".message")].findLast(
+      (row) => row.getBoundingClientRect().top <= edge,
+    );
+    if (kept) setFirstId(kept.dataset.id);
+  };
 
   const fillOrLoad = () => {
     cancelAnimationFrame(growing);
     if (!scroller || roomId() !== props.roomId) return;
-    const above = () => scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
-    if (scroller.scrollTop > -2 && !history() && above() > 2000 + scroller.clientHeight && rows() > windowLimit)
-      setFirstId(undefined);
     const current = history();
-    const fromTop = above();
-    if (fromTop < 2000 && first() > 0) {
+    const above = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
+    if (!current && scroller.scrollTop > -2 && above > windowMargin + scroller.clientHeight) {
+      trim();
+    } else if (above < windowMargin && first() > 0) {
       showFrom(first() - windowStep);
       growing = requestAnimationFrame(fillOrLoad);
-    } else if (fromTop < 2000 && !atStart()) {
+    } else if (above < windowMargin && !atStart()) {
       if (current?.before) loadPage(props.roomId, current.before, "b");
       else if (!current) loadOlder(props.roomId);
     }
