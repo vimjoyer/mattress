@@ -417,6 +417,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   if (data.is_dm !== undefined) room.dm = data.is_dm;
   if (data.bump_stamp !== undefined) room.bump = data.bump_stamp;
   if (data.notification_count !== undefined) room.unread = data.notification_count;
+  const highlighted = room.highlights;
   if (data.highlight_count !== undefined) room.highlights = data.highlight_count;
   if (data.joined_count !== undefined) room.joined = data.joined_count;
 
@@ -446,7 +447,17 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   const live = timeline.slice(Math.max(0, timeline.length - (data.num_live ?? (data.initial ? 0 : timeline.length))));
   if (!room.invite) {
     countMentions(id, live);
-    notify(id, live.filter((event) => !known.has(event.event_id!)));
+    const arrived = live.filter((event) => !known.has(event.event_id!));
+    const tail = loaded?.events.findLast((event) => !event.status);
+    const hidden =
+      data.limited &&
+      !data.initial &&
+      data.prev_batch &&
+      tail &&
+      room.highlights > highlighted &&
+      !arrived.some((event) => actionsFor(id, event).highlight);
+    if (hidden) void notifyGap(id, data.prev_batch!, known, tail.ts, arrived);
+    else notify(id, arrived);
   }
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
@@ -1312,6 +1323,12 @@ function notify(roomId: string, events: RawEvent[]) {
     highlight: ringing.some(({ actions }) => actions.highlight),
     sound: ringing.some(({ actions }) => actions.sound),
   });
+}
+
+async function notifyGap(roomId: string, from: string, known: Set<string>, since: number, arrived: RawEvent[]) {
+  const { chunk } = await messages(roomId, from, "b").catch(() => ({ chunk: [] as RawEvent[] }));
+  const end = chunk.findIndex((event) => known.has(event.event_id!) || (event.origin_server_ts ?? 0) < since);
+  notify(roomId, [...chunk.slice(0, end < 0 ? undefined : end).reverse(), ...arrived]);
 }
 
 function forgetMentions(roomId: string, eventId: string) {
