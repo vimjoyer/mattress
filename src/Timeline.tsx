@@ -127,6 +127,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   const timeline = () => state.timelines[props.roomId];
   const room = () => state.rooms[props.roomId];
   const history = () => state.history[props.roomId];
+  const active = () => roomId() === props.roomId;
   const all = () => unwrap(history()?.events ?? timeline()?.events ?? []);
   const atStart = () => {
     const current = history();
@@ -235,7 +236,7 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const fillOrLoad = () => {
     cancelAnimationFrame(growing);
-    if (!scroller || roomId() !== props.roomId) return;
+    if (!scroller || !active()) return;
     const current = history();
     const above = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
     if (!current && scroller.scrollTop > -2 && above > windowMargin + scroller.clientHeight) {
@@ -265,7 +266,7 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const rejoinLive = () => {
     const current = history();
-    if (!current || seeking()) return;
+    if (!current || seeking() || !active()) return;
     const live = new Set(timeline()?.events.map((event) => event.id));
     if (current.after && !current.events.some((event) => live.has(event.id))) return;
     const element = topRow();
@@ -284,7 +285,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   const readLatest = () => {
     const last = timeline()?.events.at(-1);
     const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
-    if (!last || roomId() !== props.roomId || history() || readPaused || unseen || scroller.scrollTop <= -80) return;
+    if (!last || !active() || history() || readPaused || unseen || scroller.scrollTop <= -80) return;
     reading = true;
     markRead(props.roomId, last.id);
   };
@@ -383,10 +384,10 @@ export function Timeline(props: { roomId: string; name: string }) {
   );
   createEffect(on(() => events()[first()]?.id, restoreAnchor, { defer: true }));
   createEffect(on(() => all().at(-1)?.id, restoreAnchor, { defer: true }));
-  createEffect(on([() => all().at(-1)?.id, () => timeline()?.events[0]?.id], rejoinLive, { defer: true }));
+  createEffect(on([() => all().at(-1)?.id, () => timeline()?.events[0]?.id, active], rejoinLive, { defer: true }));
   createEffect(
     on(
-      [() => all().length, () => roomId() === props.roomId],
+      [() => all().length, active],
       () => {
         const frame = requestAnimationFrame(() => {
           fillOrLoad();
@@ -416,7 +417,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       if (offset < 0) scroller.scrollTop += offset;
     }),
   );
-  createEffect(on([() => timeline()?.events.at(-1)?.id, () => roomId() === props.roomId], readLatest));
+  createEffect(on([() => timeline()?.events.at(-1)?.id, active], readLatest));
   const editTarget = () => editPreview()?.eventId ?? editing()?.id;
   createComputed(
     on(editTarget, (id) => {
