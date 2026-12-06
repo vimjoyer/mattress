@@ -67,6 +67,7 @@ type SyncResponse = {
 
 type RoomState = {
   state: Map<string, RawEvent>;
+  calls: Map<string, RawEvent>;
   heroes: Hero[];
   name?: string;
   avatar?: string;
@@ -441,7 +442,9 @@ function buildRoom(id: string, room: RoomState): Room {
   const children = [...room.state.values()]
     .filter((event) => event.type === "m.space.child" && event.content?.via?.length)
     .map((event) => event.state_key!);
-  const call = callMembers([...room.state.values()], Date.now());
+  const call = callMembers([...room.calls.values()], Date.now(), (userId) =>
+    ["leave", "ban"].includes(members.get(id)?.get(userId)?.membership ?? ""),
+  );
   if (call.expires) callExpiries.set(id, call.expires);
   else callExpiries.delete(id);
   return {
@@ -482,6 +485,7 @@ function buildRoom(id: string, room: RoomState): Room {
 function applyRoom(id: string, data: SyncRoom): Room | undefined {
   const room: RoomState = (!data.initial && roomStates.get(id)) || {
     state: new Map(),
+    calls: new Map(),
     heroes: [],
     dm: false,
     bump: 0,
@@ -496,7 +500,10 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     ...(data.required_state ?? []),
     ...timeline.filter((event) => event.state_key !== undefined),
   ];
-  for (const event of stateEvents) room.state.set(stateKey(event.type, event.state_key), event);
+  for (const event of stateEvents) {
+    if (event.type === callMemberType) room.calls.set(event.state_key!, event);
+    else room.state.set(stateKey(event.type, event.state_key), event);
+  }
   if (data.heroes) room.heroes = data.heroes;
   if (data.name !== undefined) room.name = data.name;
   if (data.avatar !== undefined) room.avatar = data.avatar;
@@ -1649,7 +1656,7 @@ async function request(id: number, method: string, path: string, body: unknown) 
 async function fetchJson(id: number, url: string) {
   try {
     const response = await fetch(url);
-    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    if (!response.ok) throw new MatrixError(response.status, "M_UNKNOWN", `Request failed (${response.status})`);
     post({ type: "requested", id, result: await response.json() });
   } catch (error) {
     post({ type: "requested", id, ...failure(error, "Request failed") });
@@ -1783,12 +1790,22 @@ const calls: Calls = {
   async widgetSend(roomId, type, content, stateKey, delay) {
     const room = `/_matrix/client/v3/rooms/${encode(roomId)}`;
     const query = delay === undefined ? "" : `?org.matrix.msc4140.delay=${delay}`;
-    const [sentType, body] = stateKey === undefined ? await encryptFor(roomId, type, content) : [type, content];
-    const target = stateKey === undefined ? `send/${encode(sentType)}/${crypto.randomUUID()}` : `state/${encode(type)}/${encode(stateKey)}`;
+    const [target, body] =
+      stateKey !== undefined
+        ? [`state/${encode(type)}/${encode(stateKey)}`, content]
+        : type === "m.room.redaction"
+          ? [`redact/${encode(String(content.redacts))}/${crypto.randomUUID()}`, {}]
+          : await encryptFor(roomId, type, content).then(([sentType, sent]) => [
+              `send/${encode(sentType)}/${crypto.randomUUID()}`,
+              sent,
+            ]);
     return api(`${room}/${target}${query}`, { method: "PUT", body: JSON.stringify(body) });
   },
-  async sendToDevice(type, encrypted, messages) {
-    const body = encrypted ? await (await needOlm()).encryptToDevice(type, messages) : messages;
+  async sendToDevice(roomId, type, encrypted, messages) {
+    const members = new Set(rooms.get(roomId)?.call);
+    const recipients = Object.fromEntries(Object.entries(messages).filter(([userId]) => members.has(userId)));
+    if (!Object.keys(recipients).length) return;
+    const body = encrypted ? await (await needOlm()).encryptToDevice(type, recipients) : recipients;
     const sentType = encrypted ? "m.room.encrypted" : type;
     await api(`/_matrix/client/v3/sendToDevice/${encode(sentType)}/${crypto.randomUUID()}`, {
       method: "PUT",

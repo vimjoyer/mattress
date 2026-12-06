@@ -1,21 +1,71 @@
 import {
   ClientWidgetApi,
+  EventDirection,
   MatrixCapabilities,
   OpenIDRequestState,
   UpdateDelayedEventAction,
   Widget,
   WidgetDriver,
+  WidgetEventCapability,
   type IOpenIDUpdate,
   type IRoomEvent,
+  type IRtcLivekitDelegateDelayedLeaveFromWidgetRequestData,
+  type IRtcLivekitGetTokenFromWidgetRequestData,
+  type IRtcLivekitGetTokenFromWidgetResponseData,
   type SimpleObservable,
 } from "matrix-widget-api";
 import { MatrixError } from "./matrix/api";
 import { call as rpc, callApi } from "./matrix/client";
+import { mediaUrl } from "./matrix/media";
+import { callMemberType } from "./matrix/rtc";
 import { session } from "./matrix/session";
-import { rtcTransports } from "./widget";
+import { rtcTransports, serverFeatures } from "./callState";
 
-const timeline = "org.matrix.msc2762.timeline:";
-const eventCapability = /^org\.matrix\.(msc2762\.(send|receive)\.|msc3819\.(send|receive)\.to_device:)/;
+const receivedState = [
+  "m.room.create",
+  "m.room.name",
+  "m.room.member",
+  "m.room.encryption",
+  "org.matrix.msc3401.call",
+  "org.matrix.msc4143.rtc.slot",
+  "io.element.functional_members",
+  callMemberType,
+];
+const sentEvents = ["org.matrix.msc4075.call.notify", "org.matrix.msc4075.rtc.notification"];
+const sharedEvents = [
+  "io.element.call.encryption_keys",
+  "io.element.call.reaction",
+  "org.matrix.rageshake_request",
+  "org.matrix.msc4310.rtc.decline",
+  "org.matrix.msc4143.rtc.member",
+  "m.rtc.decline",
+  "m.rtc.member",
+  "m.reaction",
+  "m.room.redaction",
+];
+const toDevice = ["io.element.call.encryption_keys", "m.rtc.encryption_key"];
+
+function allowed(roomId: string, userId: string, deviceId: string, delayed: boolean) {
+  const { Send, Receive } = EventDirection;
+  const keys = [userId, `_${userId}_${deviceId}`, `_${userId}_${deviceId}_m.call`, `${userId}_${deviceId}`, `${userId}_${deviceId}_m.call`];
+  return new Set<string>([
+    MatrixCapabilities.AlwaysOnScreen,
+    MatrixCapabilities.MSC4039DownloadFile,
+    MatrixCapabilities.MSC4515RtcTransports,
+    MatrixCapabilities.MSC4533RtcLivekitGetToken,
+    MatrixCapabilities.MSC4533RtcLivekitDelegateDelayedLeave,
+    ...(delayed ? [MatrixCapabilities.MSC4157SendDelayedEvent, MatrixCapabilities.MSC4157UpdateDelayedEvent] : []),
+    `org.matrix.msc2762.timeline:${roomId}`,
+    ...receivedState.map((type) => WidgetEventCapability.forStateEvent(Receive, type).raw),
+    ...keys.map((key) => WidgetEventCapability.forStateEvent(Send, callMemberType, key).raw),
+    ...[...sentEvents, ...sharedEvents].map((type) => WidgetEventCapability.forRoomEvent(Send, type).raw),
+    ...sharedEvents.map((type) => WidgetEventCapability.forRoomEvent(Receive, type).raw),
+    ...toDevice.flatMap((type) => [Send, Receive].map((way) => WidgetEventCapability.forToDeviceEvent(way, type).raw)),
+  ]);
+}
+
+const livekitPath = async (endpoint: string) =>
+  `${(await serverFeatures())["org.matrix.msc4195.stable"] ? "/_matrix/client/v1" : "/_matrix/client/unstable/io.element.msc4195"}/rtc/livekit/${endpoint}`;
 
 class Driver extends WidgetDriver {
   private state?: Promise<IRoomEvent[]>;
@@ -25,23 +75,10 @@ class Driver extends WidgetDriver {
   }
 
   async validateCapabilities(requested: Set<string>) {
-    const versions = await callApi<{ unstable_features?: Record<string, boolean> }>(
-      "GET",
-      "/_matrix/client/versions",
-    ).catch(() => ({}) as { unstable_features?: Record<string, boolean> });
-    const extra: string[] = [
-      MatrixCapabilities.AlwaysOnScreen,
-      MatrixCapabilities.MSC4515RtcTransports,
-      ...(versions.unstable_features?.["org.matrix.msc4140"]
-        ? [MatrixCapabilities.MSC4157SendDelayedEvent, MatrixCapabilities.MSC4157UpdateDelayedEvent]
-        : []),
-    ];
-    return new Set(
-      [...requested].filter(
-        (capability) =>
-          capability === timeline + this.roomId || eventCapability.test(capability) || extra.includes(capability),
-      ),
-    );
+    const { userId, deviceId } = session()!;
+    const features = await serverFeatures().catch((): Record<string, boolean> => ({}));
+    const granted = allowed(this.roomId, userId, deviceId, !!features["org.matrix.msc4140"]);
+    return new Set([...requested].filter((capability) => granted.has(capability)));
   }
 
   async sendEvent(type: string, content: unknown, stateKey?: string | null, roomId?: string | null) {
@@ -74,7 +111,7 @@ class Driver extends WidgetDriver {
   sendScheduledDelayedEvent = (delayId: string) => this.updateDelayed(delayId, UpdateDelayedEventAction.Send);
 
   async sendToDevice(type: string, encrypted: boolean, messages: Record<string, Record<string, object>>) {
-    await rpc("sendToDevice", type, encrypted, messages);
+    await rpc("sendToDevice", this.roomId, type, encrypted, messages);
   }
 
   async readRoomState(roomId: string, type: string, stateKey: string | undefined) {
@@ -104,6 +141,21 @@ class Driver extends WidgetDriver {
 
   async getRtcTransports() {
     return { rtc_transports: await rtcTransports() };
+  }
+
+  async getRtcLivekitToken(data: IRtcLivekitGetTokenFromWidgetRequestData) {
+    return callApi<IRtcLivekitGetTokenFromWidgetResponseData>("POST", await livekitPath("get_token"), data);
+  }
+
+  async delegateRtcLivekitDelayedLeave(data: IRtcLivekitDelegateDelayedLeaveFromWidgetRequestData) {
+    await callApi("POST", await livekitPath("delegate_delayed_leave"), data);
+    return {};
+  }
+
+  async downloadFile(contentUri: string) {
+    const url = await mediaUrl(contentUri);
+    if (!url) throw new Error("Couldn't download the file");
+    return { file: await (await fetch(url)).blob() };
   }
 
   getKnownRooms() {

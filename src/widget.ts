@@ -1,56 +1,14 @@
-import { createSignal } from "solid-js";
-import { createStore } from "solid-js/store";
-import type { ClientWidgetApi, IRoomEvent, IRtcTransport, IWidgetApiRequest } from "matrix-widget-api";
-import { serverOf } from "./address";
-import { callApi, fetchJson, onRtc, state, watchCall } from "./matrix/client";
+import type { ClientWidgetApi, IRoomEvent, IWidgetApiRequest } from "matrix-widget-api";
+import { call, callHost, idle, setCall } from "./callState";
+import { onRtc, state, watchCall } from "./matrix/client";
 import { session } from "./matrix/session";
 
 type Controls = { setAudioEnabled: (enabled: boolean) => void };
 
-const idle = { roomId: undefined as string | undefined, joined: false, audio: true, video: false, deafened: false, sharing: false };
-const [call, setCall] = createStore({ ...idle });
-const [livekit, setLivekit] = createSignal(true);
-
-export { call, livekit };
-
-const transports = new Map<string, Promise<IRtcTransport[]>>();
-
-const listed = (load: Promise<Record<string, IRtcTransport[] | undefined>>, key: string) =>
-  load.then(
-    (body) => body[key] ?? [],
-    (): IRtcTransport[] => [],
-  );
-
-async function discover(userId: string) {
-  const stable = await listed(callApi("GET", "/_matrix/client/v1/rtc/transports"), "transports");
-  if (stable.length) return stable;
-  const unstable = await listed(
-    callApi("GET", "/_matrix/client/unstable/org.matrix.msc4143/rtc/transports"),
-    "rtc_transports",
-  );
-  if (unstable.length) return unstable;
-  return listed(fetchJson(`https://${serverOf(userId)}/.well-known/matrix/client`), "org.matrix.msc4143.rtc_foci");
-}
-
-export function rtcTransports() {
-  const userId = session()!.userId;
-  const known = transports.get(userId) ?? discover(userId);
-  transports.set(userId, known);
-  return known;
-}
-
-export async function checkLivekit() {
-  const found = (await rtcTransports()).some((transport) => transport.type === "livekit");
-  setLivekit(found);
-  return found;
-}
-let host: HTMLElement | undefined;
 let frame: HTMLIFrameElement | undefined;
 let api: ClientWidgetApi | undefined;
 let observer: MutationObserver | undefined;
 let micBeforeDeafen = true;
-
-export const setCallHost = (element: HTMLElement) => (host = element);
 
 const shareButton = () =>
   frame?.contentDocument?.querySelector<HTMLButtonElement>('[data-testid="incall_screenshare"]') ?? undefined;
@@ -80,6 +38,7 @@ function intent(roomId: string) {
 
 export async function joinCall(roomId: string) {
   const current = session();
+  const host = callHost();
   if (!host || !current || call.roomId === roomId) return;
   await leaveCall();
   const { connect } = await import("./driver");
@@ -157,7 +116,7 @@ onRtc((event) => {
   if (!api) return;
   if (event.type === "toDevice") {
     for (const { event: message, encrypted } of event.events)
-      void api.feedToDevice(message, encrypted).catch(() => {});
+      if (message.content?.room_id === call.roomId) void api.feedToDevice(message, encrypted).catch(() => {});
     return;
   }
   if (event.roomId !== call.roomId) return;

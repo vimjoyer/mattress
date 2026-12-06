@@ -202,7 +202,12 @@ export type Calls = {
     stateKey?: string,
     delay?: number,
   ) => Promise<{ event_id?: string; delay_id?: string }>;
-  sendToDevice: (type: string, encrypted: boolean, messages: Record<string, Record<string, object>>) => Promise<void>;
+  sendToDevice: (
+    roomId: string,
+    type: string,
+    encrypted: boolean,
+    messages: Record<string, Record<string, object>>,
+  ) => Promise<void>;
 };
 
 export type Snapshot = {

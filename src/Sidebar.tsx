@@ -111,7 +111,8 @@ function RoomItem(props: { room: Room }) {
           roomMenu(props.room, event.clientX, event.clientY);
         }}
         onClick={(event) => {
-          if (!event.defaultPrevented && props.room.voice && !props.room.invite) void startCall(props.room.id);
+          if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          if (props.room.voice && !props.room.invite) void startCall(props.room.id);
         }}
         draggable={false}
       >

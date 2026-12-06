@@ -1,35 +1,17 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import {
-  HeadphoneOff,
-  Headphones,
-  Mic,
-  MicOff,
-  Phone,
-  PhoneOff,
-  ScreenShare,
-  ScreenShareOff,
-  Video,
-  VideoOff,
-} from "lucide-solid";
+import { createEffect, createSignal, For, lazy, onCleanup, onMount, Show } from "solid-js";
+import { Phone } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import {
-  call,
-  canShareScreen,
-  checkLivekit,
-  endCall,
-  joinCall,
-  leaveCall,
-  livekit,
-  setCallHost,
-  toggleCamera,
-  toggleDeafen,
-  toggleMic,
-  toggleScreenShare,
-} from "./widget";
+import { call, checkLivekit, livekit, setCallHost } from "./callState";
 import { loadMembers, memberOf, state } from "./matrix/client";
+import { callMemberType } from "./matrix/rtc";
+import { session } from "./matrix/session";
 import { goToRoom } from "./nav";
+import { canSendState } from "./Profile";
 import { EmojiText } from "./Twemoji";
 import "./Call.css";
+
+const loadWidget = () => import("./widget");
+const CallBarPanel = lazy(() => import("./CallBar").then((module) => ({ default: module.CallBar })));
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 
@@ -38,13 +20,19 @@ const [callChat, setCallChat] = createSignal(false);
 
 export { callChat, setCallChat };
 
-const noServer = "Your server doesn't support calls";
+const allowed = (roomId: string) => canSendState(state.rooms[roomId], session()?.userId ?? "", callMemberType);
 
-export const canJoin = (roomId: string) => livekit() || !!state.rooms[roomId]?.call?.length;
+const blocked = (roomId: string) =>
+  !allowed(roomId)
+    ? "You can't join calls in this room"
+    : livekit() || state.rooms[roomId]?.call?.length
+      ? undefined
+      : "Your server doesn't support calls";
 
 export async function startCall(roomId: string) {
   setCallChat(false);
-  if (state.rooms[roomId]?.call?.length || (await checkLivekit())) await joinCall(roomId);
+  if (!allowed(roomId)) return;
+  if (state.rooms[roomId]?.call?.length || (await checkLivekit())) await (await loadWidget()).joinCall(roomId);
 }
 
 export function showCall() {
@@ -52,24 +40,35 @@ export function showCall() {
   goToRoom(call.roomId);
 }
 
+const hangUp = () => call.roomId && void loadWidget().then((widget) => widget.endCall());
+
 export function CallHost() {
-  onCleanup(endCall);
+  createEffect(() => call.roomId && !state.rooms[call.roomId] && hangUp());
+  onCleanup(hangUp);
   return <div class="call-frame" classList={{ shown: slotted() }} ref={setCallHost} />;
 }
 
-function People(props: { roomId: string; size: number }) {
+function People(props: { roomId: string; size: number; max: number }) {
   createEffect(() => state.rooms[props.roomId]?.call?.length && loadMembers(props.roomId));
+  const users = () => state.rooms[props.roomId]?.call ?? [];
   return (
-    <For each={state.rooms[props.roomId]?.call ?? []}>
-      {(userId) => (
-        <Avatar
-          id={userId}
-          name={memberOf(props.roomId, userId).name || localpart(userId)}
-          mxc={memberOf(props.roomId, userId).avatar}
-          size={props.size}
-        />
-      )}
-    </For>
+    <span class="call-stack">
+      <For each={users().slice(0, props.max)}>
+        {(userId) => (
+          <Avatar
+            id={userId}
+            name={memberOf(props.roomId, userId).name || localpart(userId)}
+            mxc={memberOf(props.roomId, userId).avatar}
+            size={props.size}
+          />
+        )}
+      </For>
+      <Show when={users().length > props.max}>
+        <span class="call-more" style={{ "--size": `${props.size}px` }}>
+          +{users().length - props.max}
+        </span>
+      </Show>
+    </span>
   );
 }
 
@@ -102,9 +101,9 @@ export function CallButton(props: { roomId: string }) {
     <button
       class="icon-button"
       onClick={() => void startCall(props.roomId)}
-      disabled={!canJoin(props.roomId)}
+      disabled={!!blocked(props.roomId)}
       aria-label={state.rooms[props.roomId]?.call?.length ? "Join call" : "Start call"}
-      title={canJoin(props.roomId) ? (state.rooms[props.roomId]?.call?.length ? "Join call" : "Start call") : noServer}
+      title={blocked(props.roomId) ?? (state.rooms[props.roomId]?.call?.length ? "Join call" : "Start call")}
     >
       <Phone size={20} />
     </button>
@@ -115,10 +114,16 @@ export function JoinBar(props: { roomId: string }) {
   return (
     <Show when={state.rooms[props.roomId]?.call?.length && call.roomId !== props.roomId}>
       <div class="join-bar">
-        <span class="call-stack">
-          <People roomId={props.roomId} size={24} />
+        <span class="join-bar-people">
+          <People roomId={props.roomId} size={24} max={3} />
+          <span class="join-bar-count">{state.rooms[props.roomId]?.call?.length} in call</span>
         </span>
-        <button class="button primary" onClick={() => void startCall(props.roomId)}>
+        <button
+          class="button primary"
+          onClick={() => void startCall(props.roomId)}
+          disabled={!!blocked(props.roomId)}
+          title={blocked(props.roomId)}
+        >
           <Phone size={16} />
           Join
         </button>
@@ -134,14 +139,12 @@ export function CallView(props: { roomId: string }) {
       when={call.roomId === props.roomId}
       fallback={
         <div class="call-idle">
-          <span class="call-stack">
-            <People roomId={props.roomId} size={56} />
-          </span>
+          <People roomId={props.roomId} size={56} max={5} />
           <button
             class="button primary"
             onClick={() => void startCall(props.roomId)}
-            disabled={!canJoin(props.roomId)}
-            title={canJoin(props.roomId) ? undefined : noServer}
+            disabled={!!blocked(props.roomId)}
+            title={blocked(props.roomId)}
           >
             <Phone size={18} />
             Join call
@@ -161,79 +164,9 @@ export function CallView(props: { roomId: string }) {
 }
 
 export function CallBar() {
-  const room = () => (call.roomId ? state.rooms[call.roomId] : undefined);
   return (
-    <Show when={room()}>
-      {(current) => (
-        <section class="call-bar" aria-label="Call">
-          <div class="call-bar-head">
-            <button class="call-bar-room" onClick={showCall} title="Show call">
-              <span class="call-bar-status" classList={{ live: call.joined }}>
-                {call.joined ? "Connected" : "Connecting"}
-              </span>
-              <span class="call-bar-name">
-                <EmojiText text={current().name} />
-              </span>
-            </button>
-            <button class="icon-button call-leave" onClick={() => void leaveCall()} aria-label="Leave" title="Leave">
-              <PhoneOff size={18} />
-            </button>
-          </div>
-          <div class="call-bar-controls">
-            <button
-              class="icon-button"
-              classList={{ off: !call.audio }}
-              onClick={toggleMic}
-              aria-label={call.audio ? "Mute" : "Unmute"}
-              aria-pressed={!call.audio}
-              title={call.audio ? "Mute" : "Unmute"}
-            >
-              <Show when={call.audio} fallback={<MicOff size={18} />}>
-                <Mic size={18} />
-              </Show>
-            </button>
-            <button
-              class="icon-button"
-              classList={{ off: call.deafened }}
-              onClick={toggleDeafen}
-              aria-label={call.deafened ? "Undeafen" : "Deafen"}
-              aria-pressed={call.deafened}
-              title={call.deafened ? "Undeafen" : "Deafen"}
-            >
-              <Show when={call.deafened} fallback={<Headphones size={18} />}>
-                <HeadphoneOff size={18} />
-              </Show>
-            </button>
-            <button
-              class="icon-button"
-              classList={{ active: call.video }}
-              onClick={toggleCamera}
-              aria-label={call.video ? "Turn off camera" : "Turn on camera"}
-              aria-pressed={call.video}
-              title={call.video ? "Turn off camera" : "Turn on camera"}
-            >
-              <Show when={call.video} fallback={<VideoOff size={18} />}>
-                <Video size={18} />
-              </Show>
-            </button>
-            <Show when={canShareScreen()}>
-              <button
-                class="icon-button"
-                classList={{ active: call.sharing }}
-                onClick={toggleScreenShare}
-                disabled={!call.joined}
-                aria-label={call.sharing ? "Stop sharing" : "Share screen"}
-                aria-pressed={call.sharing}
-                title={call.sharing ? "Stop sharing" : "Share screen"}
-              >
-                <Show when={call.sharing} fallback={<ScreenShare size={18} />}>
-                  <ScreenShareOff size={18} />
-                </Show>
-              </button>
-            </Show>
-          </div>
-        </section>
-      )}
+    <Show when={call.roomId}>
+      <CallBarPanel />
     </Show>
   );
 }

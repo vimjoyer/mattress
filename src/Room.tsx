@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { AudioLines, Check, ChevronLeft, Lock, MessageSquare, Settings, UserPlus, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { call } from "./widget";
+import { call } from "./callState";
 import { CallButton, callChat, CallView, JoinBar, setCallChat } from "./Call";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
