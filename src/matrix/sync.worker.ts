@@ -72,7 +72,7 @@ type RoomState = {
   joined: number;
 };
 
-const listState = [
+const listState = (userId: string) => [
   ["m.room.create", ""],
   ["m.room.name", ""],
   ["m.room.avatar", ""],
@@ -80,12 +80,12 @@ const listState = [
   ["m.room.topic", ""],
   ["m.room.encryption", ""],
   ["m.room.tombstone", ""],
-  ["m.room.member", "$ME"],
+  ["m.room.member", userId],
   ["m.space.child", "*"],
 ];
 
-const roomState = [
-  ...listState,
+const roomState = (userId: string) => [
+  ...listState(userId),
   ["m.room.member", "$LAZY"],
   ["m.room.power_levels", ""],
   ["m.room.history_visibility", ""],
@@ -731,9 +731,9 @@ async function syncLoop() {
     controller = new AbortController();
     const body = {
       conn_id: "mattress",
-      lists: { all: { ranges: [[0, range]], timeline_limit: 1, required_state: listState } },
+      lists: { all: { ranges: [[0, range]], timeline_limit: 1, required_state: listState(session.userId) } },
       room_subscriptions: openRoom
-        ? { [openRoom]: { timeline_limit: 30, required_state: roomState } }
+        ? { [openRoom]: { timeline_limit: 30, required_state: roomState(session.userId) } }
         : {},
       extensions: {
         account_data: { enabled: true, lists: ["*"], rooms: ["*"] },
