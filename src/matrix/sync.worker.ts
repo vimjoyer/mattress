@@ -645,12 +645,15 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   applyUserPacks(response.extensions?.account_data?.global ?? []);
   applyIgnored(response.extensions?.account_data?.global ?? []);
   if (applyDirect(response.extensions?.account_data?.global ?? [])) {
-    for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
+    for (const [id, state] of roomStates) if (rooms.has(id)) changed.push(buildRoom(id, state));
   }
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     seen.add(id);
     const room = applyRoom(id, data);
-    if (!room) leaving.delete(id);
+    if (!room) {
+      leaving.delete(id);
+      roomStates.delete(id);
+    }
     if (room && leaving.has(id)) continue;
     if (room) {
       rooms.set(id, room);
@@ -661,7 +664,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   }
   for (const id of tagged) {
     const state = roomStates.get(id);
-    if (!state || response.rooms?.[id]) continue;
+    if (!state || !rooms.has(id) || response.rooms?.[id]) continue;
     const room = buildRoom(id, state);
     rooms.set(id, room);
     changed.push(room);
@@ -675,6 +678,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
 }
 
 function pruneUnseen(seen: Set<string>) {
+  for (const id of roomStates.keys()) if (!seen.has(id)) roomStates.delete(id);
   const removed = [...rooms.keys()].filter((id) => !seen.has(id));
   if (!removed.length) return;
   for (const id of removed) {
@@ -694,7 +698,16 @@ async function syncLoop() {
   let fresh = true;
   let pruned = false;
   let failures = 0;
+  let listed = 0;
   const seen = new Set<string>();
+  const restart = () => {
+    pos = undefined;
+    fresh = true;
+    pruned = false;
+    seen.clear();
+    rosters.clear();
+    void olm?.resync().catch(() => {});
+  };
   setStatus("connecting");
   await olmReady;
   void olm?.resync().catch(() => {});
@@ -738,6 +751,12 @@ async function syncLoop() {
       setStatus("live");
       backoff = 1000;
       const count = response.lists?.all?.count ?? 0;
+      const dropped = pruned && count < listed;
+      listed = count;
+      if (dropped) {
+        restart();
+        continue;
+      }
       fresh = range < count - 1;
       if (fresh) range = Math.min(count - 1, (range + 1) * 4 - 1);
       else if (!pruned) {
@@ -754,12 +773,7 @@ async function syncLoop() {
         return;
       }
       if (error instanceof MatrixError && error.errcode === "M_UNKNOWN_POS") {
-        pos = undefined;
-        fresh = true;
-        pruned = false;
-        seen.clear();
-        rosters.clear();
-        void olm?.resync().catch(() => {});
+        restart();
         continue;
       }
       setStatus("offline");
@@ -1493,6 +1507,7 @@ async function membership(roomId: string, action: "join" | "leave") {
   }
   try {
     await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" });
+    if (action === "leave") leaving.delete(roomId);
   } catch (error) {
     pending.delete(roomId);
     if (state && invite !== undefined) state.invite = invite;
