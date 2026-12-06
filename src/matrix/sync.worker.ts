@@ -16,6 +16,7 @@ import type {
   Receipt,
   RemoteFile,
   Room,
+  Snapshot,
   Status,
   Timeline,
   TimelineEvent,
@@ -137,7 +138,7 @@ const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
 const stateKey = (type: string, key = "") => `${type}\u0000${key}`;
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
-const cacheKey = (kind: string, id = "") => `${kind}:${session.userId}:${session.deviceId}:${id}`;
+const cacheKey = (...path: string[]) => [session.userId, session.deviceId, ...path];
 
 const expired = (error: unknown) => error instanceof MatrixError && error.errcode === "M_UNKNOWN_TOKEN";
 
@@ -260,7 +261,7 @@ function touch(kind: Cached, roomId: string) {
   dirty.set(kind, (dirty.get(kind) ?? new Set()).add(roomId));
   cacheTimer ??= setTimeout(() => {
     const entries = [...dirty].flatMap(([kind, ids]) =>
-      [...ids].map((id): [string, unknown] => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
+      [...ids].map((id): [string[], unknown] => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
     );
     dirty.clear();
     cacheTimer = undefined;
@@ -1631,8 +1632,25 @@ async function call(id: number, name: keyof Calls, args: unknown[]) {
 
 const readCached = <T>(kind: Cached) => readCacheEntries<T>(cacheKey(kind)).catch((): [string, T][] => []);
 
+async function migrateSnapshot() {
+  const key = `state:${session.userId}:${session.deviceId}`;
+  const snapshot = await readCache<Snapshot>(key);
+  if (!snapshot) return;
+  await updateCache([
+    [key, undefined],
+    [cacheKey("profile"), snapshot.profile],
+    ...snapshot.rooms.flatMap((room): [string[], unknown][] => [
+      [cacheKey("room", room.id), room],
+      [cacheKey("timeline", room.id), snapshot.timelines[room.id]],
+      [cacheKey("members", room.id), snapshot.members[room.id]],
+      [cacheKey("receipts", room.id), snapshot.receipts?.[room.id]],
+    ]),
+  ]);
+}
+
 async function start(next: Session) {
   session = next;
+  await migrateSnapshot().catch(() => {});
   const [cachedRooms, cachedTimelines, cachedMembers, cachedReceipts, cachedProfile] = await Promise.all([
     readCached<Room>("room"),
     readCached<Timeline>("timeline"),
@@ -1640,7 +1658,7 @@ async function start(next: Session) {
     readCached<Record<string, Receipt>>("receipts"),
     readCache<Member>(cacheKey("profile")).catch(() => undefined),
   ]);
-  if (cachedRooms.length) {
+  if (cachedRooms.length || cachedProfile) {
     for (const [id, room] of cachedRooms) rooms.set(id, room);
     for (const [id, timeline] of cachedTimelines) timelines.set(id, timeline);
     for (const [id, map] of cachedMembers) members.set(id, new Map(Object.entries(map)));
