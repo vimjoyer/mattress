@@ -16,7 +16,7 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const glob = (pattern: string) => escape(pattern).replace(/\\\*/g, ".*").replace(/\\\?/g, ".");
 
 const inWords = (pattern: string, text: string) =>
-  new RegExp(`(?<![A-Za-z0-9_])(?:${pattern})(?![A-Za-z0-9_])`, "i").test(text);
+  new RegExp(`(?<![A-Za-z0-9_])(?:${pattern})(?![A-Za-z0-9_])`, "is").test(text);
 
 const property = (event: Record<string, unknown>, key: string) =>
   key
@@ -42,7 +42,7 @@ function matches(condition: Condition, event: Record<string, unknown>, context: 
       if (typeof value !== "string" || condition.pattern === undefined) return false;
       return condition.key === "content.body"
         ? inWords(glob(condition.pattern), value)
-        : new RegExp(`^(?:${glob(condition.pattern)})$`, "i").test(value);
+        : new RegExp(`^(?:${glob(condition.pattern)})$`, "is").test(value);
     case "event_property_is":
       return value === condition.value;
     case "event_property_contains":
