@@ -264,7 +264,7 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const rejoinLive = () => {
     const current = history();
-    if (!current) return;
+    if (!current || seeking()) return;
     const live = new Set(timeline()?.events.map((event) => event.id));
     if (current.after && !current.events.some((event) => live.has(event.id))) return;
     const element = topRow();
@@ -304,8 +304,9 @@ export function Timeline(props: { roomId: string; name: string }) {
     } else if (index >= 0 && index < first()) {
       showFrom(index - 20);
       requestAnimationFrame(seek);
-    } else if (byId().has(id) && !history()) {
+    } else if (byId().has(id)) {
       setSeeking(undefined);
+      requested = undefined;
     } else if (requested !== id) {
       requested = id;
       loadContext(props.roomId, id);
