@@ -6,6 +6,7 @@ import { readCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
 import { pushActions } from "./mentions";
 import { applyTimeline } from "./timeline";
+import { reduce, type Arrival, type RoomUnread, type Seen, type UnreadFact } from "./unread";
 import type {
   Calls,
   Emote,
@@ -117,7 +118,7 @@ const rooms = new Map<string, Room>();
 const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
 const receipts = new Map<string, Map<string, Receipt>>();
-const readPoints = new Map<string, { eventId: string; ts: number }>();
+const unreads = new Map<string, RoomUnread>();
 const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
 const presences = new Map<string, Presence>();
@@ -127,8 +128,6 @@ let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const joining = new Set<string>();
 const leaving = new Set<string>();
 const markedUnread = new Set<string>();
-const mentioned = new Map<string, Set<string>>();
-const alerted = new Map<string, boolean>();
 let alerts: (() => void)[] | undefined;
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
 const readSending = new Set<string>();
@@ -246,6 +245,7 @@ function scheduleCache() {
       profile,
       members: Object.fromEntries([...members].map(([id, map]) => [id, Object.fromEntries(map)])),
       receipts: Object.fromEntries([...receipts].map(([id, map]) => [id, Object.fromEntries(map)])),
+      unread: Object.fromEntries(unreads),
       timelines: Object.fromEntries(
         [...timelines].map(([id, timeline]) => {
           const events = timeline.events.filter((event) => !event.status || durable.has(event.txnId!));
@@ -266,9 +266,24 @@ function scheduleCache() {
 }
 
 function applyOp(roomId: string, op: TimelineOp) {
-  timelines.set(roomId, applyTimeline(timelines.get(roomId), op));
+  const timeline = applyTimeline(timelines.get(roomId), op);
+  timelines.set(roomId, timeline);
   post({ type: "timeline", roomId, op });
   scheduleCache();
+  const ids = new Set(op.events.map((event) => event.id));
+  const sent = timeline.events.filter((event) => !event.status);
+  const first = sent.findIndex((event) => ids.has(event.id));
+  const last = sent.findLastIndex((event) => ids.has(event.id));
+  if (first >= 0) track(roomId, { type: "order", events: sent.slice(Math.max(0, first - 1), last + 2) });
+}
+
+function track(roomId: string, fact: UnreadFact) {
+  const before = unreads.get(roomId)?.mentions.length ?? 0;
+  const { room, alerts } = reduce(unreads.get(roomId), fact);
+  unreads.set(roomId, room);
+  scheduleCache();
+  if (room.mentions.length !== before) refresh(roomId);
+  return alerts;
 }
 
 function updateMembers(roomId: string, events: RawEvent[]) {
@@ -308,25 +323,9 @@ function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   const mine = changed.find(([userId]) => userId === session.userId);
-  if (mine) {
-    setReadPoint(roomId, mine[1].eventId);
-    forgetMentions(roomId, mine[1].eventId);
-  }
+  if (mine) track(roomId, { type: "receipt", id: mine[1].eventId });
   post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
   scheduleCache();
-}
-
-function setReadPoint(roomId: string, eventId: string) {
-  const event = timelines.get(roomId)?.events.find((event) => event.id === eventId);
-  if (event) readPoints.set(roomId, { eventId, ts: event.ts });
-}
-
-function unread(roomId: string, event: RawEvent) {
-  const receipt = receipts.get(roomId)?.get(session.userId)?.eventId;
-  const read = position(roomId, receipt);
-  if (read >= 0) return position(roomId, event.event_id) > read;
-  const point = readPoints.get(roomId);
-  return !point || point.eventId !== receipt || (event.origin_server_ts ?? 0) > point.ts;
 }
 
 function applyReceipts(rooms: Record<string, RawEvent>) {
@@ -366,7 +365,7 @@ function powerOf(room: RoomState) {
 }
 
 function buildRoom(id: string, room: RoomState): Room {
-  const highlights = room.highlights + (mentioned.get(id)?.size ?? 0);
+  const highlights = room.highlights + (unreads.get(id)?.mentions.length ?? 0);
   const content = (type: string, key = "") => room.state.get(stateKey(type, key))?.content;
   const others = room.heroes.filter((hero) => hero.user_id !== session.userId);
   const inviter = room.invite ? room.state.get(stateKey("m.room.member", session.userId))?.sender : undefined;
@@ -465,7 +464,6 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
 
   const live = timeline.slice(Math.max(0, timeline.length - (data.num_live ?? (data.initial ? 0 : timeline.length))));
   if (!room.invite) {
-    countMentions(id, live);
     const arrived = live.filter((event) => !known.has(event.event_id!));
     const tail = loaded?.events.findLast((event) => !event.status);
     const hidden =
@@ -475,7 +473,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
       tail &&
       room.highlights > highlighted &&
       !arrived.some((event) => actionsFor(id, event).highlight);
-    alert(hidden ? () => void notifyGap(id, data.prev_batch!, known, arrived) : () => notify(id, arrived));
+    alert(hidden ? () => void notifyGap(id, data.prev_batch!, known, timeline, arrived) : () => notify(id, arrived));
   }
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
@@ -651,18 +649,7 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   );
   if (!decrypted.length) return;
   applyOp(roomId, { mode: "append", events: decrypted.map(normalize) });
-  if (countMentions(roomId, decrypted)) refresh(roomId);
-  alert(() =>
-    notify(
-      roomId,
-      decrypted.filter(
-        (event) =>
-          event.type !== "m.room.encrypted" &&
-          alerted.get(event.event_id!) === false &&
-          Date.now() - (event.origin_server_ts ?? 0) < 120_000,
-      ),
-    ),
-  );
+  alert(() => notify(roomId, decrypted, true));
 }
 
 async function retryStrays(roomId: string, sessions?: Set<string>) {
@@ -754,6 +741,7 @@ function pruneUnseen(seen: Set<string>) {
   for (const id of removed) {
     rooms.delete(id);
     timelines.delete(id);
+    unreads.delete(id);
   }
   post({ type: "rooms", rooms: [], removed });
   scheduleCache();
@@ -1286,7 +1274,7 @@ const setMarkedUnread = (roomId: string, unread: boolean) =>
 
 async function markRead(roomId: string, eventId: string, hidden = false) {
   if (markedUnread.delete(roomId)) void setMarkedUnread(roomId, false);
-  mentioned.delete(roomId);
+  track(roomId, { type: "read", id: eventId });
   setReceipts(roomId, [[session.userId, { eventId, ts: Date.now() }]]);
   const state = roomStates.get(roomId);
   if (state) {
@@ -1327,37 +1315,31 @@ function actionsFor(roomId: string, event: RawEvent) {
   });
 }
 
-function countMentions(roomId: string, events: RawEvent[]) {
-  const fresh = events
-    .filter((event) => event.event_id && unread(roomId, event))
-    .map((event) => ({
-      id: event.event_id!,
-      hidden:
-        !!event.unsigned?.encrypted &&
-        !actionsFor(roomId, { ...event, type: "m.room.encrypted", content: event.unsigned.encrypted }).highlight,
-      actions: actionsFor(roomId, event),
-    }));
-  if (!fresh.length) return false;
-  const known = mentioned.get(roomId) ?? new Set<string>();
-  for (const { id, hidden, actions } of fresh) if (hidden && actions.highlight) known.add(id);
-  mentioned.set(roomId, known);
-  return true;
-}
-
 function alert(decide: () => void) {
   if (alerts) alerts.push(decide);
   else decide();
 }
 
-function notify(roomId: string, events: RawEvent[]) {
-  const receipt = receipts.get(roomId)?.get(session.userId)?.eventId;
-  const seen = events.findIndex((event) => event.event_id === receipt);
-  const checked = events
-    .filter((event, index) => !alerted.get(event.event_id!) && (seen < 0 ? unread(roomId, event) : index > seen))
-    .map((event) => ({ event, actions: actionsFor(roomId, event) }));
-  for (const { event, actions } of checked) alerted.set(event.event_id!, actions.notify);
-  for (const id of [...alerted.keys()].slice(0, -500)) alerted.delete(id);
-  const ringing = checked.filter(({ actions }) => actions.notify);
+const seen = (event: RawEvent): Seen => ({ id: event.event_id!, ts: event.origin_server_ts ?? 0 });
+
+function notify(roomId: string, events: RawEvent[], late = false) {
+  const checked = events.map((event) => ({ event, actions: actionsFor(roomId, event) }));
+  const arrivals = checked.map(
+    ({ event, actions }): Arrival => ({
+      ...seen(event),
+      notify: actions.notify,
+      mention:
+        actions.highlight &&
+        !!event.unsigned?.encrypted &&
+        !actionsFor(roomId, { ...event, type: "m.room.encrypted", content: event.unsigned.encrypted }).highlight,
+      encrypted: event.type === "m.room.encrypted",
+    }),
+  );
+  const alerts = track(
+    roomId,
+    late ? { type: "decrypted", events: arrivals, now: Date.now() } : { type: "live", events: arrivals },
+  );
+  const ringing = checked.filter(({ event }) => alerts.includes(event.event_id!));
   const last = ringing.at(-1);
   if (!last) return;
   post({
@@ -1369,18 +1351,11 @@ function notify(roomId: string, events: RawEvent[]) {
   });
 }
 
-async function notifyGap(roomId: string, from: string, known: Set<string>, arrived: RawEvent[]) {
+async function notifyGap(roomId: string, from: string, known: Set<string>, timeline: RawEvent[], arrived: RawEvent[]) {
   const { chunk } = await messages(roomId, from, "b").catch(() => ({ chunk: [] as RawEvent[] }));
   const end = chunk.findIndex((event) => known.has(event.event_id!));
+  track(roomId, { type: "order", events: [...chunk.toReversed(), ...timeline].map(seen) });
   notify(roomId, [...chunk.slice(0, end < 0 ? undefined : end).reverse(), ...arrived]);
-}
-
-function forgetMentions(roomId: string, eventId: string) {
-  const known = mentioned.get(roomId);
-  if (!known?.size) return;
-  const read = position(roomId, eventId);
-  for (const id of known) if (position(roomId, id) <= read) known.delete(id);
-  refresh(roomId);
 }
 
 async function scanMentions() {
@@ -1799,16 +1774,14 @@ async function start(next: Session) {
   session = next;
   const cached = await readCache<Snapshot>(cacheKey()).catch(() => undefined);
   if (cached) {
+    const { unread = {}, ...snapshot } = cached;
     for (const room of cached.rooms) rooms.set(room.id, room);
     for (const [id, timeline] of Object.entries(cached.timelines)) timelines.set(id, timeline);
     for (const [id, map] of Object.entries(cached.members)) members.set(id, new Map(Object.entries(map)));
     for (const [id, map] of Object.entries(cached.receipts ?? {})) receipts.set(id, new Map(Object.entries(map)));
-    for (const [id, map] of receipts) {
-      const mine = map.get(session.userId);
-      if (mine) setReadPoint(id, mine.eventId);
-    }
+    for (const [id, room] of Object.entries(unread)) unreads.set(id, room);
     profile = cached.profile;
-    post({ type: "snapshot", ...cached });
+    post({ type: "snapshot", ...snapshot });
   }
   olmReady = loadOlm();
   for (const [roomId, timeline] of timelines)
