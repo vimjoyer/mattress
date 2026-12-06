@@ -14,6 +14,7 @@ import { createStore, reconcile, unwrap } from "solid-js/store";
 import { ArrowDown, ArrowRight, History } from "lucide-solid";
 import { editing, editPreview } from "./compose";
 import { failed } from "./controls";
+import { touch } from "./Editor";
 import { Lightbox } from "./Lightbox";
 import {
   enterHistory,
@@ -525,12 +526,13 @@ export function Timeline(props: { roomId: string; name: string }) {
             rejoinLive();
             setAway(scroller.scrollTop < -400);
           }}
-          onMouseOver={(event) =>
+          onPointerOver={(event) =>
+            event.pointerType !== "touch" &&
             setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
           }
           onMouseLeave={() => setHoveredId(undefined)}
           onFocusIn={(event) =>
-            setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
+            !touch() && setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
           }
         >
           <div class="timeline-content">

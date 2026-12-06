@@ -17,7 +17,7 @@ import { MenuHost } from "./menu";
 import { Mentions } from "./Mentions";
 import { forgetLastRoom, page, roomId } from "./nav";
 import { RoomView } from "./Room";
-import { membersPane, sidebarPane } from "./panes";
+import { membersPane, phone, sidebarPane } from "./panes";
 import { Search } from "./Search";
 import { membersByDefault, setSetting } from "./settings";
 import { SettingsHost, settingsTarget } from "./SettingsHost";
@@ -31,16 +31,16 @@ const typingTarget = (target: EventTarget | null) =>
 
 export function Shell(props: { session: Session }) {
   const room = () => (roomId() ? state.rooms[roomId()!] : undefined);
-  const narrow = matchMedia("(max-width: 767px)");
-  const [mobile, setMobile] = createSignal(narrow.matches);
   const shown = createMemo<string | undefined>(
-    (previous) => room()?.id ?? (mobile() && previous && state.rooms[previous] ? previous : undefined),
+    (previous) => room()?.id ?? (phone() && previous && state.rooms[previous] ? previous : undefined),
   );
 
-  const toggleMembers = () => setSetting("membersByDefault", !membersByDefault());
+  const [membersSheet, setMembersSheet] = createSignal(false);
+  const membersOpen = () => (phone() ? membersSheet() : membersByDefault());
+  const toggleMembers = () => (phone() ? setMembersSheet(!membersSheet()) : setSetting("membersByDefault", !membersByDefault()));
 
   const focusComposer = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || settingsTarget() || state.verification) return;
+    if (event.defaultPrevented || settingsTarget() || state.verification || document.querySelector("[aria-modal=true]")) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return;
     if (typingTarget(event.target)) return;
     document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
@@ -64,9 +64,6 @@ export function Shell(props: { session: Session }) {
     document.title = "Mattress";
   });
   createEffect(() => openRoom(room() ? roomId() : undefined));
-  const onNarrow = () => setMobile(narrow.matches);
-  narrow.addEventListener("change", onNarrow);
-  onCleanup(() => narrow.removeEventListener("change", onNarrow));
   addEventListener("keydown", focusComposer);
   onCleanup(() => removeEventListener("keydown", focusComposer));
 
@@ -90,7 +87,7 @@ export function Shell(props: { session: Session }) {
                 </div>
               }
             >
-              {(id) => <RoomView roomId={id} membersOpen={membersByDefault()} onToggleMembers={toggleMembers} />}
+              {(id) => <RoomView roomId={id} membersOpen={membersOpen()} onToggleMembers={toggleMembers} />}
             </Show>
           }
         >

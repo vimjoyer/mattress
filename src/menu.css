@@ -20,7 +20,8 @@
   }
 }
 
-.menu button {
+.menu button,
+.menu-sheet button {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -37,18 +38,32 @@
 }
 
 .menu button:hover,
-.menu button:focus-visible {
+.menu button:focus-visible,
+.menu-sheet button:active {
   background: var(--surface);
   color: var(--text);
 }
 
-.menu button.danger {
+.menu button.danger,
+.menu-sheet button.danger {
   color: var(--red);
 }
 
 .menu button.danger:hover,
-.menu button.danger:focus-visible {
+.menu button.danger:focus-visible,
+.menu-sheet button.danger:active {
   background: color-mix(in srgb, var(--red) 15%, transparent);
+}
+
+.menu-sheet {
+  display: grid;
+  padding: 0 0.5rem 0.5rem;
+}
+
+.menu-sheet button {
+  gap: 0.9rem;
+  padding: 0.6rem 0.75rem;
+  font-size: 1rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -58,7 +73,8 @@
 }
 
 @media (pointer: coarse) {
-  .menu button {
+  .menu button,
+  .menu-sheet button {
     min-height: 2.75rem;
   }
 }

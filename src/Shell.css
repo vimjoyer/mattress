@@ -551,7 +551,23 @@
   margin-left: -0.5rem;
 }
 
-@media (max-width: 767px) {
+.room-search {
+  display: none;
+}
+
+.room-title {
+  display: contents;
+  text-align: inherit;
+}
+
+.bottom-sheet .members {
+  --presence-ring: var(--bg-mid);
+  width: auto;
+  overflow: visible;
+  background: none;
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .shell {
     grid-template-columns: var(--rail) minmax(0, 1fr);
   }
@@ -570,21 +586,32 @@
     transform: none;
   }
 
-  .room-back {
+  .picker-docked .main {
+    padding-bottom: var(--picker-dock);
+  }
+
+  .room-back,
+  .room-search {
     display: grid;
   }
 
-  .room-topic {
-    display: none;
+  .room-title {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
   }
 
-  .members {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(85vw, 18rem);
-    box-shadow: -12px 0 32px rgb(0 0 0 / 0.4);
+  .room-topic,
+  .room-header .pins-button,
+  .room-actions .room-settings,
+  .room-actions .icon-button:disabled {
+    display: none;
   }
 
   .composer {

@@ -336,3 +336,9 @@
 :root[data-density="irc"] .notice-chevron {
   margin-left: calc(var(--nick) - 0.875rem);
 }
+
+@media (pointer: coarse) {
+  .timeline {
+    overflow-x: hidden;
+  }
+}
