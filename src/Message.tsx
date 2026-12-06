@@ -1214,7 +1214,10 @@ export function Rows(props: {
   const keys = createMemo(() => props.events.slice(props.from ?? 0).map(rowKey));
   const slots = new Map<string, Setter<Slot>>();
   const slotAt = (index: number): Slot => ({ event: props.events[index]!, previous: props.events[index - 1] });
-  createComputed(() => props.events.forEach((event, index) => slots.get(rowKey(event))?.(slotAt(index))));
+  createComputed(() => {
+    for (let index = props.from ?? 0; index < props.events.length; index++)
+      slots.get(rowKey(props.events[index]!))?.(slotAt(index));
+  });
   return (
     <For each={keys()}>
       {(key, index) => {
