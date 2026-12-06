@@ -254,9 +254,13 @@ export function Timeline(props: { roomId: string; name: string }) {
     if (current?.after && scroller.scrollTop > -800) loadPage(props.roomId, current.after, "f");
   };
 
-  const presentNow = () => {
+  const stopSeeking = () => {
     jumps++;
     setSeeking(undefined);
+  };
+
+  const presentNow = () => {
+    stopSeeking();
     leaveHistory(props.roomId);
     scroller.scrollTop = 0;
     readLatest();
@@ -328,10 +332,11 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const unreadCount = () => state.rooms[props.roomId]?.unread ?? 0;
 
-  const jumpToLatest = () =>
-    history()
-      ? presentNow()
-      : scroller.scrollTo({ top: 0, behavior: scroller.scrollTop > -3000 ? "smooth" : "instant" });
+  const jumpToLatest = () => {
+    if (history()) return presentNow();
+    stopSeeking();
+    scroller.scrollTo({ top: 0, behavior: scroller.scrollTop > -3000 ? "smooth" : "instant" });
+  };
 
   const view: View = {
     roomId: props.roomId,
