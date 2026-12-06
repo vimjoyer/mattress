@@ -997,7 +997,7 @@
   font-weight: 600;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .settings {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);

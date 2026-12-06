@@ -6,7 +6,11 @@ type Options = { key: string; fallback: number; min: number; max: number; share:
 const [viewport, setViewport] = createSignal(innerWidth);
 addEventListener("resize", () => setViewport(innerWidth));
 
-export const phone = () => viewport() < 768;
+const phoneQuery = matchMedia("(max-width: 767px), (max-height: 500px) and (pointer: coarse)");
+const [phone, setPhone] = createSignal(phoneQuery.matches);
+phoneQuery.addEventListener("change", () => setPhone(phoneQuery.matches));
+
+export { phone };
 
 const band = (overshoot: number) => (1 - 1 / ((overshoot * 0.55) / 80 + 1)) * 80;
 

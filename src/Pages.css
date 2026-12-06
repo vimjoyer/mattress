@@ -65,7 +65,7 @@
   background: var(--line);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .mentions-header {
     flex-wrap: wrap;
     align-content: start;

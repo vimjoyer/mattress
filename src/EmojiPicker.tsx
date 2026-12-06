@@ -41,6 +41,7 @@ import { sendEvent, sendRemoteFile } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { Emote, Pack } from "./matrix/types";
 import { closeOnBack } from "./nav";
+import { phone } from "./panes";
 import { dismiss, place, type Side } from "./popover";
 import { Emoji } from "./Twemoji";
 import "./EmojiPicker.css";
@@ -73,7 +74,6 @@ type Section = {
 const panelWidth = 500;
 const panelHeight = 440;
 const sheetHeight = 480;
-const sheetQuery = "(max-width: 767px)";
 const cellSizes: Record<Mode, number> = { emoji: 44, stickers: 100, gifs: 0 };
 const toneHands = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
 const categories = [
@@ -487,7 +487,7 @@ function Picker() {
       }
       if (!panel.contains(document.activeElement))
         restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-      setSheet(matchMedia(sheetQuery).matches);
+      setSheet(phone());
       if (sheet()) {
         const height = Math.min(sheetHeight, innerHeight - 48);
         setBox({ left: 0, top: innerHeight - height, width: innerWidth, height });

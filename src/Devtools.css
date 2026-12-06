@@ -543,7 +543,7 @@
   flex: none;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .modal.devtools,
   .modal.source-modal {
     height: calc(100% - 2rem);

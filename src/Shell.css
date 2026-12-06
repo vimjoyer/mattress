@@ -551,7 +551,7 @@
   margin-left: -0.5rem;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .shell {
     grid-template-columns: var(--rail) minmax(0, 1fr);
   }
