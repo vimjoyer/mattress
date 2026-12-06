@@ -443,7 +443,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     applyOp(id, contiguous ? { mode: "tail", events } : { mode: "reset", events, prevBatch: data.prev_batch });
   }
 
-  const live = data.initial ? timeline.slice(Math.max(0, timeline.length - (data.num_live ?? 0))) : timeline;
+  const live = timeline.slice(Math.max(0, timeline.length - (data.num_live ?? (data.initial ? 0 : timeline.length))));
   if (!room.invite) {
     countMentions(id, live);
     notify(id, live.filter((event) => !known.has(event.event_id!)));
