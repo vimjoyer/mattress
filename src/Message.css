@@ -531,13 +531,12 @@
 }
 
 .message.mentioned {
-  background: color-mix(in srgb, var(--yellow) 7%, transparent);
-  box-shadow: inset 2px 0 0 var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 10%, transparent);
 }
 
 .message.mentioned:hover,
 .message.mentioned.hovered {
-  background: color-mix(in srgb, var(--yellow) 10%, transparent);
+  background: color-mix(in srgb, var(--yellow) 14%, transparent);
 }
 
 .username {
@@ -641,7 +640,6 @@
 
 .body.server-notice {
   padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--orange);
   border-radius: var(--corner-small);
   background: color-mix(in srgb, var(--orange) 8%, var(--bg-mid));
 }
@@ -922,7 +920,6 @@
 
 .message:focus-visible {
   background: color-mix(in srgb, var(--accent) 7%, transparent);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 @container (max-width: 22rem) {
