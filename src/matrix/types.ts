@@ -183,7 +183,7 @@ export type Calls = {
   membership: (roomId: string, action: "join" | "leave") => Promise<void>;
   createRoom: (room: NewRoom) => Promise<string>;
   join: (target: string, via: string[]) => Promise<string>;
-  context: (roomId: string, eventId: string, generation: number) => Promise<void>;
+  context: (roomId: string, eventId: string) => Promise<HistoryOp>;
 };
 
 export type Snapshot = {

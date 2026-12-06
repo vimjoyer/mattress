@@ -8,6 +8,7 @@ import type {
   Calls,
   Emote,
   Failure,
+  HistoryOp,
   Member,
   NewRoom,
   Pack,
@@ -830,7 +831,7 @@ async function loadOlder(roomId: string) {
 
 const paging = new Set<string>();
 
-async function loadContext(roomId: string, eventId: string, generation: number) {
+async function loadContext(roomId: string, eventId: string): Promise<HistoryOp> {
   const query = new URLSearchParams({ limit: "40", filter: JSON.stringify({ lazy_load_members: true }) });
   const response = await api<{
     event: RawEvent;
@@ -843,17 +844,12 @@ async function loadContext(roomId: string, eventId: string, generation: number) 
   const raw = [...(response.events_before ?? []).reverse(), response.event, ...(response.events_after ?? [])];
   updateMembers(roomId, [...(response.state ?? []), ...raw]);
   const events = await decrypted(roomId, raw);
-  post({
-    type: "history",
-    roomId,
-    generation,
-    op: {
-      mode: "reset",
-      events: events.map(normalize),
-      before: response.start ?? null,
-      after: response.events_after?.length ? response.end : null,
-    },
-  });
+  return {
+    mode: "reset",
+    events: events.map(normalize),
+    before: response.start ?? null,
+    after: response.events_after?.length ? response.end : null,
+  };
 }
 
 async function page(roomId: string, from: string, dir: "b" | "f", generation: number) {

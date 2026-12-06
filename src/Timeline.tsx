@@ -16,6 +16,7 @@ import { editing, editPreview } from "./compose";
 import { failed } from "./controls";
 import { Lightbox } from "./Lightbox";
 import {
+  enterHistory,
   joinRoom,
   leaveHistory,
   loadContext,
@@ -252,6 +253,8 @@ export function Timeline(props: { roomId: string; name: string }) {
   };
 
   const presentNow = () => {
+    jumps++;
+    setSeeking(undefined);
     leaveHistory(props.roomId);
     scroller.scrollTop = 0;
   };
@@ -290,12 +293,8 @@ export function Timeline(props: { roomId: string; name: string }) {
     markRead(props.roomId, last.id);
   };
 
-  let requested: string | undefined;
-
-  const stopSeeking = () => {
-    setSeeking(undefined);
-    requested = undefined;
-  };
+  let jumps = 0;
+  let requested = 0;
 
   const seek = () => {
     const id = seeking();
@@ -303,7 +302,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     const element = scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
     const index = events().findIndex((event) => event.id === id);
     if (element) {
-      stopSeeking();
+      setSeeking(undefined);
       element.scrollIntoView({ block: "center" });
       requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
       flash(element);
@@ -311,14 +310,16 @@ export function Timeline(props: { roomId: string; name: string }) {
       showFrom(index - 20);
       requestAnimationFrame(seek);
     } else if (byId().has(id)) {
-      stopSeeking();
-    } else if (requested !== id) {
-      requested = id;
-      loadContext(props.roomId, id).catch((error) => {
-        if (requested !== id) return;
-        stopSeeking();
-        failed("Couldn't load the message")(error);
-      });
+      setSeeking(undefined);
+    } else if (requested !== jumps) {
+      const jump = (requested = jumps);
+      loadContext(props.roomId, id)
+        .then((op) => jump === jumps && enterHistory(props.roomId, op))
+        .catch((error) => {
+          if (jump !== jumps) return;
+          setSeeking(undefined);
+          if (active()) failed("Couldn't load the message")(error);
+        });
     }
   };
 
@@ -350,6 +351,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       markUnread(props.roomId);
     },
     jumpTo: (id) => {
+      jumps++;
       setSeeking(id);
       seek();
     },

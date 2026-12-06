@@ -10,6 +10,7 @@ import type {
   CryptoStatus,
   Failure,
   History,
+  HistoryOp,
   LinkPreview,
   Member,
   NewRoom,
@@ -280,8 +281,12 @@ const nextHistory = (roomId: string) => {
   return generation;
 };
 
-export const loadContext = (roomId: string, eventId: string) =>
-  call("context", roomId, eventId, nextHistory(roomId));
+export const loadContext = (roomId: string, eventId: string) => call("context", roomId, eventId);
+
+export function enterHistory(roomId: string, op: HistoryOp) {
+  nextHistory(roomId);
+  setState("history", roomId, (history) => applyHistory(history, op));
+}
 
 export const loadPage = (roomId: string, from: string, dir: "b" | "f") =>
   command({ type: "page", roomId, from, dir, generation: historyGenerations.get(roomId) ?? 0 });
