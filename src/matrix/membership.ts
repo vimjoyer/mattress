@@ -1,0 +1,70 @@
+export type Intent = "join" | "leave";
+
+export type View = "join" | "invite" | "hidden" | "gone";
+
+export type MembershipAction = "show" | "hide" | "delete";
+
+export type RoomMembership = {
+  membership?: string;
+  at: number;
+  stale: (string | undefined)[];
+  requests: { id: number; intent: Intent }[];
+};
+
+export type MembershipEvent =
+  | { type: "request"; id: number; intent: Intent }
+  | { type: "succeeded"; id: number; at: number }
+  | { type: "failed"; id: number }
+  | { type: "synced"; sync: number; membership?: string }
+  | { type: "gone"; sync: number };
+
+const blank: RoomMembership = { at: 0, stale: [], requests: [] };
+
+const known = (membership: string, at: number): RoomMembership => ({ membership, at, stale: [], requests: [] });
+
+const unclear = (values: (string | undefined)[], membership: string) =>
+  values.includes(undefined) || values.includes(membership);
+
+export function view({ membership, requests }: RoomMembership = blank): View {
+  const intent = requests.at(-1)?.intent;
+  if (intent) return intent === "leave" ? "hidden" : "join";
+  if (membership === "leave" || membership === "ban") return "gone";
+  return membership === "invite" ? "invite" : "join";
+}
+
+function apply(room: RoomMembership, event: MembershipEvent): RoomMembership {
+  const { membership, at, stale, requests } = room;
+  switch (event.type) {
+    case "request":
+      return { ...room, requests: [...requests, { id: event.id, intent: event.intent }] };
+    case "succeeded": {
+      const index = requests.findIndex(({ id }) => id === event.id);
+      if (index < 0) return room;
+      return {
+        membership: requests[index]!.intent,
+        at: event.at,
+        stale: [...stale, membership, ...requests.slice(0, index).map(({ intent }) => intent)],
+        requests: requests.slice(index + 1),
+      };
+    }
+    case "failed":
+      return { ...room, requests: requests.filter(({ id }) => id !== event.id) };
+    case "synced": {
+      if (event.membership === undefined) return room;
+      const older = event.sync <= at && unclear(stale, event.membership);
+      const before = [membership, ...requests.slice(0, -1).map(({ intent }) => intent)];
+      const pending = requests.length > 0 && unclear(before, event.membership);
+      return older || pending ? room : known(event.membership, event.sync);
+    }
+    case "gone":
+      return requests.length || event.sync <= at ? room : known("leave", event.sync);
+  }
+}
+
+export function reduce(room: RoomMembership = blank, event: MembershipEvent) {
+  const next = apply(room, event);
+  const shown = view(next);
+  const action: MembershipAction = shown === "gone" ? "delete" : shown === "hidden" ? "hide" : "show";
+  const changed = view(room) !== shown || (event.type === "synced" && action === "show");
+  return { room: next, action: changed ? action : undefined };
+}
