@@ -1,4 +1,5 @@
 import {
+  createComputed,
   createContext,
   createRoot,
   createSelector,
@@ -15,6 +16,7 @@ import {
   useContext,
   type Accessor,
   type JSX,
+  type Setter,
 } from "solid-js";
 import { Portal } from "solid-js/web";
 import {
@@ -50,6 +52,7 @@ import { discardSend, fetchEvent, memberOf, react, redact, retrySend, setPinned,
 import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
 import { emojiUrl, sourceOf } from "./matrix/media";
+import { pushActions } from "./matrix/mentions";
 import { latestContent, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
@@ -478,7 +481,7 @@ function toggleReaction(roomId: string, related: Relations, eventId: string, key
   if (!mine) {
     countReaction(key);
     react(roomId, eventId, key);
-  } else if (mine.startsWith("$")) redact(roomId, mine);
+  } else redact(roomId, mine);
 }
 
 function pickReaction(anchor: HTMLElement, roomId: string, related: Relations, eventId: string) {
@@ -881,7 +884,7 @@ function Notice(props: { event: TimelineEvent; name: string }) {
   const view = useView();
   const run = () => view.runs().get(props.event.id);
   const notice = () => (
-    <div class="notice-row" classList={{ nested: run() !== undefined }}>
+    <div class="notice-row" classList={{ nested: run() !== undefined }} data-id={props.event.id}>
       <span>{noticeText(props.event, props.name)}</span>
       <time title={fullTimeFormat().format(props.event.ts)}>{stamp(props.event.ts)}</time>
     </div>
@@ -894,6 +897,7 @@ function Notice(props: { event: TimelineEvent; name: string }) {
             <button
               class="notice-summary"
               type="button"
+              data-id={run().start}
               aria-expanded={view.expanded(run().start)}
               onClick={() => view.toggleRun(run().start)}
             >
@@ -943,13 +947,17 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
     ["m.text", "m.notice", "m.emote"].includes(latestContent(props.event, view.related).msgtype);
   const role = () => roleOf(powerLevel(state.rooms[view.roomId], props.event.sender));
   const mentioned = createMemo(() => {
-    const me = session()?.userId;
-    if (!me || props.event.sender === me) return false;
-    const mentions = props.event.content["m.mentions"];
-    if (mentions) return mentions.room === true || (mentions.user_ids ?? []).includes(me);
-    const body = String(props.event.content.body ?? "").toLowerCase();
-    const own = state.profile.name?.toLowerCase();
-    return body.includes(me) || (own !== undefined && own.length > 2 && body.includes(own));
+    const userId = session()?.userId;
+    const room = state.rooms[view.roomId];
+    if (!userId || !room) return false;
+    const { type, sender, content, stateKey } = props.event;
+    return pushActions(state.pushRules, { type, sender, content, state_key: stateKey }, {
+      roomId: room.id,
+      userId,
+      name: memberOf(room.id, userId).name ?? state.profile.name,
+      members: room.joined,
+      power: room.power,
+    }).highlight;
   });
 
   return (
@@ -1200,24 +1208,31 @@ export function SeenByPopover() {
 
 const rowKey = (event: TimelineEvent) => event.txnId ?? event.id;
 
+type Slot = { event: TimelineEvent; previous?: TimelineEvent };
+
+const sameSlot = (a: Slot, b: Slot) => a.event === b.event && a.previous === b.previous;
+
 export function Rows(props: {
   events: TimelineEvent[];
   from?: number;
   children?: (index: Accessor<number>) => JSX.Element;
 }) {
   const keys = createMemo(() => props.events.slice(props.from ?? 0).map(rowKey));
-  const positions = createMemo(() => new Map(keys().map((key, index) => [key, index + (props.from ?? 0)])));
+  const slots = new Map<string, Setter<Slot>>();
+  const slotAt = (index: number): Slot => ({ event: props.events[index]!, previous: props.events[index - 1] });
+  createComputed(() => {
+    for (let index = props.from ?? 0; index < props.events.length; index++)
+      slots.get(rowKey(props.events[index]!))?.(slotAt(index));
+  });
   return (
     <For each={keys()}>
-      {(key) => {
-        const index = createMemo((last: number) => positions().get(key) ?? last, positions().get(key) ?? 0);
-        const event = createMemo(
-          (last: TimelineEvent) => (positions().has(key) ? (props.events[index()] ?? last) : last),
-          props.events[index()]!,
-        );
+      {(key, index) => {
+        const [slot, setSlot] = createSignal(slotAt(index() + (props.from ?? 0)), { equals: sameSlot });
+        slots.set(key, setSlot);
+        onCleanup(() => slots.delete(key));
         return (
           <>
-            <Row event={event()} previous={props.events[index() - 1]} />
+            <Row event={slot().event} previous={slot().previous} />
             {props.children?.(index)}
           </>
         );

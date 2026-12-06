@@ -1,5 +1,6 @@
-import { batch, createEffect, createRoot } from "solid-js";
+import { batch, createEffect, createMemo, createRoot } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
+import type { Ruleset } from "./actions";
 import { MatrixError, type Session } from "./api";
 import { sendReadReceipts, sendTyping } from "../settings";
 import { clearCache, clearCryptoStore } from "./cache";
@@ -10,10 +11,12 @@ import type {
   CryptoStatus,
   Failure,
   History,
+  HistoryOp,
   LinkPreview,
   Member,
   NewRoom,
   Mention,
+  Notice,
   Pack,
   Presence,
   Receipt,
@@ -44,6 +47,7 @@ type State = {
   typing: Record<string, string[]>;
   profile: Member;
   status: Status;
+  loaded: boolean;
   mentions: { items: Mention[]; next?: string; loaded: boolean };
   search: { query: string; roomId?: string; items: SearchHit[]; next?: string; count: number; loading: boolean };
   crypto: CryptoStatus;
@@ -53,6 +57,7 @@ type State = {
   presenceSupported: boolean;
   packs: Record<string, Pack[]>;
   ignored: string[];
+  pushRules: Partial<Ruleset>;
 };
 
 const empty = (): State => ({
@@ -67,6 +72,7 @@ const empty = (): State => ({
   typing: {},
   profile: {},
   status: "connecting",
+  loaded: false,
   mentions: { items: [], loaded: false },
   search: { query: "", items: [], count: 0, loading: false },
   crypto: { ready: false, identity: false, verified: false, recovery: false, backup: false, keys: { total: 0, backedUp: 0 } },
@@ -75,6 +81,7 @@ const empty = (): State => ({
   presenceSupported: true,
   packs: {},
   ignored: [],
+  pushRules: {},
 });
 
 const [state, setState] = createStore<State>(empty());
@@ -85,13 +92,16 @@ const fetched = new Set<string>();
 const replies = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
 let lastCall = 0;
 const directWaiters = new Map<string, (roomId?: string) => void>();
+let notifier: ((notice: Notice) => void) | undefined;
 const requests = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
 let nextRequest = 0;
 const uploadPreviews = new Map<string, { roomId: string; url: string }>();
 
 export { state };
 
-export const sortedRooms = () => Object.values(state.rooms).sort((a, b) => b.bump - a.bump);
+export const sortedRooms = createRoot(() =>
+  createMemo(() => Object.values(state.rooms).sort((a, b) => b.bump - a.bump)),
+);
 
 const command = (message: WorkerCommand) => worker?.postMessage(message);
 
@@ -105,7 +115,7 @@ function handle(event: WorkerEvent) {
         rooms: Object.fromEntries(event.rooms.map((room) => [room.id, room])),
         timelines: event.timelines,
         members: event.members,
-        receipts: event.receipts ?? {},
+        receipts: event.receipts,
         profile: event.profile,
       });
       break;
@@ -120,17 +130,17 @@ function handle(event: WorkerEvent) {
       for (const room of event.rooms) setState("rooms", room.id, reconcile(room));
       break;
     case "timeline":
-      setState("timelines", event.roomId, (timeline) => applyTimeline(timeline, event.op));
+      setState("timelines", event.roomId, applyTimeline(state.timelines[event.roomId], event.op));
       if (event.op.mode === "remove") for (const removed of event.op.events) releasePreview(removed.txnId);
       break;
     case "members":
-      setState("members", event.roomId, (members) => ({ ...members, ...event.members }));
+      setState("members", event.roomId, event.members);
       break;
     case "event":
       setState("events", event.eventId, event.event);
       break;
     case "receipts":
-      setState("receipts", event.roomId, (receipts) => ({ ...receipts, ...event.receipts }));
+      setState("receipts", event.roomId, event.receipts);
       break;
     case "history":
       if (event.generation === (historyGenerations.get(event.roomId) ?? 0))
@@ -161,8 +171,17 @@ function handle(event: WorkerEvent) {
     case "ignored":
       setState("ignored", event.users);
       break;
+    case "pushRules":
+      setState("pushRules", reconcile(event.rules));
+      break;
     case "packs":
       setState("packs", event.scope, event.packs);
+      break;
+    case "loaded":
+      setState("loaded", true);
+      break;
+    case "notify":
+      notifier?.(event);
       break;
     case "status":
       setState("status", event.status);
@@ -230,6 +249,8 @@ function handle(event: WorkerEvent) {
   }
 }
 
+export const onNotify = (listener: typeof notifier) => (notifier = listener);
+
 export function startClient(session: Session) {
   worker = new Worker(new URL("./sync.worker.ts", import.meta.url), { type: "module" });
   worker.onmessage = (event: MessageEvent<WorkerEvent>) => batch(() => handle(event.data));
@@ -280,8 +301,12 @@ const nextHistory = (roomId: string) => {
   return generation;
 };
 
-export const loadContext = (roomId: string, eventId: string) =>
-  command({ type: "context", roomId, eventId, generation: nextHistory(roomId) });
+export const loadContext = (roomId: string, eventId: string) => call("context", roomId, eventId);
+
+export function enterHistory(roomId: string, op: HistoryOp) {
+  nextHistory(roomId);
+  setState("history", roomId, (history) => applyHistory(history, op));
+}
 
 export const loadPage = (roomId: string, from: string, dir: "b" | "f") =>
   command({ type: "page", roomId, from, dir, generation: historyGenerations.get(roomId) ?? 0 });

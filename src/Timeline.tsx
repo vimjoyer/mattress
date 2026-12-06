@@ -16,6 +16,7 @@ import { editing, editPreview } from "./compose";
 import { failed } from "./controls";
 import { Lightbox } from "./Lightbox";
 import {
+  enterHistory,
   joinRoom,
   leaveHistory,
   loadContext,
@@ -103,11 +104,15 @@ function flash(element: Element) {
   element.addEventListener("animationend", () => element.classList.remove("flash"), { once: true });
 }
 
-const windowSize = 150;
+const windowSize = 40;
 
-const windowStep = 100;
+const windowStep = 20;
+
+const windowMargin = 2000;
 
 const [pendingJump, setPendingJump] = createSignal<{ roomId: string; eventId: string }>();
+
+let jumps = 0;
 
 function openRoom(roomId: string) {
   if (!state.rooms[roomId] || state.rooms[roomId].invite) joinRoom(roomId).catch(failed("Couldn't join the room"));
@@ -125,6 +130,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   const timeline = () => state.timelines[props.roomId];
   const room = () => state.rooms[props.roomId];
   const history = () => state.history[props.roomId];
+  const active = () => roomId() === props.roomId;
   const all = () => unwrap(history()?.events ?? timeline()?.events ?? []);
   const atStart = () => {
     const current = history();
@@ -138,7 +144,14 @@ export function Timeline(props: { roomId: string; name: string }) {
     const index = firstId() ? list.findIndex((event) => event.id === firstId()) : -1;
     return index >= 0 ? index : Math.max(0, list.length - windowSize);
   });
-  const showFrom = (index: number) => setFirstId(events()[Math.max(0, index)]?.id);
+  const rowOf = (id: string) => {
+    const start = runs().get(id)?.start;
+    return start && !expandedRuns().has(start) ? start : id;
+  };
+  const showFrom = (index: number) => {
+    const id = events()[Math.max(0, index)]?.id;
+    setFirstId(id && rowOf(id));
+  };
   const [related, setRelated] = createStore<Relations>({
     redacted: {},
     edits: {},
@@ -217,45 +230,103 @@ export function Timeline(props: { roomId: string; name: string }) {
     return unreadAtOpen ? unread.at(-unreadAtOpen)?.id : undefined;
   });
 
+  let growing = 0;
+
+  const trim = () => {
+    const edge = scroller.getBoundingClientRect().top - windowMargin;
+    const kept = [...scroller.querySelectorAll<HTMLElement>(".message")].findLast(
+      (row) => row.getBoundingClientRect().top <= edge,
+    );
+    if (kept) setFirstId(kept.dataset.id);
+  };
+
   const fillOrLoad = () => {
-    if (!scroller) return;
+    cancelAnimationFrame(growing);
+    if (!scroller || !active()) return;
     const current = history();
-    const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
-    if (fromTop < 2000 && first() > 0) showFrom(first() - windowStep);
-    else if (fromTop < 2000 && !atStart()) {
+    const above = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
+    if (!current && scroller.scrollTop > -2 && above > windowMargin + scroller.clientHeight) {
+      trim();
+    } else if (above < windowMargin && first() > 0) {
+      showFrom(first() - windowStep);
+      growing = requestAnimationFrame(fillOrLoad);
+    } else if (above < windowMargin && !atStart()) {
       if (current?.before) loadPage(props.roomId, current.before, "b");
       else if (!current) loadOlder(props.roomId);
     }
     if (current?.after && scroller.scrollTop > -800) loadPage(props.roomId, current.after, "f");
   };
 
+  const stopSeeking = () => {
+    jumps++;
+    setSeeking(undefined);
+  };
+
   const presentNow = () => {
+    stopSeeking();
     leaveHistory(props.roomId);
     scroller.scrollTop = 0;
   };
 
-  const rejoinLive = () => {
-    const current = history();
-    const live = new Set(timeline()?.events.map((event) => event.id));
-    const overlap = current?.events.findLast((event) => live.has(event.id) && isVisible(event));
-    if (!current || (current.after && !overlap)) return;
-    const element = overlap && scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
-    const top = element?.getBoundingClientRect().top;
+  const dropJump = () => {
+    if (!seeking()) return;
+    stopSeeking();
     leaveHistory(props.roomId);
-    if (!overlap || top === undefined) return;
-    const next = scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
-    if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
   };
 
-  const readLatest = () => {
-    const last = timeline()?.events.at(-1);
+  const inView = (element: Element) => {
+    const frame = scroller.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    return rect.bottom > frame.top && rect.top < frame.bottom;
+  };
+
+  const uncovered = (element: Element) => {
+    const frame = scroller.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    const y = (Math.max(rect.top, frame.top) + Math.min(rect.bottom, frame.bottom)) / 2;
+    return [0.1, 0.5, 0.9].some((x) => element.contains(document.elementFromPoint(rect.left + rect.width * x, y)));
+  };
+
+  const topRow = () => [...scroller.querySelectorAll<HTMLElement>(".message")].find(inView);
+
+  const rejoinLive = () => {
+    const current = history();
+    if (!current || seeking() || !active()) return;
+    const live = new Set(timeline()?.events.map((event) => event.id));
+    if (current.after && !current.events.some((event) => live.has(event.id))) return;
+    const element = topRow();
+    if (!element) return;
+    if (!live.has(element.dataset.id!)) return loadOlder(props.roomId);
+    const top = element.getBoundingClientRect().top;
+    const kept = events().slice(first()).find((event) => live.has(event.id));
+    leaveHistory(props.roomId);
+    setFirstId(kept?.id);
+    queueMicrotask(() => {
+      const next = scroller.querySelector(`[data-id="${CSS.escape(element.dataset.id!)}"]`);
+      if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
+    });
+  };
+
+  const readVisible = () => {
+    const live = timeline()?.events ?? [];
+    const last = live.at(-1);
+    const newest = live.findLast(isVisible);
+    const row = newest && scroller.querySelector(`[data-id="${CSS.escape(rowOf(newest.id))}"]`);
+    const shown = newest ? !!row && inView(row) && uncovered(row) : !history();
     const unseen = markReadOnFocus() ? !document.hasFocus() : document.hidden;
-    if (!last || roomId() !== props.roomId || history() || readPaused || unseen || scroller.scrollTop <= -80) return;
+    if (!last || !shown || !active() || seeking() || readPaused || unseen) return;
     reading = true;
     markRead(props.roomId, last.id);
   };
 
-  let requested: string | undefined;
+  let readFrame = 0;
+
+  const readLatest = () => {
+    cancelAnimationFrame(readFrame);
+    readFrame = requestAnimationFrame(readVisible);
+  };
+
+  let requested = 0;
 
   const seek = () => {
     const id = seeking();
@@ -264,27 +335,33 @@ export function Timeline(props: { roomId: string; name: string }) {
     const index = events().findIndex((event) => event.id === id);
     if (element) {
       setSeeking(undefined);
-      requested = undefined;
       element.scrollIntoView({ block: "center" });
       requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
       flash(element);
     } else if (index >= 0 && index < first()) {
       showFrom(index - 20);
       requestAnimationFrame(seek);
-    } else if (byId().has(id) && !history()) {
+    } else if (byId().has(id)) {
       setSeeking(undefined);
-    } else if (requested !== id) {
-      requested = id;
-      loadContext(props.roomId, id);
+    } else if (requested !== jumps) {
+      const jump = (requested = jumps);
+      loadContext(props.roomId, id)
+        .then((op) => jump === jumps && enterHistory(props.roomId, op))
+        .catch((error) => {
+          if (jump !== jumps) return;
+          setSeeking(undefined);
+          if (active()) failed("Couldn't load the message")(error);
+        });
     }
   };
 
   const unreadCount = () => state.rooms[props.roomId]?.unread ?? 0;
 
-  const jumpToLatest = () =>
-    history()
-      ? presentNow()
-      : scroller.scrollTo({ top: 0, behavior: scroller.scrollTop > -3000 ? "smooth" : "instant" });
+  const jumpToLatest = () => {
+    if (history()) return presentNow();
+    stopSeeking();
+    scroller.scrollTo({ top: 0, behavior: scroller.scrollTop > -3000 ? "smooth" : "instant" });
+  };
 
   const view: View = {
     roomId: props.roomId,
@@ -307,6 +384,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       markUnread(props.roomId);
     },
     jumpTo: (id) => {
+      jumps++;
       setSeeking(id);
       seek();
     },
@@ -314,11 +392,7 @@ export function Timeline(props: { roomId: string; name: string }) {
 
   const holdAnchor = () => {
     if (!scroller || anchor) return;
-    const frame = scroller.getBoundingClientRect();
-    const element = [...scroller.querySelectorAll(".message")].find((candidate) => {
-      const rect = candidate.getBoundingClientRect();
-      return rect.bottom > frame.top && rect.top < frame.bottom;
-    });
+    const element = topRow();
     anchor = element && { element, top: element.getBoundingClientRect().top };
   };
   const restoreAnchor = () => {
@@ -344,38 +418,32 @@ export function Timeline(props: { roomId: string; name: string }) {
     ),
   );
   createEffect(on(() => events()[first()]?.id, restoreAnchor, { defer: true }));
+  createEffect(on(() => all().at(-1)?.id, restoreAnchor, { defer: true }));
+  createEffect(on([() => all().at(-1)?.id, () => timeline()?.events[0]?.id, active], rejoinLive, { defer: true }));
   createEffect(
     on(
-      () => all().at(-1)?.id,
+      [() => all().length, active],
       () => {
-        restoreAnchor();
-        rejoinLive();
-      },
-      { defer: true },
-    ),
-  );
-  createEffect(
-    on(
-      () => all().length,
-      () =>
-        requestAnimationFrame(() => {
+        const frame = requestAnimationFrame(() => {
           fillOrLoad();
           seek();
-        }),
+        });
+        onCleanup(() => cancelAnimationFrame(frame));
+      },
     ),
   );
+  createEffect(on(active, (open) => open || dropJump(), { defer: true }));
   createEffect(() => {
     const jump = pendingJump();
     if (jump?.roomId !== props.roomId) return;
     setPendingJump(undefined);
     view.jumpTo(jump.eventId);
   });
-  createComputed(
-    on(divider, (id) => {
-      const index = settled || !id ? -1 : events().findIndex((event) => event.id === id);
-      if (index >= 0 && index < first()) showFrom(index - 10);
-    }),
-  );
+  const reveal = (id: string | undefined) => {
+    const index = id ? events().findIndex((event) => event.id === id) : -1;
+    if (index >= 0 && index < first()) showFrom(index - 10);
+  };
+  createComputed(on(divider, (id) => !settled && reveal(id)));
   createEffect(
     on(divider, () => {
       const element = !settled && scroller.querySelector(".new-divider");
@@ -385,24 +453,35 @@ export function Timeline(props: { roomId: string; name: string }) {
       if (offset < 0) scroller.scrollTop += offset;
     }),
   );
-  createEffect(on([() => timeline()?.events.at(-1)?.id, () => roomId() === props.roomId], readLatest));
+  createEffect(on([() => timeline()?.events.at(-1)?.id, () => all().at(-1)?.id, active, seeking], readLatest));
+  const editTarget = () => editPreview()?.eventId ?? editing()?.id;
+  createComputed(
+    on(editTarget, (id) => {
+      if (id && history() && !byId().has(id)) presentNow();
+      reveal(id);
+    }),
+  );
   createEffect(
-    on(
-      () => editPreview()?.eventId ?? editing()?.id,
-      (id) => {
-        const element = id && scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
-        if (!element) return;
-        const rect = element.getBoundingClientRect();
-        const frame = scroller.getBoundingClientRect();
-        if (rect.top < frame.top || rect.bottom > frame.bottom)
-          element.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      },
-    ),
+    on(editTarget, (id) => {
+      const element = id && scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
+      const frame = scroller.getBoundingClientRect();
+      if (rect.top < frame.top || rect.bottom > frame.bottom)
+        element.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }),
   );
   addEventListener("focus", readLatest);
+  addEventListener("click", readLatest, true);
+  addEventListener("keyup", readLatest, true);
   document.addEventListener("visibilitychange", readLatest);
   onCleanup(() => {
+    dropJump();
+    cancelAnimationFrame(growing);
+    cancelAnimationFrame(readFrame);
     removeEventListener("focus", readLatest);
+    removeEventListener("click", readLatest, true);
+    removeEventListener("keyup", readLatest, true);
     document.removeEventListener("visibilitychange", readLatest);
   });
 
@@ -417,10 +496,9 @@ export function Timeline(props: { roomId: string; name: string }) {
           onKeyDown={settle}
           onScroll={() => {
             if (scroller.scrollTop < -1 && !firstId()) showFrom(first());
-            if (scroller.scrollTop > -2 && !history() && events().length - first() > windowSize + windowStep)
-              setFirstId(undefined);
             fillOrLoad();
             readLatest();
+            rejoinLive();
             setAway(scroller.scrollTop < -400);
           }}
           onMouseOver={(event) =>

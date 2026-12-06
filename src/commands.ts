@@ -1,7 +1,7 @@
 import { openDevtools } from "./Devtools";
 import { escapeHtml } from "./markdown";
 import { MatrixError } from "./matrix/api";
-import { callApi, openDirect, sendMessage, state } from "./matrix/client";
+import { callApi, joinAddress, leaveRoom, openDirect, sendMessage, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import { goToRoom } from "./nav";
 
@@ -198,21 +198,20 @@ export const commands: Command[] = [
     description: "Join a room by alias or ID",
     run: required("a room", async (context) => {
       const target = context.args.trim().replace(/^https:\/\/matrix\.to\/#\//, "");
-      const { room_id } = await callApi<{ room_id: string }>("POST", `${v3}/join/${enc(target)}`, {});
-      goToRoom(room_id);
+      goToRoom(await joinAddress(target));
     }),
   },
   {
     name: "leave",
     args: [{ name: "room", kind: "room", optional: true }],
     description: "Leave this room or another one",
-    run: (context) => callApi("POST", roomPath(context.args.trim() || context.roomId, "/leave"), {}),
+    run: (context) => leaveRoom(context.args.trim() || context.roomId),
   },
   {
     name: "part",
     args: [{ name: "room", kind: "room", optional: true }],
     description: "Leave this room or another one",
-    run: (context) => callApi("POST", roomPath(context.args.trim() || context.roomId, "/leave"), {}),
+    run: (context) => leaveRoom(context.args.trim() || context.roomId),
   },
   {
     name: "msg",

@@ -17,12 +17,52 @@ const open = () => {
 const store = async (mode: IDBTransactionMode) =>
   (await (database ??= open())).transaction("cache", mode).objectStore("cache");
 
-export const readCache = async <T>(key: string) =>
+export const readCache = async <T>(key: IDBValidKey) =>
   (await done((await store("readonly")).get(key))) as T | undefined;
 
-export const writeCache = async (key: string, value: unknown) => {
+export const writeCache = async (key: IDBValidKey, value: unknown) => {
   await done((await store("readwrite")).put(value, key));
 };
+
+export const readCacheEntries = async <T>(prefix: string[]) => {
+  const cache = await store("readonly");
+  const range = IDBKeyRange.bound(prefix, [...prefix, []]);
+  const [keys, values] = await Promise.all([done(cache.getAllKeys(range)), done(cache.getAll(range))]);
+  return keys.map((key, index): [string, T] => [(key as string[])[prefix.length]!, values[index] as T]);
+};
+
+const commit = async (write: (cache: IDBObjectStore) => void) => {
+  const cache = await store("readwrite");
+  try {
+    write(cache);
+  } catch (error) {
+    cache.transaction.abort();
+    throw error;
+  }
+  await new Promise((resolve, reject) => {
+    cache.transaction.oncomplete = resolve;
+    cache.transaction.onabort = () => reject(cache.transaction.error);
+  });
+};
+
+export const updateCache = (entries: [IDBValidKey, unknown][]) =>
+  commit((cache) => {
+    for (const [key, value] of entries) {
+      if (value === undefined) cache.delete(key);
+      else cache.put(value, key);
+    }
+  });
+
+export const migrateCache = (from: IDBValidKey, entries: [IDBValidKey, unknown][]) =>
+  commit((cache) => {
+    cache.delete(from);
+    for (const [key, value] of entries.filter(([, value]) => value !== undefined)) {
+      const request = cache.add(value, key);
+      request.onerror = (event) => {
+        if (request.error?.name === "ConstraintError") event.preventDefault();
+      };
+    }
+  });
 
 export const clearCache = async () => {
   await done((await store("readwrite")).clear());

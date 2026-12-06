@@ -198,11 +198,13 @@ export function Encryption() {
             </button>
           </Show>
         </Row>
-        <Row label="Recovery key" hint={crypto().recovery ? "Set up" : "Not set up"}>
-          <button class="button" onClick={() => setupRecovery(false)} disabled={!!busy() || !crypto().ready}>
-            {crypto().recovery ? "Change" : "Set up"}
-          </button>
-        </Row>
+        <Show when={!crypto().ready || crypto().verified || crypto().identity}>
+          <Row label="Recovery key" hint={crypto().recovery ? "Set up" : "Not set up"}>
+            <button class="button" onClick={() => setupRecovery(false)} disabled={!!busy() || !crypto().ready}>
+              {crypto().recovery ? "Change" : "Set up"}
+            </button>
+          </Row>
+        </Show>
       </Group>
 
       <Group title="Room keys" anchor="roomkeys" hint="Move keys between apps with an encrypted file.">

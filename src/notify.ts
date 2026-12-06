@@ -1,7 +1,26 @@
-import { createEffect, onCleanup } from "solid-js";
-import { memberOf, state } from "./matrix/client";
+import { createSignal, onCleanup } from "solid-js";
+import { memberOf, onNotify, state } from "./matrix/client";
+import type { TimelineEvent } from "./matrix/types";
 import { goToRoom, roomId } from "./nav";
-import { desktopNotifications, notificationPreview, notificationSound, soundVolume } from "./settings";
+import { desktopNotifications, notificationPreview, notificationSound, setSetting, soundVolume } from "./settings";
+
+const askedKey = "mattress.notificationsAsked";
+
+const permission = () => (typeof Notification === "undefined" ? "denied" : Notification.permission);
+
+const [asking, setAsking] = createSignal(false);
+
+export const askingForNotifications = asking;
+
+export function stopAskingForNotifications() {
+  localStorage.setItem(askedKey, "1");
+  setAsking(false);
+}
+
+export async function enableNotifications() {
+  stopAskingForNotifications();
+  if ((await Notification.requestPermission()) === "granted") setSetting("desktopNotifications", true);
+}
 
 const tones: Record<string, [number, number, number, OscillatorType][]> = {
   ping: [[880, 0, 0.18, "sine"], [1320, 0.07, 0.2, "sine"]],
@@ -30,32 +49,27 @@ export function playSound(name = notificationSound(), volume = soundVolume()) {
   }
 }
 
-function preview(id: string) {
-  const event = state.timelines[id]?.events.at(-1);
-  if (!event || !notificationPreview()) return undefined;
-  const name = memberOf(id, event.sender).name ?? event.sender;
+function preview(roomId: string, event: TimelineEvent) {
+  if (!notificationPreview()) return undefined;
+  const name = memberOf(roomId, event.sender).name ?? event.sender;
   if (event.type === "m.room.encrypted") return `${name}: Encrypted message`;
   const body = typeof event.content.body === "string" ? event.content.body : "";
   return body ? `${name}: ${body.slice(0, 200)}` : undefined;
 }
 
 export function trackNotifications() {
-  const counts = new Map<string, number>();
-  createEffect(() => {
-    if (state.status !== "live") return;
-    for (const room of Object.values(state.rooms)) {
-      const previous = counts.get(room.id);
-      counts.set(room.id, room.unread);
-      if (previous === undefined || room.unread <= previous) continue;
-      if (document.hasFocus() && roomId() === room.id) continue;
-      playSound();
-      if (!desktopNotifications() || Notification.permission !== "granted") continue;
-      const notification = new Notification(room.name, { body: preview(room.id), tag: room.id });
-      notification.onclick = () => {
-        focus();
-        goToRoom(room.id);
-      };
-    }
+  onNotify(({ roomId: id, event, highlight, sound }) => {
+    if (!state.loaded) return;
+    if (highlight && !desktopNotifications() && permission() === "default" && !localStorage.getItem(askedKey))
+      setAsking(true);
+    if (document.hasFocus() && roomId() === id) return;
+    if (sound) playSound();
+    if (!desktopNotifications() || permission() !== "granted") return;
+    const notification = new Notification(state.rooms[id]?.name ?? id, { body: preview(id, event), tag: id });
+    notification.onclick = () => {
+      focus();
+      goToRoom(id);
+    };
   });
-  onCleanup(() => counts.clear());
+  onCleanup(() => onNotify(undefined));
 }

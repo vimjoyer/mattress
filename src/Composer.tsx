@@ -83,7 +83,7 @@ const lastOwnMessage = (roomId: string) => {
       !event.redacted &&
       !event.status &&
       editable.has(event.content.msgtype) &&
-      event.content["m.relates_to"]?.rel_type !== "m.replace",
+      !["m.replace", "m.thread"].includes(event.content["m.relates_to"]?.rel_type),
   );
 };
 
@@ -100,17 +100,21 @@ export const mentionField = (mentions: Mention[], extra: string[] = []) => {
   };
 };
 
-export async function messageContent(body: string, mentions: Mention[], options: SendOptions = {}) {
+let previousContent: Promise<unknown> = Promise.resolve();
+
+export function messageContent(body: string, mentions: Mention[], options: SendOptions = {}) {
   const used = mentions.filter((mention) => body.includes(mention.text));
-  const html = options.html ?? (options.markdown === false ? undefined : await toHtml(body, used));
-  return {
+  const html = options.html ?? (options.markdown === false ? undefined : toHtml(body, used));
+  const content = Promise.all([html, previousContent]).then(([html]) => ({
     content: {
       msgtype: options.msgtype ?? "m.text",
       body,
       ...(html ? { format: "org.matrix.custom.html", formatted_body: html } : {}),
     },
     used,
-  };
+  }));
+  previousContent = content.catch(() => {});
+  return content;
 }
 
 async function sendEdit(roomId: string, event: TimelineEvent, body: string, mentions: Mention[]) {
@@ -327,7 +331,7 @@ export function Composer(props: { roomId: string; name: string }) {
 
   const onKeyDown = (event: KeyboardEvent) => {
     const value = handle?.text() ?? "";
-    if (event.key === "ArrowUp" && event.shiftKey && !value) {
+    if (event.key === "ArrowUp" && event.shiftKey && !event.ctrlKey && !event.metaKey && !value) {
       const last = [...document.querySelectorAll<HTMLElement>(".room-main .timeline .message")].at(-1);
       if (!last) return false;
       event.preventDefault();

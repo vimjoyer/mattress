@@ -249,6 +249,7 @@ export function Switcher(props: { actions: SwitcherAction[]; onClose: () => void
             spellcheck={false}
             onInput={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
+              if (event.isComposing) return;
               if (event.key === "ArrowDown" || (event.key === "Tab" && !event.shiftKey)) {
                 event.preventDefault();
                 move(1);

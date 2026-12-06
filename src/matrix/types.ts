@@ -1,3 +1,4 @@
+import type { Ruleset } from "./actions";
 import type { Session } from "./api";
 
 export type Room = {
@@ -5,7 +6,13 @@ export type Room = {
   name: string;
   avatar?: string;
   topic?: string;
-  power?: { users: Record<string, number>; usersDefault: number; events?: Record<string, number>; stateDefault?: number };
+  power?: {
+    users: Record<string, number>;
+    usersDefault: number;
+    events?: Record<string, number>;
+    stateDefault?: number;
+    notifications?: Record<string, number>;
+  };
   alias?: string;
   pinnedEvents?: string[];
   replacement?: string;
@@ -183,13 +190,14 @@ export type Calls = {
   membership: (roomId: string, action: "join" | "leave") => Promise<void>;
   createRoom: (room: NewRoom) => Promise<string>;
   join: (target: string, via: string[]) => Promise<string>;
+  context: (roomId: string, eventId: string) => Promise<HistoryOp>;
 };
 
 export type Snapshot = {
   rooms: Room[];
   timelines: Record<string, Timeline>;
   members: Record<string, Record<string, Member>>;
-  receipts?: Record<string, Record<string, Receipt>>;
+  receipts: Record<string, Record<string, Receipt>>;
   profile: Member;
 };
 
@@ -205,6 +213,8 @@ export type SearchHit = {
 };
 
 export type Failure = { error?: string; status?: number; errcode?: string };
+
+export type Notice = { roomId: string; event: TimelineEvent; highlight: boolean; sound: boolean };
 
 export type WorkerEvent =
   | { type: "mentions"; items: Mention[]; next?: string; reset: boolean }
@@ -223,6 +233,8 @@ export type WorkerEvent =
   | { type: "profile"; profile: Member }
   | { type: "packs"; scope: string; packs: Pack[] }
   | { type: "status"; status: Status }
+  | { type: "loaded" }
+  | ({ type: "notify" } & Notice)
   | { type: "accountData"; roomId?: string; data: Record<string, Record<string, unknown>> }
   | { type: "crypto"; status: CryptoStatus }
   | { type: "verification"; verification?: Verification }
@@ -231,6 +243,7 @@ export type WorkerEvent =
   | ({ type: "reply"; id: number; value?: unknown } & Failure)
   | { type: "dm"; userId: string; roomId?: string }
   | { type: "ignored"; users: string[] }
+  | { type: "pushRules"; rules: Partial<Ruleset> }
   | ({ type: "requested"; id: number; result?: unknown } & Failure)
   | { type: "session"; session: Session }
   | { type: "signedOut"; soft: boolean };
@@ -253,7 +266,6 @@ export type WorkerCommand =
   | { type: "redact"; roomId: string; txnId: string; eventId: string }
   | { type: "fetch"; roomId: string; eventId: string }
   | { type: "markUnread"; roomId: string }
-  | { type: "context"; roomId: string; eventId: string; generation: number }
   | { type: "page"; roomId: string; from: string; dir: "b" | "f"; generation: number }
   | { type: "pinEvents"; roomId: string; pinned: string[] }
   | { type: "thread"; roomId: string; rootId: string }

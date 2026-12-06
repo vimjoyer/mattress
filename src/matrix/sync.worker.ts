@@ -1,13 +1,17 @@
 /// <reference lib="webworker" />
+import type { Ruleset } from "./actions";
 import { authed, MatrixError, passwordAuth, refreshSession, type Session } from "./api";
 import { encryptAttachment } from "./attachments";
-import { readCache, writeCache } from "./cache";
+import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
+import { pushActions } from "./mentions";
+import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
   Emote,
   Failure,
+  HistoryOp,
   Member,
   NewRoom,
   Pack,
@@ -44,6 +48,7 @@ type SyncRoom = {
   joined_count?: number;
   notification_count?: number;
   highlight_count?: number;
+  num_live?: number;
 };
 
 type SyncResponse = {
@@ -65,14 +70,13 @@ type RoomState = {
   name?: string;
   avatar?: string;
   dm: boolean;
-  invite: boolean;
   bump: number;
   unread: number;
   highlights: number;
   joined: number;
 };
 
-const listState = [
+const listState = (userId: string) => [
   ["m.room.create", ""],
   ["m.room.name", ""],
   ["m.room.avatar", ""],
@@ -80,14 +84,14 @@ const listState = [
   ["m.room.topic", ""],
   ["m.room.encryption", ""],
   ["m.room.tombstone", ""],
-  ["m.room.member", "$ME"],
+  ["m.room.power_levels", ""],
+  ["m.room.member", userId],
   ["m.space.child", "*"],
 ];
 
-const roomState = [
-  ...listState,
+const roomState = (userId: string) => [
+  ...listState(userId),
   ["m.room.member", "$LAZY"],
-  ["m.room.power_levels", ""],
   ["m.room.history_visibility", ""],
   ["m.room.pinned_events", ""],
   ["im.ponies.room_emotes", "*"],
@@ -107,6 +111,7 @@ let userPack: Pack | undefined;
 let emoteRooms: Record<string, Record<string, unknown>> = {};
 const globalPacks = new Map<string, Pack>();
 let cacheTimer: ReturnType<typeof setTimeout> | undefined;
+let cacheDelay = 2000;
 let olm: typeof import("./crypto") | undefined;
 let olmReady: Promise<void> = Promise.resolve();
 const roomStates = new Map<string, RoomState>();
@@ -114,23 +119,25 @@ const rooms = new Map<string, Room>();
 const timelines = new Map<string, Timeline>();
 const members = new Map<string, Map<string, Member>>();
 const receipts = new Map<string, Map<string, Receipt>>();
+const lateKeys = new Map<string, Map<string, number>>();
+const lateness = 120_000;
 const loadingOlder = new Set<string>();
 const pins = new Map<string, number>();
 const presences = new Map<string, Presence>();
 let presenceUsers: string[] = [];
 let presenceSupported = true;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
-const joining = new Set<string>();
-const leaving = new Set<string>();
+const memberships = new Map<string, RoomMembership>();
+let clock = 0;
+let syncing = 0;
 const markedUnread = new Set<string>();
-const mentioned = new Map<string, Set<string>>();
+let alerts: (() => void)[] | undefined;
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
 const readSending = new Set<string>();
 const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread"]);
 const accountData = new Map<string, Map<string, Record<string, any>>>();
 let syncedOnce: () => void;
 const firstSync = new Promise<void>((resolve) => (syncedOnce = resolve));
-const uploadEchoes = new Map<string, Promise<unknown>>();
 const uploads = new Map<string, XMLHttpRequest>();
 const cancelled = new Set<string>();
 
@@ -138,7 +145,12 @@ const post = (event: WorkerEvent) => postMessage(event);
 const encode = encodeURIComponent;
 const stateKey = (type: string, key = "") => `${type}\u0000${key}`;
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
-const cacheKey = () => `state:${session.userId}:${session.deviceId}`;
+const cacheKey = (...path: string[]) => [session.userId, session.deviceId, ...path];
+const visible = (roomId: string) => ["join", "invite"].includes(view(memberships.get(roomId)));
+const ownMembership = (data: SyncRoom) =>
+  [...(data.invite_state ?? []), ...(data.required_state ?? []), ...(data.timeline ?? [])].findLast(
+    (event) => event.type === "m.room.member" && event.state_key === session.userId,
+  )?.content?.membership;
 
 const expired = (error: unknown) => error instanceof MatrixError && error.errcode === "M_UNKNOWN_TOKEN";
 
@@ -233,37 +245,92 @@ const threadSummary = (event: RawEvent) => {
     : undefined;
 };
 
-function scheduleCache() {
-  clearTimeout(cacheTimer);
-  cacheTimer = setTimeout(() => {
-    const snapshot: Snapshot = {
-      rooms: [...rooms.values()],
-      profile,
-      members: Object.fromEntries([...members].map(([id, map]) => [id, Object.fromEntries(map)])),
-      receipts: Object.fromEntries([...receipts].map(([id, map]) => [id, Object.fromEntries(map)])),
-      timelines: Object.fromEntries(
-        [...timelines].map(([id, timeline]) => {
-          const events = timeline.events.filter((event) => !event.status || durable.has(event.txnId!));
-          const trimmed = events.length > cachedEvents;
-          return [
-            id,
-            {
-              events: events.slice(-cachedEvents),
-              prevBatch: trimmed ? undefined : timeline.prevBatch,
-              start: !trimmed && timeline.start,
-            },
-          ];
-        }),
-      ),
-    };
-    void writeCache(cacheKey(), snapshot).catch(() => {});
-  }, 2000);
+function cachedTimeline(timeline: Timeline | undefined): Timeline | undefined {
+  if (!timeline) return undefined;
+  const events = timeline.events.filter((event) => !event.status || durable.has(event.txnId!));
+  const trimmed = events.length > cachedEvents;
+  return {
+    events: events.slice(-cachedEvents),
+    prevBatch: trimmed ? undefined : timeline.prevBatch,
+    start: !trimmed && timeline.start,
+  };
+}
+
+const record = <T>(map: Map<string, T> | undefined) => map && Object.fromEntries(map);
+
+const cached = {
+  room: (id: string) => rooms.get(id),
+  timeline: (id: string) => cachedTimeline(timelines.get(id)),
+  members: (id: string) => record(members.get(id)),
+  receipts: (id: string) => record(receipts.get(id)),
+};
+
+type Cached = keyof typeof cached;
+
+const kinds = Object.keys(cached) as Cached[];
+const dirty = new Map<Cached, Set<string>>();
+
+const mark = (kind: Cached, roomId: string) => dirty.set(kind, (dirty.get(kind) ?? new Set()).add(roomId));
+
+function flushCache() {
+  const flushing = [...dirty].flatMap(([kind, ids]) => [...ids].map((id) => [kind, id] as const));
+  dirty.clear();
+  cacheTimer = undefined;
+  void updateCache(
+    flushing.map(([kind, id]) => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
+  ).then(
+    () => (cacheDelay = 2000),
+    () => {
+      cacheDelay = Math.min(cacheDelay * 2, 60000);
+      for (const [kind, id] of flushing) mark(kind, id);
+    },
+  );
+}
+
+function touch(kind: Cached, roomId: string) {
+  mark(kind, roomId);
+  cacheTimer ??= setTimeout(flushCache, cacheDelay);
+}
+
+function publish(changed: Room[], removed: string[] = []) {
+  for (const room of changed) {
+    rooms.set(room.id, room);
+    touch("room", room.id);
+  }
+  for (const id of removed) {
+    rooms.delete(id);
+    lateKeys.delete(id);
+    for (const kind of kinds) touch(kind, id);
+  }
+  post({ type: "rooms", rooms: changed.filter((room) => visible(room.id)), removed });
+}
+
+function refresh(roomId: string) {
+  const state = roomStates.get(roomId);
+  if (state && rooms.has(roomId)) publish([buildRoom(roomId, state)]);
+}
+
+function track(roomId: string, event: MembershipEvent) {
+  const { room, action } = reduce(memberships.get(roomId), event);
+  memberships.set(roomId, room);
+  return action;
+}
+
+function update(roomId: string, event: MembershipEvent) {
+  const action = track(roomId, event);
+  const state = roomStates.get(roomId);
+  const cached = rooms.get(roomId);
+  const invite = view(memberships.get(roomId)) === "invite";
+  const room = action === "show" && (state ? buildRoom(roomId, state) : cached && { ...cached, invite });
+  if (room) publish([room]);
+  if (action === "hide") post({ type: "rooms", rooms: [], removed: [roomId] });
+  if (action === "delete") publish([], [roomId]);
 }
 
 function applyOp(roomId: string, op: TimelineOp) {
   timelines.set(roomId, applyTimeline(timelines.get(roomId), op));
   post({ type: "timeline", roomId, op });
-  scheduleCache();
+  touch("timeline", roomId);
 }
 
 function updateMembers(roomId: string, events: RawEvent[]) {
@@ -284,16 +351,28 @@ function updateMembers(roomId: string, events: RawEvent[]) {
   for (const [userId, member] of Object.entries(changed)) map.set(userId, member);
   members.set(roomId, map);
   post({ type: "members", roomId, members: changed });
+  touch("members", roomId);
+}
+
+function later(roomId: string, next: Receipt, current: Receipt | undefined) {
+  if (!current) return true;
+  const [from, to] = [position(roomId, current.eventId), position(roomId, next.eventId)];
+  return from === to ? next.ts >= current.ts : to > from;
 }
 
 function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   const map = receipts.get(roomId) ?? new Map<string, Receipt>();
   receipts.set(roomId, map);
-  const changed = incoming.filter(([userId, receipt]) => receipt.ts >= (map.get(userId)?.ts ?? 0));
+  const latest = incoming.reduce(
+    (latest, [userId, receipt]) => (later(roomId, receipt, latest.get(userId)) ? latest.set(userId, receipt) : latest),
+    new Map<string, Receipt>(),
+  );
+  const changed = [...latest].filter(([userId, receipt]) => later(roomId, receipt, map.get(userId)));
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
-  scheduleCache();
+  touch("receipts", roomId);
+  if (changed.some(([userId]) => userId === session.userId)) refresh(roomId);
 }
 
 function applyReceipts(rooms: Record<string, RawEvent>) {
@@ -328,13 +407,16 @@ function powerOf(room: RoomState) {
     usersDefault: levels?.users_default ?? 0,
     events: levels?.events ?? {},
     stateDefault: levels?.state_default ?? (levels ? 50 : 0),
+    notifications: levels?.notifications,
   };
 }
 
 function buildRoom(id: string, room: RoomState): Room {
+  const highlights = room.highlights + hiddenMentions(id, room);
   const content = (type: string, key = "") => room.state.get(stateKey(type, key))?.content;
   const others = room.heroes.filter((hero) => hero.user_id !== session.userId);
-  const inviter = room.invite ? room.state.get(stateKey("m.room.member", session.userId))?.sender : undefined;
+  const invite = view(memberships.get(id)) === "invite";
+  const inviter = invite ? room.state.get(stateKey("m.room.member", session.userId))?.sender : undefined;
   const inviterName = inviter
     ? room.state.get(stateKey("m.room.member", inviter))?.content?.displayname || localpart(inviter)
     : undefined;
@@ -361,26 +443,25 @@ function buildRoom(id: string, room: RoomState): Room {
     pinnedEvents: content("m.room.pinned_events")?.pinned,
     replacement: content("m.room.tombstone")?.replacement_room,
     predecessor: content("m.room.create")?.predecessor?.room_id,
-    invite: room.invite,
+    invite,
     dm: room.dm || directRooms.has(id),
     dmUser: (room.dm || directRooms.has(id)) && others.length === 1 ? others[0]!.user_id : undefined,
     pinned: pins.get(id),
     space: content("m.room.create")?.type === "m.space",
     encrypted: content("m.room.encryption") !== undefined,
     children,
-    unread: markedUnread.has(id) ? Math.max(room.unread, 1) : room.unread,
-    highlights: room.highlights + (mentioned.get(id)?.size ?? 0),
+    unread: Math.max(room.unread, highlights, markedUnread.has(id) ? 1 : 0),
+    highlights,
     bump: room.bump,
     joined: room.joined,
   };
 }
 
 function applyRoom(id: string, data: SyncRoom): Room | undefined {
-  const room: RoomState = roomStates.get(id) ?? {
+  const room: RoomState = (!data.initial && roomStates.get(id)) || {
     state: new Map(),
     heroes: [],
     dm: false,
-    invite: false,
     bump: 0,
     unread: 0,
     highlights: 0,
@@ -394,7 +475,6 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     ...timeline.filter((event) => event.state_key !== undefined),
   ];
   for (const event of stateEvents) room.state.set(stateKey(event.type, event.state_key), event);
-  if (data.invite_state && !joining.has(id)) room.invite = true;
   if (data.heroes) room.heroes = data.heroes;
   if (data.name !== undefined) room.name = data.name;
   if (data.avatar !== undefined) room.avatar = data.avatar;
@@ -402,14 +482,9 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   if (data.bump_stamp !== undefined) room.bump = data.bump_stamp;
   if (data.notification_count !== undefined) room.unread = data.notification_count;
   if (data.highlight_count !== undefined) room.highlights = data.highlight_count;
-  if (data.notification_count === 0) mentioned.delete(id);
   if (data.joined_count !== undefined) room.joined = data.joined_count;
 
   const membership = room.state.get(stateKey("m.room.member", session.userId))?.content?.membership;
-  if (membership === "join") {
-    room.invite = false;
-    joining.delete(id);
-  }
   if (membership === "leave" || membership === "ban") return undefined;
 
   updateMembers(id, stateEvents);
@@ -420,18 +495,18 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     );
   if (data.limited) rosters.delete(id);
 
-  if (timeline.length && !room.invite) {
+  const loaded = timelines.get(id);
+  const known = new Set(loaded?.events.map((event) => event.id));
+  const invited = view(memberships.get(id)) === "invite";
+  if (timeline.length && !invited) {
     const events = timeline.map(normalize);
-    const loaded = timelines.get(id);
-    const known = new Set(loaded?.events.map((event) => event.id));
     const contiguous = loaded && (known.has(events[0]!.id) || (!data.limited && !data.initial));
     applyOp(id, contiguous ? { mode: "tail", events } : { mode: "reset", events, prevBatch: data.prev_batch });
   }
 
-  if (!data.initial && !room.invite && room.state.has(stateKey("m.room.encryption"))) {
-    const hits = timeline.filter((event) => event.event_id && mentionsMe(event)).map((event) => event.event_id!);
-    if (hits.length) mentioned.set(id, new Set([...(mentioned.get(id) ?? []), ...hits]));
-  }
+  const live = timeline.slice(Math.max(0, timeline.length - (data.num_live ?? (data.initial ? 0 : timeline.length))));
+  const arrived = live.filter((event) => !known.has(event.event_id!));
+  if (!invited && arrived.length) alert(() => notify(id, arrived));
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
   return built;
@@ -542,6 +617,12 @@ function applyDirect(events: RawEvent[]) {
   return true;
 }
 
+const pushRules = () => accountData.get("")?.get("m.push_rules")?.global as Partial<Ruleset> | undefined;
+
+function applyPushRules(events: RawEvent[]) {
+  if (events.some((event) => event.type === "m.push_rules")) post({ type: "pushRules", rules: pushRules() ?? {} });
+}
+
 function applyRoomAccountData(accountData: Record<string, RawEvent[]>) {
   const tagged: string[] = [];
   for (const [id, events] of Object.entries(accountData)) {
@@ -593,10 +674,20 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   );
   if (!olm || !pending.length) return;
   const before = new Map(pending.map((event) => [event.id, event.undecryptable]));
-  const events = (await olm.decryptAll(roomId, pending.map(toRaw)))
-    .filter((event) => event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!))
-    .map(normalize);
-  if (events.length) applyOp(roomId, { mode: "append", events });
+  const decrypted = (await olm.decryptAll(roomId, pending.map(toRaw))).filter(
+    (event) =>
+      position(roomId, event.event_id) >= 0 &&
+      (event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!)),
+  );
+  if (!decrypted.length) return;
+  applyOp(roomId, { mode: "append", events: decrypted.map(normalize) });
+  refresh(roomId);
+  const waiting = lateKeys.get(roomId);
+  const late = decrypted.filter(
+    (event) => event.type !== "m.room.encrypted" && Date.now() - (waiting?.get(event.event_id!) ?? 0) < lateness,
+  );
+  for (const event of late) waiting?.delete(event.event_id!);
+  if (late.length) alert(() => notify(roomId, late));
 }
 
 async function retryStrays(roomId: string, sessions?: Set<string>) {
@@ -635,7 +726,7 @@ async function loadOlm() {
 }
 
 function handleSync(response: SyncResponse, seen: Set<string>) {
-  const changed: Room[] = [];
+  const changed: string[] = [];
   const removed: string[] = [];
   storeAccountData("", response.extensions?.account_data?.global ?? []);
   for (const [id, events] of Object.entries(response.extensions?.account_data?.rooms ?? {})) {
@@ -644,45 +735,35 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   const tagged = applyRoomAccountData(response.extensions?.account_data?.rooms ?? {});
   applyUserPacks(response.extensions?.account_data?.global ?? []);
   applyIgnored(response.extensions?.account_data?.global ?? []);
-  if (applyDirect(response.extensions?.account_data?.global ?? [])) {
-    for (const [id, state] of roomStates) changed.push(buildRoom(id, state));
-  }
+  applyPushRules(response.extensions?.account_data?.global ?? []);
+  const direct = applyDirect(response.extensions?.account_data?.global ?? []);
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     seen.add(id);
+    const action = track(id, { type: "synced", sync: syncing, membership: ownMembership(data) });
     const room = applyRoom(id, data);
-    if (!room) leaving.delete(id);
-    if (room && leaving.has(id)) continue;
-    if (room) {
-      rooms.set(id, room);
-      changed.push(room);
-    } else if (rooms.delete(id)) {
-      removed.push(id);
-    }
+    if (!room) roomStates.delete(id);
+    if (action === "show" && room) changed.push(id);
+    if (action === "delete") removed.push(id);
   }
-  for (const id of tagged) {
+  for (const id of direct ? rooms.keys() : tagged) {
     const state = roomStates.get(id);
-    if (!state || response.rooms?.[id]) continue;
-    const room = buildRoom(id, state);
-    rooms.set(id, room);
-    changed.push(room);
+    if (state && rooms.has(id) && !response.rooms?.[id]) changed.push(id);
   }
   applyReceipts(response.extensions?.receipts?.rooms ?? {});
+  const decided = alerts ?? [];
+  alerts = undefined;
+  for (const decide of decided) decide();
   applyTyping(response.extensions?.typing?.rooms ?? {});
-  if (changed.length || removed.length) {
-    post({ type: "rooms", rooms: changed, removed });
-    scheduleCache();
-  }
+  if (changed.length || removed.length) publish(changed.map((id) => buildRoom(id, roomStates.get(id)!)), removed);
 }
 
 function pruneUnseen(seen: Set<string>) {
-  const removed = [...rooms.keys()].filter((id) => !seen.has(id));
-  if (!removed.length) return;
-  for (const id of removed) {
-    rooms.delete(id);
-    timelines.delete(id);
-  }
-  post({ type: "rooms", rooms: [], removed });
-  scheduleCache();
+  for (const id of roomStates.keys()) if (!seen.has(id)) roomStates.delete(id);
+  const removed = [...rooms.keys()].filter(
+    (id) => !seen.has(id) && track(id, { type: "gone", sync: syncing }) === "delete",
+  );
+  for (const id of removed) timelines.delete(id);
+  if (removed.length) publish([], removed);
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -694,7 +775,16 @@ async function syncLoop() {
   let fresh = true;
   let pruned = false;
   let failures = 0;
+  let listed = 0;
   const seen = new Set<string>();
+  const restart = () => {
+    pos = undefined;
+    fresh = true;
+    pruned = false;
+    seen.clear();
+    rosters.clear();
+    void olm?.resync().catch(() => {});
+  };
   setStatus("connecting");
   await olmReady;
   void olm?.resync().catch(() => {});
@@ -703,9 +793,9 @@ async function syncLoop() {
     controller = new AbortController();
     const body = {
       conn_id: "mattress",
-      lists: { all: { ranges: [[0, range]], timeline_limit: 1, required_state: listState } },
+      lists: { all: { ranges: [[0, range]], timeline_limit: 1, required_state: listState(session.userId) } },
       room_subscriptions: openRoom
-        ? { [openRoom]: { timeline_limit: 30, required_state: roomState } }
+        ? { [openRoom]: { timeline_limit: 30, required_state: roomState(session.userId) } }
         : {},
       extensions: {
         account_data: { enabled: true, lists: ["*"], rooms: ["*"] },
@@ -716,6 +806,7 @@ async function syncLoop() {
     };
     const query = new URLSearchParams({ timeout: fresh || !pos ? "0" : "30000" });
     if (pos) query.set("pos", pos);
+    syncing = ++clock;
     try {
       const response = await api<SyncResponse>(`${syncPath}?${query}`, {
         method: "POST",
@@ -726,6 +817,7 @@ async function syncLoop() {
         if (++failures < 3) throw error;
         console.error(error);
       };
+      alerts ??= [];
       await decryptSync(response).catch(tolerate);
       try {
         handleSync(response, seen);
@@ -737,12 +829,19 @@ async function syncLoop() {
       syncedOnce();
       setStatus("live");
       backoff = 1000;
-      const count = response.lists?.all?.count ?? 0;
+      const count = response.lists?.all?.count ?? listed;
+      const dropped = pruned && count < listed;
+      listed = count;
+      if (dropped) {
+        restart();
+        continue;
+      }
       fresh = range < count - 1;
       if (fresh) range = Math.min(count - 1, (range + 1) * 4 - 1);
       else if (!pruned) {
         pruned = true;
         pruneUnseen(seen);
+        post({ type: "loaded" });
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
@@ -754,12 +853,7 @@ async function syncLoop() {
         return;
       }
       if (error instanceof MatrixError && error.errcode === "M_UNKNOWN_POS") {
-        pos = undefined;
-        fresh = true;
-        pruned = false;
-        seen.clear();
-        rosters.clear();
-        void olm?.resync().catch(() => {});
+        restart();
         continue;
       }
       setStatus("offline");
@@ -830,7 +924,7 @@ async function loadOlder(roomId: string) {
 
 const paging = new Set<string>();
 
-async function loadContext(roomId: string, eventId: string, generation: number) {
+async function loadContext(roomId: string, eventId: string): Promise<HistoryOp> {
   const query = new URLSearchParams({ limit: "40", filter: JSON.stringify({ lazy_load_members: true }) });
   const response = await api<{
     event: RawEvent;
@@ -843,17 +937,12 @@ async function loadContext(roomId: string, eventId: string, generation: number) 
   const raw = [...(response.events_before ?? []).reverse(), response.event, ...(response.events_after ?? [])];
   updateMembers(roomId, [...(response.state ?? []), ...raw]);
   const events = await decrypted(roomId, raw);
-  post({
-    type: "history",
-    roomId,
-    generation,
-    op: {
-      mode: "reset",
-      events: events.map(normalize),
-      before: response.start ?? null,
-      after: response.events_after?.length ? response.end : null,
-    },
-  });
+  return {
+    mode: "reset",
+    events: events.map(normalize),
+    before: response.start ?? null,
+    after: response.events_after?.length ? response.end : null,
+  };
 }
 
 async function page(roomId: string, from: string, dir: "b" | "f", generation: number) {
@@ -882,19 +971,17 @@ async function pinEvents(roomId: string, pinned: string[]) {
   const state = roomStates.get(roomId);
   const key = stateKey("m.room.pinned_events");
   const previous = state?.state.get(key);
-  const publish = (event: RawEvent | undefined) => {
+  const show = (event: RawEvent | undefined) => {
     if (!state) return;
     if (event) state.state.set(key, event);
     else state.state.delete(key);
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
+    refresh(roomId);
   };
-  publish({ type: "m.room.pinned_events", sender: session.userId, state_key: "", content: { pinned } });
+  show({ type: "m.room.pinned_events", sender: session.userId, state_key: "", content: { pinned } });
   await api(`/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.pinned_events`, {
     method: "PUT",
     body: JSON.stringify({ pinned }),
-  }).catch(() => publish(previous));
+  }).catch(() => show(previous));
 }
 
 async function loadThread(roomId: string, rootId: string) {
@@ -994,6 +1081,9 @@ const sendQueues = new Map<string, Promise<unknown>>();
 const retries = new Map<string, () => void>();
 const durable = new Set<string>();
 const unordered = new Set(["m.reaction", "m.room.redaction"]);
+const deliveries = new Map<string, Promise<{ event_id: string }>>();
+const deliveredId = async (roomId: string, id: string) =>
+  (await deliveries.get(id))?.event_id ?? timelines.get(roomId)?.events.find((event) => event.txnId === id)?.id ?? id;
 
 function queued<T>(roomId: string, task: () => Promise<T>) {
   const run = (sendQueues.get(roomId) ?? Promise.resolve()).catch(() => {}).then(task);
@@ -1009,9 +1099,9 @@ function settle(roomId: string, txnId: string, change: Partial<TimelineEvent>) {
   applyOp(roomId, { mode: "append", events: [{ ...echo, ...delivered, ...change, txnId }] });
 }
 
-const putEvent = (roomId: string, txnId: string, type: string, content: Record<string, unknown>) =>
-  retrying(async () => {
-    const redacts = type === "m.room.redaction" ? String(content.redacts) : undefined;
+const putEvent = async (roomId: string, txnId: string, type: string, content: Record<string, unknown>) => {
+  const redacts = type === "m.room.redaction" ? await deliveredId(roomId, String(content.redacts)) : undefined;
+  return retrying(async () => {
     const [sentType, body] = redacts ? [type, {}] : await encryptFor(roomId, type, content);
     const target = redacts ? `redact/${encode(redacts)}` : `send/${encode(sentType)}`;
     return api<{ event_id: string }>(`/_matrix/client/v3/rooms/${encode(roomId)}/${target}/${encode(txnId)}`, {
@@ -1019,6 +1109,7 @@ const putEvent = (roomId: string, txnId: string, type: string, content: Record<s
       body: JSON.stringify(body),
     });
   });
+};
 
 function remember(roomId: string, echo: TimelineEvent) {
   durable.add(echo.txnId!);
@@ -1033,13 +1124,17 @@ async function deliver(roomId: string, echo: TimelineEvent) {
   remember(roomId, echo);
   applyOp(roomId, { mode: "append", events: [{ ...echo, status: "sending" }] });
   const attempt = () => putEvent(roomId, txnId, echo.type, echo.content);
+  const delivery = unordered.has(echo.type) ? attempt() : queued(roomId, attempt);
+  deliveries.set(txnId, delivery);
   try {
-    const { event_id } = await (unordered.has(echo.type) ? attempt() : queued(roomId, attempt));
+    const { event_id } = await delivery;
     retries.delete(txnId);
     durable.delete(txnId);
     settle(roomId, txnId, { id: event_id, status: undefined });
   } catch {
     settle(roomId, txnId, { status: "failed" });
+  } finally {
+    deliveries.delete(txnId);
   }
 }
 
@@ -1099,35 +1194,16 @@ function uploadMedia(txnId: string, file: File, onProgress: (progress: number) =
 async function upload(roomId: string, txnId: string, source: File | RemoteFile, extra: Record<string, unknown>) {
   const local = source instanceof File ? source : undefined;
   const msgtype = msgtypeFor(source.type);
-  const measured = Promise.all([
-    uploadEchoes.get(roomId),
-    local && msgtype === "m.image" ? dimensions(local) : { w: (source as RemoteFile).w, h: (source as RemoteFile).h },
-  ]);
-  uploadEchoes.set(roomId, measured);
-  const [, size] = await measured;
-  const content = {
+  const known = local ? {} : { w: (source as RemoteFile).w, h: (source as RemoteFile).h };
+  const contentOf = (size: { w?: number; h?: number }) => ({
     msgtype,
     body: source.name,
     filename: source.name,
     info: { mimetype: source.type || undefined, size: source.size, ...size },
     ...extra,
-  };
-  const echo: TimelineEvent = {
-    id: txnId,
-    txnId,
-    type: "m.room.message",
-    sender: session.userId,
-    ts: Date.now(),
-    content,
-    status: "sending",
-    progress: 0,
-  };
-  retries.set(txnId, () => {
-    applyOp(roomId, { mode: "remove", events: [echo] });
-    void upload(roomId, txnId, source, extra);
   });
-  applyOp(roomId, { mode: "append", events: [echo] });
-  const uploaded = (async () => {
+  const content = local && msgtype === "m.image" ? dimensions(local).then(contentOf) : Promise.resolve(contentOf(known));
+  const uploaded = content.then(async (content) => {
     let shown = 0;
     const file = local ?? (await retrying(() => download(source as RemoteFile)));
     const sealed = (await retrying(() => encryptionOf(roomId)))
@@ -1144,13 +1220,30 @@ async function upload(roomId: string, txnId: string, source: File | RemoteFile, 
       ),
     );
     return sealed ? { ...content, file: { ...sealed.file, url } } : { ...content, url };
-  })();
+  });
+  const sent = queued(roomId, async () => {
+    const final = await uploaded;
+    if (cancelled.has(txnId)) throw cancelledError();
+    return [final, await putEvent(roomId, txnId, "m.room.message", final)] as const;
+  });
+  const echo: TimelineEvent = {
+    id: txnId,
+    txnId,
+    type: "m.room.message",
+    sender: session.userId,
+    ts: Date.now(),
+    content: contentOf(known),
+    status: "sending",
+    progress: 0,
+  };
+  retries.set(txnId, () => {
+    applyOp(roomId, { mode: "remove", events: [echo] });
+    void upload(roomId, txnId, source, extra);
+  });
+  applyOp(roomId, { mode: "append", events: [echo] });
+  void content.then((content) => settle(roomId, txnId, { content }));
   try {
-    const [final, { event_id }] = await queued(roomId, async () => {
-      const final = await uploaded;
-      if (cancelled.has(txnId)) throw cancelledError();
-      return [final, await putEvent(roomId, txnId, "m.room.message", final)] as const;
-    });
+    const [final, { event_id }] = await sent;
     retries.delete(txnId);
     settle(roomId, txnId, { id: event_id, content: final, status: undefined, progress: undefined });
   } catch (error) {
@@ -1174,12 +1267,7 @@ async function fetchEvent(roomId: string, eventId: string) {
 
 async function markUnread(roomId: string) {
   markedUnread.add(roomId);
-  const state = roomStates.get(roomId);
-  if (state) {
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
-  }
+  refresh(roomId);
   await setMarkedUnread(roomId, true);
 }
 
@@ -1192,15 +1280,12 @@ const setMarkedUnread = (roomId: string, unread: boolean) =>
 async function markRead(roomId: string, eventId: string, hidden = false) {
   if (markedUnread.delete(roomId)) void setMarkedUnread(roomId, false);
   setReceipts(roomId, [[session.userId, { eventId, ts: Date.now() }]]);
-  mentioned.delete(roomId);
   const state = roomStates.get(roomId);
   if (state) {
     state.unread = 0;
     state.highlights = 0;
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
   }
+  refresh(roomId);
   readTargets.set(roomId, { eventId, hidden });
   if (readSending.has(roomId)) return;
   readSending.add(roomId);
@@ -1220,12 +1305,68 @@ async function markRead(roomId: string, eventId: string, hidden = false) {
     .finally(() => readSending.delete(roomId));
 }
 
-const mentionsMe = (event: RawEvent) => {
-  if (event.sender === session.userId) return false;
-  if (event.content?.["m.mentions"]?.user_ids?.includes(session.userId)) return true;
-  const body = String(event.content?.body ?? "").toLowerCase();
-  return [profile.name, localpart(session.userId)].some((name) => name && body.includes(name.toLowerCase()));
-};
+const position = (roomId: string, eventId: string | undefined) =>
+  timelines.get(roomId)?.events.findIndex((event) => event.id === eventId) ?? -1;
+
+function actionsFor(roomId: string, event: RawEvent) {
+  const room = roomStates.get(roomId);
+  return pushActions(pushRules(), event, {
+    roomId,
+    userId: session.userId,
+    name: room?.state.get(stateKey("m.room.member", session.userId))?.content?.displayname ?? profile.name,
+    members: room?.joined ?? 0,
+    power: room && powerOf(room),
+  });
+}
+
+function alert(decide: () => void) {
+  if (alerts) alerts.push(decide);
+  else decide();
+}
+
+function unread(roomId: string) {
+  const events = (timelines.get(roomId)?.events ?? []).filter((event) => !event.status);
+  const receipt = receipts.get(roomId)?.get(session.userId);
+  if (!receipt) return events;
+  const read = events.findIndex((event) => event.id === receipt.eventId);
+  return read >= 0 ? events.slice(read + 1) : events.filter((event) => event.ts > receipt.ts);
+}
+
+function hiddenMentions(roomId: string, room: RoomState) {
+  if (!room.state.has(stateKey("m.room.encryption"))) return 0;
+  return unread(roomId)
+    .filter((event) => event.stateKey === undefined)
+    .map(toRaw)
+    .filter(
+      (event) =>
+        actionsFor(roomId, event).highlight &&
+        !actionsFor(roomId, { ...event, type: "m.room.encrypted", content: {} }).highlight,
+    ).length;
+}
+
+function notify(roomId: string, events: RawEvent[]) {
+  const fresh = new Set(unread(roomId).map(({ id }) => id));
+  const checked = events
+    .filter((event) => fresh.has(event.event_id!))
+    .map((event) => ({ event, actions: actionsFor(roomId, event) }));
+  const now = Date.now();
+  const locked = checked
+    .filter(({ event, actions }) => event.type === "m.room.encrypted" && !actions.notify)
+    .map(({ event }) => [event.event_id!, now] as const);
+  const waiting = [...(lateKeys.get(roomId) ?? []), ...locked].filter(([, at]) => now - at < lateness);
+  if (waiting.length) lateKeys.set(roomId, new Map(waiting));
+  else lateKeys.delete(roomId);
+  const ringing = checked.filter(({ actions }) => actions.notify);
+  const last = ringing.at(-1);
+  if (!last) return;
+  post({
+    type: "notify",
+    roomId,
+    event: normalize(last.event),
+    highlight: ringing.some(({ actions }) => actions.highlight),
+    sound: ringing.some(({ actions }) => actions.sound),
+  });
+}
 
 async function scanMentions() {
   await firstSync;
@@ -1240,7 +1381,7 @@ async function scanMentions() {
         `/_matrix/client/v3/rooms/${encode(room.id)}/messages?${query}`,
       ).catch(() => ({ chunk: [] as RawEvent[] }));
       return chunk
-        .filter((event) => event.type === "m.room.message" && mentionsMe(event))
+        .filter((event) => event.type === "m.room.message" && actionsFor(room.id, event).highlight)
         .map((event, index) => ({ roomId: room.id, event: normalize(event), read: index >= room.highlights }));
     }),
   );
@@ -1360,19 +1501,12 @@ async function fetchRoster(roomId: string) {
       memberEvent(userId, { displayname: member.display_name, avatar_url: member.avatar_url, membership: "join" }),
     ),
   );
-  scheduleCache();
 }
 
 async function pin(roomId: string, order: number | undefined) {
   if (order !== undefined) pins.set(roomId, order);
   else pins.delete(roomId);
-  const state = roomStates.get(roomId);
-  if (state) {
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
-    scheduleCache();
-  }
+  refresh(roomId);
   const path = `/_matrix/client/v3/user/${encode(session.userId)}/rooms/${encode(roomId)}/tags/m.favourite`;
   await api(path, order !== undefined ? { method: "PUT", body: JSON.stringify({ order }) } : { method: "DELETE" }).catch(
     () => {},
@@ -1390,7 +1524,9 @@ function successor(roomId: string, seen = new Set<string>()): string | undefined
 async function openDirect(userId: string) {
   const existing = (direct[userId] ?? []).map((id) => successor(id)).findLast((id) => id !== undefined);
   if (existing) {
-    const joined = rooms.has(existing) || (await membership(existing, "join").then(() => true, () => false));
+    const joined =
+      (rooms.has(existing) && visible(existing)) ||
+      (await membership(existing, "join").then(() => true, () => false));
     if (joined) return post({ type: "dm", userId, roomId: existing });
   }
   try {
@@ -1449,6 +1585,9 @@ async function join(target: string, via: string[]) {
     `/_matrix/client/v3/join/${encode(target)}${via.length ? `?${query}` : ""}`,
     { method: "POST", body: "{}" },
   );
+  const id = ++clock;
+  update(room_id, { type: "request", id, intent: "join" });
+  update(room_id, { type: "succeeded", id, at: ++clock });
   controller?.abort();
   return room_id;
 }
@@ -1477,29 +1616,14 @@ async function fetchJson(id: number, url: string) {
   }
 }
 
-async function membership(roomId: string, action: "join" | "leave") {
-  const state = roomStates.get(roomId);
-  const before = rooms.get(roomId);
-  const invite = state?.invite;
-  const pending = action === "join" ? joining : leaving;
-  pending.add(roomId);
-  if (action === "leave" && rooms.delete(roomId)) {
-    post({ type: "rooms", rooms: [], removed: [roomId] });
-  } else if (state) {
-    state.invite = false;
-    const room = buildRoom(roomId, state);
-    rooms.set(roomId, room);
-    post({ type: "rooms", rooms: [room], removed: [] });
-  }
+async function membership(roomId: string, intent: Intent) {
+  const id = ++clock;
+  update(roomId, { type: "request", id, intent });
   try {
-    await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" });
+    await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${intent}`, { method: "POST", body: "{}" });
+    update(roomId, { type: "succeeded", id, at: ++clock });
   } catch (error) {
-    pending.delete(roomId);
-    if (state && invite !== undefined) state.invite = invite;
-    if (before) {
-      rooms.set(roomId, before);
-      post({ type: "rooms", rooms: [before], removed: [] });
-    }
+    update(roomId, { type: "failed", id });
     throw error;
   } finally {
     controller?.abort();
@@ -1515,7 +1639,7 @@ async function needOlm() {
 function setProfile(next: Member) {
   profile = next;
   post({ type: "profile", profile });
-  scheduleCache();
+  void writeCache(cacheKey("profile"), profile).catch(() => {});
 }
 
 const profilePath = (field: string) => `/_matrix/client/v3/profile/${encode(session.userId)}/${field}`;
@@ -1566,6 +1690,7 @@ const calls: Calls = {
   membership,
   createRoom,
   join,
+  context: loadContext,
   async devices() {
     const [{ devices }, verified] = await Promise.all([
       api<{ devices: { device_id: string; display_name?: string; last_seen_ts?: number; last_seen_ip?: string }[] }>(
@@ -1638,16 +1763,57 @@ async function call(id: number, name: keyof Calls, args: unknown[]) {
   }
 }
 
+const readCached = <T>(kind: Cached) => readCacheEntries<T>(cacheKey(kind)).catch((): [string, T][] => []);
+
+function snapshotEntries(snapshot: Snapshot): [IDBValidKey, unknown][] {
+  try {
+    return [
+      [cacheKey("profile"), snapshot.profile],
+      ...snapshot.rooms.filter((room) => typeof room.id === "string").flatMap((room): [string[], unknown][] => [
+        [cacheKey("room", room.id), room],
+        [cacheKey("timeline", room.id), snapshot.timelines[room.id]],
+        [cacheKey("members", room.id), snapshot.members[room.id]],
+        [cacheKey("receipts", room.id), snapshot.receipts?.[room.id]],
+      ]),
+    ];
+  } catch {
+    return [];
+  }
+}
+
+async function migrateSnapshot(key: string) {
+  const snapshot = await readCache<Snapshot>(key);
+  if (snapshot) await migrateCache(key, snapshotEntries(snapshot));
+}
+
 async function start(next: Session) {
   session = next;
-  const cached = await readCache<Snapshot>(cacheKey()).catch(() => undefined);
-  if (cached) {
-    for (const room of cached.rooms) rooms.set(room.id, room);
-    for (const [id, timeline] of Object.entries(cached.timelines)) timelines.set(id, timeline);
-    for (const [id, map] of Object.entries(cached.members)) members.set(id, new Map(Object.entries(map)));
-    for (const [id, map] of Object.entries(cached.receipts ?? {})) receipts.set(id, new Map(Object.entries(map)));
-    profile = cached.profile;
-    post({ type: "snapshot", ...cached });
+  const legacy = `state:${session.userId}:${session.deviceId}`;
+  await migrateSnapshot(legacy).catch(() => {});
+  const [cachedRooms, cachedTimelines, cachedMembers, cachedReceipts, cachedProfile] = await Promise.all([
+    readCached<Room>("room"),
+    readCached<Timeline>("timeline"),
+    readCached<Record<string, Member>>("members"),
+    readCached<Record<string, Receipt>>("receipts"),
+    readCache<Member>(cacheKey("profile")).catch(() => undefined),
+  ]);
+  if (cachedRooms.length || cachedProfile) {
+    for (const [id, room] of cachedRooms) {
+      rooms.set(id, room);
+      track(id, { type: "synced", sync: syncing, membership: room.invite ? "invite" : "join" });
+    }
+    for (const [id, timeline] of cachedTimelines) timelines.set(id, timeline);
+    for (const [id, map] of cachedMembers) members.set(id, new Map(Object.entries(map)));
+    for (const [id, map] of cachedReceipts) receipts.set(id, new Map(Object.entries(map)));
+    profile = cachedProfile ?? {};
+    post({
+      type: "snapshot",
+      rooms: [...rooms.values()],
+      timelines: Object.fromEntries(cachedTimelines),
+      members: Object.fromEntries(cachedMembers),
+      receipts: Object.fromEntries(cachedReceipts),
+      profile,
+    });
   }
   olmReady = loadOlm();
   for (const [roomId, timeline] of timelines)
@@ -1657,10 +1823,7 @@ async function start(next: Session) {
   void api<{ displayname?: string; avatar_url?: string }>(
     `/_matrix/client/v3/profile/${encode(session.userId)}`,
   )
-    .then((result) => {
-      profile = { name: result.displayname, avatar: result.avatar_url };
-      post({ type: "profile", profile });
-    })
+    .then((result) => setProfile({ name: result.displayname, avatar: result.avatar_url }))
     .catch(() => {});
   void syncLoop();
 }
@@ -1685,7 +1848,6 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   }
   if (command.type === "fetch") void fetchEvent(command.roomId, command.eventId);
   if (command.type === "markUnread") void markUnread(command.roomId);
-  if (command.type === "context") void loadContext(command.roomId, command.eventId, command.generation).catch(() => {});
   if (command.type === "page") void page(command.roomId, command.from, command.dir, command.generation).catch(() => {});
   if (command.type === "pinEvents") void pinEvents(command.roomId, command.pinned);
   if (command.type === "thread") void loadThread(command.roomId, command.rootId).catch(() => {});

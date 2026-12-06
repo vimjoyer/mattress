@@ -94,6 +94,7 @@ function ThreadComposer(props: { roomId: string; rootId: string; latest: () => s
             onSubmit={(text, mentions) => void send(text, mentions)}
             onKeyDown={(event) => {
               if (event.key !== "Escape" || !target()) return false;
+              event.preventDefault();
               setReplyTo(undefined);
               return true;
             }}
