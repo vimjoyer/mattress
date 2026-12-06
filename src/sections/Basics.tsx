@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import { ArrowLeftRight, Plus, RotateCcw, TriangleAlert, X } from "lucide-solid";
+import { ArrowLeftRight, Bug, ExternalLink, Plus, RotateCcw, TriangleAlert, X } from "lucide-solid";
 import { cached, errorText, Group, Row, Selectable } from "../controls";
 import { ignoredUsers, setIgnoredUsers } from "../matrix/actions";
 import { clearCache } from "../matrix/cache";
@@ -256,7 +256,20 @@ export function About() {
     <>
       <div class="about-hero">
         <img class="about-logo" src="/logo.svg" alt="" />
-        <strong>Mattress</strong>
+        <div class="about-title">
+          <strong>Mattress</strong>
+          <span>Thanks for using Mattress ❤️ Please report any issues on GitHub.</span>
+        </div>
+      </div>
+      <div class="about-links">
+        <a class="button" href="https://github.com/vimjoyer/mattress" target="_blank" rel="noreferrer">
+          <ExternalLink size={16} />
+          GitHub
+        </a>
+        <a class="button" href="https://github.com/vimjoyer/mattress/issues/new" target="_blank" rel="noreferrer">
+          <Bug size={16} />
+          Report an issue
+        </a>
       </div>
       <Group anchor="about">
         <Row label="Homeserver">
