@@ -22,6 +22,8 @@ export type Room = {
   dmUser?: string;
   pinned?: number;
   space: boolean;
+  voice?: boolean;
+  call?: string[];
   encrypted: boolean;
   children: string[];
   unread: number;
@@ -167,6 +169,7 @@ export type Device = {
 
 export type NewRoom = {
   space: boolean;
+  voice?: boolean;
   name: string;
   topic?: string;
   public: boolean;

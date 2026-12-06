@@ -6,6 +6,7 @@ import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } fr
 import type { E2ee, ToDevice } from "./crypto";
 import { pushActions } from "./mentions";
 import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
+import { callMembers, callMemberType, callRoomType } from "./rtc";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -87,6 +88,7 @@ const listState = (userId: string) => [
   ["m.room.power_levels", ""],
   ["m.room.member", userId],
   ["m.space.child", "*"],
+  [callMemberType, "*"],
 ];
 
 const roomState = (userId: string) => [
@@ -103,6 +105,8 @@ const cachedEvents = 60;
 let session: Session;
 let renewing: Promise<MatrixError | undefined> | undefined;
 let openRoom: string | undefined;
+let callTimer: ReturnType<typeof setTimeout> | undefined;
+const callExpiries = new Map<string, number>();
 let controller: AbortController | undefined;
 let profile: Member = {};
 let direct: Record<string, string[]> = {};
@@ -303,6 +307,18 @@ function publish(changed: Room[], removed: string[] = []) {
     for (const kind of kinds) touch(kind, id);
   }
   post({ type: "rooms", rooms: changed.filter((room) => visible(room.id)), removed });
+  expireCalls();
+}
+
+function expireCalls() {
+  clearTimeout(callTimer);
+  for (const id of callExpiries.keys()) if (!roomStates.has(id)) callExpiries.delete(id);
+  if (!callExpiries.size) return;
+  const next = Math.min(...callExpiries.values());
+  callTimer = setTimeout(
+    () => publish([...callExpiries].filter(([, at]) => at <= Date.now()).map(([id]) => buildRoom(id, roomStates.get(id)!))),
+    Math.min(Math.max(next - Date.now(), 0) + 1000, 2 ** 31 - 1),
+  );
 }
 
 function refresh(roomId: string) {
@@ -424,6 +440,9 @@ function buildRoom(id: string, room: RoomState): Room {
   const children = [...room.state.values()]
     .filter((event) => event.type === "m.space.child" && event.content?.via?.length)
     .map((event) => event.state_key!);
+  const call = callMembers([...room.state.values()], Date.now());
+  if (call.expires) callExpiries.set(id, call.expires);
+  else callExpiries.delete(id);
   return {
     id,
     name:
@@ -448,6 +467,8 @@ function buildRoom(id: string, room: RoomState): Room {
     dmUser: (room.dm || directRooms.has(id)) && others.length === 1 ? others[0]!.user_id : undefined,
     pinned: pins.get(id),
     space: content("m.room.create")?.type === "m.space",
+    voice: content("m.room.create")?.type === callRoomType,
+    call: call.users.length ? call.users : undefined,
     encrypted: content("m.room.encryption") !== undefined,
     children,
     unread: Math.max(room.unread, highlights, markedUnread.has(id) ? 1 : 0),
@@ -1547,6 +1568,18 @@ async function openDirect(userId: string) {
   }
 }
 
+const roomEventLevels = {
+  "m.room.name": 50,
+  "m.room.power_levels": 100,
+  "m.room.history_visibility": 100,
+  "m.room.canonical_alias": 50,
+  "m.room.avatar": 50,
+  "m.room.tombstone": 100,
+  "m.room.server_acl": 100,
+  "m.room.encryption": 100,
+  [callMemberType]: 0,
+};
+
 async function createRoom(room: NewRoom) {
   const server = session.userId.slice(session.userId.indexOf(":") + 1);
   const encrypted = !room.public && !room.space;
@@ -1558,8 +1591,8 @@ async function createRoom(room: NewRoom) {
       preset: room.public ? "public_chat" : "private_chat",
       visibility: room.public ? "public" : "private",
       room_alias_name: room.public ? room.alias : undefined,
-      creation_content: room.space ? { type: "m.space" } : undefined,
-      power_level_content_override: room.space ? { events_default: 100 } : undefined,
+      creation_content: room.space ? { type: "m.space" } : room.voice ? { type: callRoomType } : undefined,
+      power_level_content_override: room.space ? { events_default: 100 } : { events: roomEventLevels },
       initial_state: [
         ...(encrypted
           ? [{ type: "m.room.encryption", state_key: "", content: { algorithm: "m.megolm.v1.aes-sha2" } }]
