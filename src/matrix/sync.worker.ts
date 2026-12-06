@@ -46,6 +46,7 @@ type SyncRoom = {
   joined_count?: number;
   notification_count?: number;
   highlight_count?: number;
+  num_live?: number;
 };
 
 type SyncResponse = {
@@ -435,7 +436,8 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     applyOp(id, contiguous ? { mode: "tail", events } : { mode: "reset", events, prevBatch: data.prev_batch });
   }
 
-  if (!data.initial && !room.invite) countMentions(id, timeline);
+  const live = data.initial ? timeline.slice(Math.max(0, timeline.length - (data.num_live ?? 0))) : timeline;
+  if (!room.invite) countMentions(id, live);
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
   return built;
