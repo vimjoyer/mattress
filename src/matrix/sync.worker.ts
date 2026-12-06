@@ -1777,6 +1777,12 @@ async function start(next: Session) {
     for (const [id, map] of Object.entries(cached.members)) members.set(id, new Map(Object.entries(map)));
     for (const [id, map] of Object.entries(cached.receipts ?? {})) receipts.set(id, new Map(Object.entries(map)));
     for (const [id, room] of Object.entries(unread)) unreads.set(id, room);
+    for (const [id, timeline] of timelines) {
+      if (unreads.has(id)) continue;
+      const ordered = reduce(undefined, { type: "order", events: timeline.events.filter((event) => !event.status) });
+      const mine = receipts.get(id)?.get(session.userId)?.eventId;
+      unreads.set(id, mine ? reduce(ordered.room, { type: "receipt", id: mine }).room : ordered.room);
+    }
     profile = cached.profile;
     post({ type: "snapshot", ...snapshot });
   }
