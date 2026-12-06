@@ -662,8 +662,8 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   const decrypted = (await olm.decryptAll(roomId, pending)).filter(
     (event) => event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!),
   );
+  if (!decrypted.length || !rooms.has(roomId)) return;
   const visible = decrypted.filter((event) => position(roomId, event.event_id) >= 0);
-  if (!decrypted.length) return;
   if (visible.length) applyOp(roomId, { mode: "append", events: visible.map(normalize) });
   place(roomId);
   alert(() => notify(roomId, arrive(roomId, "decrypted", decrypted)));
@@ -1394,6 +1394,7 @@ async function notifyGap(
   ringing: ReturnType<typeof arrive>,
 ) {
   const { chunk } = await messages(roomId, from, "b").catch(() => ({ chunk: [] as RawEvent[] }));
+  if (!rooms.has(roomId)) return;
   const end = chunk.findIndex((event) => known.has(event.event_id!));
   track(roomId, { type: "order", events: [...chunk.toReversed(), ...timeline].map(seen) });
   notify(roomId, [...arrive(roomId, "page", chunk.slice(0, end < 0 ? undefined : end).reverse()), ...ringing]);
@@ -1820,9 +1821,10 @@ async function start(next: Session) {
     for (const [id, timeline] of Object.entries(cached.timelines)) timelines.set(id, timeline);
     for (const [id, map] of Object.entries(cached.members)) members.set(id, new Map(Object.entries(map)));
     for (const [id, map] of Object.entries(cached.receipts ?? {})) receipts.set(id, new Map(Object.entries(map)));
-    for (const [id, room] of Object.entries(unread)) unreads.set(id, room);
-    for (const [id, timeline] of timelines) {
-      if (unreads.has(id)) continue;
+    for (const { id } of cached.rooms) if (unread[id]) unreads.set(id, unread[id]);
+    for (const { id } of cached.rooms) {
+      const timeline = timelines.get(id);
+      if (unreads.has(id) || !timeline) continue;
       const ordered = reduce(undefined, { type: "order", events: timeline.events.filter((event) => !event.status) });
       const mine = receipts.get(id)?.get(session.userId)?.eventId;
       unreads.set(id, mine ? reduce(ordered.room, { type: "receipt", id: mine }).room : ordered.room);
