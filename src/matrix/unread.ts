@@ -1,19 +1,21 @@
-export type Seen = { id: string; ts: number };
+export type Seen = { id: string };
 
 export type Arrival = Seen & { notify: boolean; mention: boolean; encrypted: boolean };
 
 export type UnreadFact =
   | { type: "order"; events: Seen[] }
-  | { type: "receipt"; id: string }
-  | { type: "read"; id: string }
-  | { type: "live" | "decrypted"; events: Arrival[]; now: number };
+  | { type: "receipt" | "read"; id: string }
+  | { type: "live" | "page" | "decrypted"; events: Arrival[]; now: number };
+
+type Group = { id: string; count: number };
 
 export type RoomUnread = {
-  events: Record<string, { ts: number; next: string[] }>;
+  events: Record<string, string[]>;
+  tail?: string;
   receipts: string[];
   alerted: string[];
-  locked: Seen[];
-  mentions: (Seen & { count: number })[];
+  locked: { id: string; at: number }[];
+  mentions: Group[];
 };
 
 const blank: RoomUnread = { events: {}, receipts: [], alerted: [], locked: [], mentions: [] };
@@ -27,81 +29,129 @@ const latest = (receipts: string[], id: string) =>
 
 function following(room: RoomUnread, id: string) {
   const found = new Set([id]);
-  for (const current of found) for (const next of room.events[current]?.next ?? []) found.add(next);
+  for (const current of found) for (const next of room.events[current] ?? []) found.add(next);
   return found;
 }
 
 function reader(room: RoomUnread) {
   const earlier: Record<string, string[]> = {};
-  for (const [id, { next }] of Object.entries(room.events)) for (const after of next) (earlier[after] ??= []).push(id);
+  for (const [id, next] of Object.entries(room.events)) for (const after of next) (earlier[after] ??= []).push(id);
   const behind = new Set(room.receipts);
   for (const current of behind) for (const before of earlier[current] ?? []) behind.add(before);
-  const newest = room.receipts.at(-1);
-  const ahead = newest === undefined ? new Set<string>() : following(room, newest);
-  const point = room.receipts.findLast((receipt) => room.events[receipt]);
-  return (event: Seen) =>
-    behind.has(event.id) || (!ahead.has(event.id) && point !== undefined && event.ts <= room.events[point]!.ts);
+  return (id: string) => behind.has(id);
 }
 
-function link(room: RoomUnread, order: Seen[]) {
-  const linked = { ...room.events };
-  for (const [index, { id, ts }] of order.entries()) {
-    const next = linked[id]?.next ?? [];
-    const after = order[index + 1]?.id;
-    linked[id] = { ts, next: after === undefined || next.includes(after) ? next : [...next, after] };
+function link(events: RoomUnread["events"], ids: string[]) {
+  const linked = { ...events };
+  for (const [index, id] of ids.entries()) {
+    const next = linked[id] ?? [];
+    const after = ids[index + 1];
+    linked[id] = after === undefined || after === id || next.includes(after) ? next : [...next, after];
   }
-  const entries = Object.entries(linked);
-  if (entries.length <= kept.events + kept.slack) return linked;
-  const cut = entries.length - kept.events;
-  return Object.fromEntries(
-    entries
-      .sort(([, a], [, b]) => a.ts - b.ts)
-      .filter(([id], index) => index >= cut || room.receipts.includes(id)),
-  );
+  return linked;
 }
 
-function remember(mentions: RoomUnread["mentions"], { id, ts }: Seen) {
-  const sorted = [...mentions, { id, ts, count: 1 }].sort((a, b) => a.ts - b.ts);
-  if (sorted.length <= kept.mentions) return sorted;
-  const sums = sorted.slice(1).map(({ count }, index) => sorted[index]!.count + count);
-  const index = sums.indexOf(Math.min(...sums));
-  return sorted.toSpliced(index, 2, { ...sorted[index + 1]!, count: sums[index]! });
+function prune(room: RoomUnread, recent: string[]): RoomUnread {
+  const ids = Object.keys(room.events);
+  if (ids.length <= kept.events + kept.slack) return room;
+  const keep = new Set([
+    ...ids.slice(-kept.events),
+    ...recent.slice(-kept.events),
+    room.tail,
+    ...room.receipts,
+    ...room.locked.map(({ id }) => id),
+    ...room.mentions.map(({ id }) => id),
+  ]);
+  const next = new Map(ids.map((id) => [id, new Set(room.events[id])]));
+  const earlier = new Map(ids.map((id) => [id, new Set<string>()]));
+  for (const [id, after] of next) for (const later of after) earlier.get(later)!.add(id);
+  for (const id of ids.filter((id) => !keep.has(id))) {
+    for (const before of earlier.get(id)!) {
+      next.get(before)!.delete(id);
+      for (const after of next.get(id)!) {
+        if (after === before) continue;
+        next.get(before)!.add(after);
+        earlier.get(after)!.add(before);
+      }
+    }
+    for (const after of next.get(id)!) earlier.get(after)!.delete(id);
+    next.delete(id);
+    earlier.delete(id);
+  }
+  return { ...room, events: Object.fromEntries([...next].map(([id, after]) => [id, [...after]])) };
+}
+
+function runs(ids: string[]): Group[] {
+  const size = Math.min(ids.length, kept.mentions);
+  const edge = (index: number) => Math.floor((index * ids.length) / size);
+  return Array.from({ length: size }, (_, index) => ({ id: ids[edge(index + 1) - 1]!, count: edge(index + 1) - edge(index) }));
+}
+
+function squeeze(groups: Group[], before: (a: string, b: string) => boolean): Group[] {
+  if (groups.length <= kept.mentions) return groups;
+  const merges = groups.slice(1).flatMap((later, index) => {
+    const earlier = groups[index]!;
+    const id = before(earlier.id, later.id) ? later.id : before(later.id, earlier.id) ? earlier.id : undefined;
+    return id === undefined ? [] : [{ index, group: { id, count: earlier.count + later.count } }];
+  });
+  if (!merges.length) return groups;
+  const { index, group } = merges.reduce((best, merge) => (merge.group.count < best.group.count ? merge : best));
+  return squeeze(groups.toSpliced(index, 2, group), before);
+}
+
+function remember(room: RoomUnread, groups: Group[]) {
+  const later = new Map<string, Set<string>>();
+  const after = (id: string) => later.get(id) ?? later.set(id, following(room, id)).get(id)!;
+  return squeeze([...room.mentions, ...groups], (a, b) => after(a).has(b));
 }
 
 function settle(room: RoomUnread) {
   if (!room.mentions.length) return room;
   const read = reader(room);
-  return { ...room, mentions: room.mentions.filter((event) => !read(event)) };
+  return { ...room, mentions: room.mentions.filter(({ id }) => !read(id)) };
+}
+
+function receive(room: RoomUnread, id: string) {
+  if (room.receipts.at(-1) === id) return room;
+  const after = following(room, id);
+  return { ...room, receipts: latest(room.receipts, id), locked: room.locked.filter((event) => after.has(event.id)) };
 }
 
 type Arrivals = Extract<UnreadFact, { events: Arrival[] }>;
 
 function due(room: RoomUnread, fact: Arrivals, unread: Arrival[]) {
-  if (fact.type === "live") {
-    const alerted = new Set(room.alerted);
-    return unread.filter(({ id }) => !alerted.has(id));
+  if (fact.type === "decrypted") {
+    const locked = new Set(room.locked.filter(({ at }) => fact.now - at < lateness).map(({ id }) => id));
+    return unread.filter((event) => locked.has(event.id) && !event.encrypted);
   }
-  const locked = new Set(room.locked.map(({ id }) => id));
-  return unread.filter((event) => locked.has(event.id) && !event.encrypted && fact.now - event.ts < lateness);
+  const alerted = new Set(room.alerted);
+  const newest = room.receipts.at(-1);
+  const after = fact.type === "page" && newest !== undefined ? following(room, newest) : undefined;
+  return unread.filter(({ id }) => !alerted.has(id) && (!after || after.has(id)));
 }
 
 function arrive(room: RoomUnread, fact: Arrivals): [RoomUnread, Arrival[]] {
-  const read = reader(room);
-  const unread = fact.events.filter((event) => !read(event));
-  const decided = due(room, fact, unread);
+  const ids = fact.events.map(({ id }) => id);
+  const linked =
+    fact.type === "live" && ids.length
+      ? { ...room, events: link(room.events, room.tail ? [room.tail, ...ids] : ids), tail: ids.at(-1) }
+      : room;
+  const read = reader(linked);
+  const unread = fact.events.filter(({ id }) => !read(id));
+  const decided = due(linked, fact, unread);
   const settled = new Set(decided.map(({ id }) => id));
-  const live = fact.type === "live" ? decided : [];
-  const silent = live.filter((event) => event.encrypted && !event.notify);
+  const fresh = fact.type === "decrypted" ? [] : decided;
+  const silent = fresh.filter((event) => event.encrypted && !event.notify);
   const known = new Set(room.mentions.map(({ id }) => id));
-  const mentions = unread.filter((event) => event.mention && !known.has(event.id));
+  const mentions = unread.filter((event) => event.mention && !known.has(event.id)).map(({ id }) => id);
   return [
     {
-      ...room,
-      alerted: [...room.alerted, ...live.map(({ id }) => id)].slice(-kept.alerted),
-      locked: [...room.locked.filter(({ id }) => !settled.has(id)), ...silent.map(({ id, ts }) => ({ id, ts }))]
-        .filter(({ ts }) => fact.now - ts < lateness)
+      ...linked,
+      alerted: [...room.alerted, ...fresh.map(({ id }) => id)].slice(-kept.alerted),
+      locked: [...room.locked.filter(({ id }) => !settled.has(id)), ...silent.map(({ id }) => ({ id, at: fact.now }))]
+        .filter(({ at }) => fact.now - at < lateness)
         .slice(-kept.locked),
-      mentions: mentions.reduce(remember, room.mentions),
+      mentions: remember(linked, fact.type === "live" ? runs(mentions) : mentions.map((id) => ({ id, count: 1 }))),
     },
     decided.filter(({ notify }) => notify),
   ];
@@ -110,12 +160,13 @@ function arrive(room: RoomUnread, fact: Arrivals): [RoomUnread, Arrival[]] {
 function apply(room: RoomUnread, fact: UnreadFact): [RoomUnread, Arrival[]] {
   switch (fact.type) {
     case "order":
-      return [settle({ ...room, events: link(room, fact.events) }), []];
+      return [settle({ ...room, events: link(room.events, fact.events.map(({ id }) => id)) }), []];
     case "receipt":
-      return [settle({ ...room, receipts: latest(room.receipts, fact.id) }), []];
+      return [settle(receive(room, fact.id)), []];
     case "read":
-      return [{ ...room, receipts: latest(room.receipts, fact.id), mentions: [] }, []];
+      return [{ ...receive(room, fact.id), mentions: [] }, []];
     case "live":
+    case "page":
     case "decrypted":
       return arrive(room, fact);
   }
@@ -125,5 +176,6 @@ export const mentioned = (room?: RoomUnread) => room?.mentions.reduce((sum, { co
 
 export function reduce(room: RoomUnread = blank, fact: UnreadFact) {
   const [next, alerts] = apply(room, fact);
-  return { room: next, alerts: alerts.map(({ id }) => id) };
+  const recent = "events" in fact ? fact.events.map(({ id }) => id) : [];
+  return { room: prune(next, recent), alerts: alerts.map(({ id }) => id) };
 }

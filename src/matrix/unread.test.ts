@@ -1,20 +1,18 @@
 import { mentioned, reduce, type Arrival, type RoomUnread, type UnreadFact } from "./unread.ts";
 
-type Kind = Omit<Arrival, "id" | "ts">;
+type Kind = Omit<Arrival, "id">;
 
 type Fact =
   | { type: "order"; ids: string[] }
   | { type: "receipt" | "read"; id: string }
-  | { type: "live" | "decrypted"; events: [string, Kind][] }
+  | { type: "live" | "page" | "decrypted"; events: [string, Kind][] }
   | { type: "reload" };
 
-type Step = { name: string; after?: string[]; facts: Fact[] };
+type Step = { name: string; after?: string[]; at?: number; facts: Fact[] };
 
 type Case = {
   name: string;
   events: string[];
-  skew?: Record<string, number>;
-  now?: number;
   threads: Step[][];
   alerts: string[];
   mentions?: number;
@@ -31,8 +29,9 @@ const unlocked = (notify: boolean): Kind => ({ notify, mention: true, encrypted:
 const order = (...ids: string[]): Fact => ({ type: "order", ids });
 const receipt = (id: string): Fact => ({ type: "receipt", id });
 const live = (...events: [string, Kind][]): Fact => ({ type: "live", events });
+const page = (...events: [string, Kind][]): Fact => ({ type: "page", events });
 const decrypted = (...events: [string, Kind][]): Fact => ({ type: "decrypted", events });
-const step = (name: string, facts: Fact[], after?: string[]): Step => ({ name, facts, after });
+const step = (name: string, facts: Fact[], after?: string[], at?: number): Step => ({ name, facts, after, at });
 const reload: Step[] = [step("reload", [{ type: "reload" }])];
 const many = (name: string, count: number) => Array.from({ length: count }, (_, index) => `${name} ${index}`);
 const all = (ids: string[], kind: Kind) => ids.map((id): [string, Kind] => [id, kind]);
@@ -47,16 +46,13 @@ function* schedules(threads: Step[][], done: string[] = []): Generator<Step[]> {
 }
 
 function run(test: Case, schedule: Step[]) {
-  const ts = (id: string) => test.events.indexOf(id) * 1000 + (test.skew?.[id] ?? 0);
-  const now = test.now ?? test.events.length * 1000;
-  const resolve = (fact: Exclude<Fact, { type: "reload" }>): UnreadFact => {
-    if (fact.type === "order") return { type: "order", events: fact.ids.map((id) => ({ id, ts: ts(id) })) };
+  const resolve = (fact: Exclude<Fact, { type: "reload" }>, now: number): UnreadFact => {
+    if (fact.type === "order") return { type: "order", events: fact.ids.map((id) => ({ id })) };
     if ("id" in fact) return fact;
-    const events = fact.events.map(([id, kind]) => ({ id, ts: ts(id), ...kind }));
-    return { type: fact.type, events, now };
+    return { type: fact.type, events: fact.events.map(([id, kind]) => ({ id, ...kind })), now };
   };
   const world: World = { alerts: [], receipt: -1 };
-  for (const { name, facts } of schedule)
+  for (const { name, facts, at = 0 } of schedule)
     for (const fact of facts) {
       if (fact.type === "reload") {
         world.room = world.room && JSON.parse(JSON.stringify(world.room));
@@ -64,7 +60,7 @@ function run(test: Case, schedule: Step[]) {
       }
       if (fact.type === "receipt" || fact.type === "read")
         world.receipt = Math.max(world.receipt, test.events.indexOf(fact.id));
-      const { room, alerts } = reduce(world.room, resolve(fact));
+      const { room, alerts } = reduce(world.room, resolve(fact, at));
       world.room = room;
       const repeated = alerts.find((id) => world.alerts.includes(id));
       if (repeated) return `${name}: alerted ${repeated} twice`;
@@ -82,15 +78,66 @@ function run(test: Case, schedule: Step[]) {
 
 const cases: Case[] = [
   {
-    name: "a gap page orders a mention after the read point despite a skewed clock",
+    name: "a live mention rings and counts three hundred quiet events past an old receipt",
+    events: ["hello", ...many("quiet", 300), "mention"],
+    threads: [
+      [
+        step("initial", [order("hello"), receipt("hello")]),
+        step("quiet", [order("hello", ...many("quiet", 300)), live(...all(many("quiet", 300), quiet))]),
+        step("mention", [order("quiet 299", "mention"), live(["mention", unlocked(true)])]),
+      ],
+    ],
+    alerts: ["mention"],
+    mentions: 1,
+  },
+  {
+    name: "reading an evicted event elsewhere clears the mention before it",
+    events: ["hello", "mention", ...many("quiet", 300)],
+    threads: [
+      [
+        step("initial", [order("hello"), receipt("hello")]),
+        step("mention", [order("hello", "mention"), live(["mention", unlocked(false)])]),
+        step("quiet", [order("mention", ...many("quiet", 300)), live(...all(many("quiet", 300), quiet))]),
+        step("receipt", [order("hello", "mention", ...many("quiet", 51)), receipt("quiet 50")]),
+      ],
+    ],
+    alerts: [],
+  },
+  {
+    name: "a receipt on a live event after a reset clears the mentions before it",
+    events: ["hello", "mention", "quiet", "last"],
+    threads: [
+      [
+        step("mention", [order("hello", "mention"), live(["mention", unlocked(false)])]),
+        step("quiet", [order("mention", "quiet"), live(["quiet", quiet])]),
+        step("reset", [order("last"), live(["last", quiet])]),
+        step("receipt", [receipt("last")]),
+      ],
+    ],
+    alerts: [],
+  },
+  {
+    name: "reading the first of twenty one decrypted mentions never undercounts",
+    events: ["hello", ...many("m", 21)],
+    threads: [
+      [
+        step("live", [order("hello", ...many("m", 21)), live(...all(many("m", 21), locked(false)))]),
+        step("key", [decrypted(...all(many("m", 21), unlocked(false)))]),
+        step("receipt", [receipt("m 0")]),
+      ],
+    ],
+    alerts: [],
+    mentions: 21,
+  },
+  {
+    name: "a gap page orders a mention after the read point",
     events: ["join", "hello", "mention", "quiet"],
-    skew: { mention: -600_000 },
     threads: [
       [
         step("initial", [order("join", "hello"), receipt("join")]),
         step("limited", [order("quiet")]),
       ],
-      [step("page", [order("hello", "mention", "quiet"), live(["mention", plain], ["quiet", quiet])], ["limited"])],
+      [step("page", [order("hello", "mention", "quiet"), page(["mention", plain], ["quiet", quiet])], ["limited"])],
     ],
     alerts: ["mention"],
   },
@@ -103,7 +150,7 @@ const cases: Case[] = [
         step("limited", [order("quiet")]),
         step("receipt", [receipt("quiet")]),
       ],
-      [step("page", [order("hello", "mention", "quiet"), live(["mention", plain], ["quiet", quiet])], ["receipt"])],
+      [step("page", [order("hello", "mention", "quiet"), page(["mention", plain], ["quiet", quiet])], ["receipt"])],
     ],
     alerts: [],
   },
@@ -174,7 +221,7 @@ const cases: Case[] = [
         step("receipt", [receipt("later")]),
         step("reset", [order("filler two"), live(["filler two", quiet])]),
       ],
-      [step("page", [order("hello", "mention", "quiet"), live(["mention", plain], ["quiet", quiet])], ["receipt"])],
+      [step("page", [order("hello", "mention", "quiet"), page(["mention", plain], ["quiet", quiet])], ["receipt"])],
     ],
     alerts: [],
   },
@@ -190,7 +237,7 @@ const cases: Case[] = [
       [
         step(
           "page",
-          [order("hello", "before", "mention", "quiet"), live(["before", plain], ["mention", plain], ["quiet", quiet])],
+          [order("hello", "before", "mention", "quiet"), page(["before", plain], ["mention", plain], ["quiet", quiet])],
           ["receipt"],
         ),
       ],
@@ -236,17 +283,16 @@ const cases: Case[] = [
         step("receipt", [receipt("later")]),
         step("reset", [order("filler two"), receipt("filler one"), live(["filler two", quiet])]),
       ],
-      [step("page", [order("hello", "mention", "quiet"), live(["mention", plain], ["quiet", quiet])], ["reset"])],
+      [step("page", [order("hello", "mention", "quiet"), page(["mention", plain], ["quiet", quiet])], ["reset"])],
     ],
     alerts: [],
   },
   {
-    name: "page order beats a mention clock ten minutes behind the read point",
+    name: "a gap page rings a mention right after the read event",
     events: ["hello", "mention", "quiet"],
-    skew: { mention: -600_000 },
     threads: [
       [step("initial", [order("hello"), receipt("hello")]), step("limited", [order("quiet")])],
-      [step("page", [order("hello", "mention", "quiet"), live(["mention", plain], ["quiet", quiet])], ["limited"])],
+      [step("page", [order("hello", "mention", "quiet"), page(["mention", plain], ["quiet", quiet])], ["limited"])],
     ],
     alerts: ["mention"],
   },
@@ -256,18 +302,17 @@ const cases: Case[] = [
     threads: [
       [
         step("sync", [order("hello", "secret"), live(["secret", locked(false)])]),
-        step("reset", [order("after"), receipt("after"), decrypted(["secret", unlocked(true)])]),
+        step("reset", [order("after"), receipt("after"), live(["after", quiet]), decrypted(["secret", unlocked(true)])]),
       ],
     ],
     alerts: [],
   },
   {
-    name: "a key for an old message stays quiet",
+    name: "a key that lands two minutes after its message stays quiet",
     events: ["hello", "secret"],
-    now: 600_000,
     threads: [
       [step("sync", [order("hello", "secret"), live(["secret", locked(false)])])],
-      [step("key", [decrypted(["secret", unlocked(true)])], ["sync"])],
+      [step("key", [decrypted(["secret", unlocked(true)])], ["sync"], 120_000)],
     ],
     alerts: [],
     mentions: 1,
@@ -275,7 +320,6 @@ const cases: Case[] = [
   {
     name: "reading the room clears mentions the order cannot place",
     events: ["hello", "secret", "last"],
-    skew: { secret: 600_000 },
     threads: [
       [
         step("limited", [order("secret"), live(["secret", locked(false)])]),
@@ -289,7 +333,6 @@ const cases: Case[] = [
   {
     name: "a silent mention rings when its key lands within two minutes, after two hundred quiet events",
     events: ["hello", "secret", ...many("quiet", 200)],
-    now: 100_000,
     threads: [
       [
         step("sync", [order("hello", "secret"), live(["secret", locked(false)])]),
@@ -311,7 +354,7 @@ const cases: Case[] = [
         step("receipt", [receipt("later")]),
         step("filler", [order("later", ...many("filler", 300)), live(...all(many("filler", 300), quiet))]),
       ],
-      [step("page", [order("hello", "mention", "quiet"), live(["mention", plain], ["quiet", quiet])], ["receipt"])],
+      [step("page", [order("hello", "mention", "quiet"), page(["mention", plain], ["quiet", quiet])], ["receipt"])],
     ],
     alerts: [],
   },

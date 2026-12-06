@@ -277,6 +277,10 @@ function applyOp(roomId: string, op: TimelineOp) {
   if (first >= 0) track(roomId, { type: "order", events: sent.slice(Math.max(0, first - 1), last + 2) });
 }
 
+function place(roomId: string) {
+  track(roomId, { type: "order", events: timelines.get(roomId)?.events.filter((event) => !event.status) ?? [] });
+}
+
 function track(roomId: string, fact: UnreadFact) {
   const before = mentioned(unreads.get(roomId));
   const { room, alerts } = reduce(unreads.get(roomId), fact);
@@ -323,7 +327,10 @@ function setReceipts(roomId: string, incoming: [string, Receipt][]) {
   if (!changed.length) return;
   for (const [userId, receipt] of changed) map.set(userId, receipt);
   const mine = changed.find(([userId]) => userId === session.userId);
-  if (mine) track(roomId, { type: "receipt", id: mine[1].eventId });
+  if (mine) {
+    place(roomId);
+    track(roomId, { type: "receipt", id: mine[1].eventId });
+  }
   post({ type: "receipts", roomId, receipts: Object.fromEntries(changed) });
   scheduleCache();
 }
@@ -473,7 +480,11 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
       tail &&
       room.highlights > highlighted &&
       !arrived.some((event) => actionsFor(id, event).highlight);
-    alert(hidden ? () => void notifyGap(id, data.prev_batch!, known, timeline, arrived) : () => notify(id, arrived));
+    alert(() => {
+      const ringing = arrive(id, "live", arrived);
+      if (hidden) void notifyGap(id, data.prev_batch!, known, timeline, ringing);
+      else notify(id, ringing);
+    });
   }
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
@@ -649,7 +660,8 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   );
   if (!decrypted.length) return;
   applyOp(roomId, { mode: "append", events: decrypted.map(normalize) });
-  alert(() => notify(roomId, decrypted, true));
+  place(roomId);
+  alert(() => notify(roomId, arrive(roomId, "decrypted", decrypted)));
 }
 
 async function retryStrays(roomId: string, sessions?: Set<string>) {
@@ -1321,9 +1333,9 @@ function alert(decide: () => void) {
   else decide();
 }
 
-const seen = (event: RawEvent): Seen => ({ id: event.event_id!, ts: event.origin_server_ts ?? 0 });
+const seen = (event: RawEvent): Seen => ({ id: event.event_id! });
 
-function notify(roomId: string, events: RawEvent[], late = false) {
+function arrive(roomId: string, type: "live" | "page" | "decrypted", events: RawEvent[]) {
   const checked = events.map((event) => ({ event, actions: actionsFor(roomId, event) }));
   const arrivals = checked.map(
     ({ event, actions }): Arrival => ({
@@ -1336,8 +1348,11 @@ function notify(roomId: string, events: RawEvent[], late = false) {
       encrypted: event.type === "m.room.encrypted",
     }),
   );
-  const alerts = track(roomId, { type: late ? "decrypted" : "live", events: arrivals, now: Date.now() });
-  const ringing = checked.filter(({ event }) => alerts.includes(event.event_id!));
+  const alerts = track(roomId, { type, events: arrivals, now: Date.now() });
+  return checked.filter(({ event }) => alerts.includes(event.event_id!));
+}
+
+function notify(roomId: string, ringing: ReturnType<typeof arrive>) {
   const last = ringing.at(-1);
   if (!last) return;
   post({
@@ -1349,11 +1364,17 @@ function notify(roomId: string, events: RawEvent[], late = false) {
   });
 }
 
-async function notifyGap(roomId: string, from: string, known: Set<string>, timeline: RawEvent[], arrived: RawEvent[]) {
+async function notifyGap(
+  roomId: string,
+  from: string,
+  known: Set<string>,
+  timeline: RawEvent[],
+  ringing: ReturnType<typeof arrive>,
+) {
   const { chunk } = await messages(roomId, from, "b").catch(() => ({ chunk: [] as RawEvent[] }));
   const end = chunk.findIndex((event) => known.has(event.event_id!));
   track(roomId, { type: "order", events: [...chunk.toReversed(), ...timeline].map(seen) });
-  notify(roomId, [...chunk.slice(0, end < 0 ? undefined : end).reverse(), ...arrived]);
+  notify(roomId, [...arrive(roomId, "page", chunk.slice(0, end < 0 ? undefined : end).reverse()), ...ringing]);
 }
 
 async function scanMentions() {
