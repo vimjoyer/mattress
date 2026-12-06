@@ -128,6 +128,7 @@ const leaving = new Set<string>();
 const markedUnread = new Set<string>();
 const mentioned = new Map<string, Set<string>>();
 const alerted = new Map<string, boolean>();
+let alerts: (() => void)[] | undefined;
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
 const readSending = new Set<string>();
 const markedUnreadTypes = new Set(["m.marked_unread", "com.famedly.marked_unread"]);
@@ -457,8 +458,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
       tail &&
       room.highlights > highlighted &&
       !arrived.some((event) => actionsFor(id, event).highlight);
-    if (hidden) void notifyGap(id, data.prev_batch!, known, arrived);
-    else notify(id, arrived);
+    alert(hidden ? () => void notifyGap(id, data.prev_batch!, known, arrived) : () => notify(id, arrived));
   }
   const built = buildRoom(id, room);
   if (stateEvents.some((event) => event.type === packType)) postRoomPacks(id, room, built.name);
@@ -635,11 +635,13 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   if (!decrypted.length) return;
   applyOp(roomId, { mode: "append", events: decrypted.map(normalize) });
   if (countMentions(roomId, decrypted)) refresh(roomId);
-  notify(
-    roomId,
-    decrypted.filter(
-      (event) =>
-        alerted.get(event.event_id!) === false && Date.now() - (event.origin_server_ts ?? 0) < 120_000,
+  alert(() =>
+    notify(
+      roomId,
+      decrypted.filter(
+        (event) =>
+          alerted.get(event.event_id!) === false && Date.now() - (event.origin_server_ts ?? 0) < 120_000,
+      ),
     ),
   );
 }
@@ -716,6 +718,9 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
     changed.push(room);
   }
   applyReceipts(response.extensions?.receipts?.rooms ?? {});
+  const decided = alerts ?? [];
+  alerts = undefined;
+  for (const decide of decided) decide();
   applyTyping(response.extensions?.typing?.rooms ?? {});
   if (changed.length || removed.length) {
     post({ type: "rooms", rooms: changed.map((room) => rooms.get(room.id) ?? room), removed });
@@ -785,6 +790,7 @@ async function syncLoop() {
         if (++failures < 3) throw error;
         console.error(error);
       };
+      alerts ??= [];
       await decryptSync(response).catch(tolerate);
       try {
         handleSync(response, seen);
@@ -1318,6 +1324,11 @@ function countMentions(roomId: string, events: RawEvent[]) {
   for (const { id, hidden, actions } of fresh) if (hidden && actions.highlight) known.add(id);
   mentioned.set(roomId, known);
   return true;
+}
+
+function alert(decide: () => void) {
+  if (alerts) alerts.push(decide);
+  else decide();
 }
 
 function notify(roomId: string, events: RawEvent[]) {
