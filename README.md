@@ -4,7 +4,7 @@
 
 <h1 align="center">Mattress</h1>
 
-<p align="center">A fast vibeslopped client on UX steroids.</p>
+<p align="center">A vibeslopped client on UX steroids.</p>
 
 <p align="center"><a href="https://mattress.vimjoyer.com"><b>Try it at mattress.vimjoyer.com</b></a></p>
 
