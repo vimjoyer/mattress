@@ -107,6 +107,7 @@ let userPack: Pack | undefined;
 let emoteRooms: Record<string, Record<string, unknown>> = {};
 const globalPacks = new Map<string, Pack>();
 let cacheTimer: ReturnType<typeof setTimeout> | undefined;
+let cacheDelay = 2000;
 let olm: typeof import("./crypto") | undefined;
 let olmReady: Promise<void> = Promise.resolve();
 const roomStates = new Map<string, RoomState>();
@@ -121,8 +122,7 @@ let presenceUsers: string[] = [];
 let presenceSupported = true;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const joining = new Set<string>();
-const leaving = new Set<string>();
-const unconfirmed = new Set<string>();
+const leaving = new Map<string, string | undefined>();
 const markedUnread = new Set<string>();
 const mentioned = new Map<string, Set<string>>();
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
@@ -140,6 +140,7 @@ const encode = encodeURIComponent;
 const stateKey = (type: string, key = "") => `${type}\u0000${key}`;
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 const cacheKey = (...path: string[]) => [session.userId, session.deviceId, ...path];
+const ownMember = (roomId: string) => roomStates.get(roomId)?.state.get(stateKey("m.room.member", session.userId));
 
 const expired = (error: unknown) => error instanceof MatrixError && error.errcode === "M_UNKNOWN_TOKEN";
 
@@ -262,25 +263,27 @@ const dirty = new Map<Cached, Set<string>>();
 const mark = (kind: Cached, roomId: string) => dirty.set(kind, (dirty.get(kind) ?? new Set()).add(roomId));
 
 function flushCache() {
-  const flushing = [...dirty].flatMap(([kind, ids]) =>
-    [...ids].filter((id) => !unconfirmed.has(id)).map((id) => [kind, id] as const),
-  );
-  for (const [kind, id] of flushing) dirty.get(kind)?.delete(id);
-  clearTimeout(cacheTimer);
+  const flushing = [...dirty].flatMap(([kind, ids]) => [...ids].map((id) => [kind, id] as const));
+  dirty.clear();
   cacheTimer = undefined;
   void updateCache(
     flushing.map(([kind, id]) => [cacheKey(kind, id), rooms.has(id) ? cached[kind](id) : undefined]),
-  ).catch(() => flushing.forEach(([kind, id]) => touch(kind, id)));
+  ).then(
+    () => (cacheDelay = 2000),
+    () => {
+      cacheDelay = Math.min(cacheDelay * 2, 60000);
+      for (const [kind, id] of flushing) mark(kind, id);
+    },
+  );
 }
 
 function touch(kind: Cached, roomId: string) {
   mark(kind, roomId);
-  cacheTimer ??= setTimeout(flushCache, 2000);
+  cacheTimer ??= setTimeout(flushCache, cacheDelay);
 }
 
 function publish(changed: Room[], removed: string[] = []) {
-  const shown = changed.filter((room) => !leaving.has(room.id));
-  for (const room of shown) {
+  for (const room of changed) {
     rooms.set(room.id, room);
     touch("room", room.id);
   }
@@ -288,7 +291,12 @@ function publish(changed: Room[], removed: string[] = []) {
     rooms.delete(id);
     for (const kind of kinds) touch(kind, id);
   }
-  post({ type: "rooms", rooms: shown, removed });
+  post({ type: "rooms", rooms: changed.filter((room) => !leaving.has(room.id)), removed });
+}
+
+function reveal(roomId: string) {
+  const room = rooms.get(roomId);
+  if (leaving.delete(roomId) && room) post({ type: "rooms", rooms: [room], removed: [] });
 }
 
 function applyOp(roomId: string, op: TimelineOp) {
@@ -437,7 +445,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   if (data.notification_count === 0) mentioned.delete(id);
   if (data.joined_count !== undefined) room.joined = data.joined_count;
 
-  const membership = room.state.get(stateKey("m.room.member", session.userId))?.content?.membership;
+  const membership = ownMember(id)?.content?.membership;
   if (membership === "join") {
     room.invite = false;
     joining.delete(id);
@@ -680,8 +688,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     seen.add(id);
     const room = applyRoom(id, data);
-    if (!room) leaving.delete(id);
-    if (room && leaving.has(id)) continue;
+    if (!room || leaving.get(id) !== ownMember(id)?.event_id) leaving.delete(id);
     if (room) changed.push(room);
     else if (rooms.has(id)) removed.push(id);
   }
@@ -1395,7 +1402,9 @@ function successor(roomId: string, seen = new Set<string>()): string | undefined
 async function openDirect(userId: string) {
   const existing = (direct[userId] ?? []).map((id) => successor(id)).findLast((id) => id !== undefined);
   if (existing) {
-    const joined = rooms.has(existing) || (await membership(existing, "join").then(() => true, () => false));
+    const joined =
+      (rooms.has(existing) && !leaving.has(existing)) ||
+      (await membership(existing, "join").then(() => true, () => false));
     if (joined) return post({ type: "dm", userId, roomId: existing });
   }
   try {
@@ -1454,6 +1463,7 @@ async function join(target: string, via: string[]) {
     `/_matrix/client/v3/join/${encode(target)}${via.length ? `?${query}` : ""}`,
     { method: "POST", body: "{}" },
   );
+  reveal(room_id);
   controller?.abort();
   return room_id;
 }
@@ -1482,32 +1492,42 @@ async function fetchJson(id: number, url: string) {
   }
 }
 
-async function membership(roomId: string, action: "join" | "leave") {
+async function accept(roomId: string) {
   const state = roomStates.get(roomId);
-  const before = rooms.get(roomId);
   const invite = state?.invite;
-  const pending = action === "join" ? joining : leaving;
-  pending.add(roomId);
-  if (action === "leave" && rooms.has(roomId)) {
-    unconfirmed.add(roomId);
-    publish([], [roomId]);
-  } else if (state) {
-    state.invite = false;
-    publish([buildRoom(roomId, state)]);
-  }
+  const show = () => state && rooms.has(roomId) && publish([buildRoom(roomId, state)]);
+  joining.add(roomId);
+  reveal(roomId);
+  if (state) state.invite = false;
+  show();
   try {
-    await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${action}`, { method: "POST", body: "{}" });
-    if (unconfirmed.delete(roomId)) flushCache();
+    await api(`/_matrix/client/v3/rooms/${encode(roomId)}/join`, { method: "POST", body: "{}" });
   } catch (error) {
-    pending.delete(roomId);
-    unconfirmed.delete(roomId);
+    joining.delete(roomId);
     if (state && invite !== undefined) state.invite = invite;
-    if (before) publish([before]);
+    show();
     throw error;
   } finally {
     controller?.abort();
   }
 }
+
+async function leave(roomId: string) {
+  leaving.set(roomId, ownMember(roomId)?.event_id);
+  post({ type: "rooms", rooms: [], removed: [roomId] });
+  try {
+    await api(`/_matrix/client/v3/rooms/${encode(roomId)}/leave`, { method: "POST", body: "{}" });
+    if (leaving.has(roomId)) publish([], [roomId]);
+  } catch (error) {
+    reveal(roomId);
+    throw error;
+  } finally {
+    controller?.abort();
+  }
+}
+
+const membership = (roomId: string, action: "join" | "leave") =>
+  action === "join" ? accept(roomId) : leave(roomId);
 
 async function needOlm() {
   await olmReady;
@@ -1643,25 +1663,31 @@ async function call(id: number, name: keyof Calls, args: unknown[]) {
 
 const readCached = <T>(kind: Cached) => readCacheEntries<T>(cacheKey(kind)).catch((): [string, T][] => []);
 
+function snapshotEntries(snapshot: Snapshot): [IDBValidKey, unknown][] {
+  try {
+    return [
+      [cacheKey("profile"), snapshot.profile],
+      ...snapshot.rooms.filter((room) => typeof room.id === "string").flatMap((room): [string[], unknown][] => [
+        [cacheKey("room", room.id), room],
+        [cacheKey("timeline", room.id), snapshot.timelines[room.id]],
+        [cacheKey("members", room.id), snapshot.members[room.id]],
+        [cacheKey("receipts", room.id), snapshot.receipts?.[room.id]],
+      ]),
+    ];
+  } catch {
+    return [];
+  }
+}
+
 async function migrateSnapshot(key: string) {
   const snapshot = await readCache<Snapshot>(key);
-  if (!snapshot) return;
-  await updateCache([
-    [key, undefined],
-    [cacheKey("profile"), snapshot.profile],
-    ...snapshot.rooms.flatMap((room): [string[], unknown][] => [
-      [cacheKey("room", room.id), room],
-      [cacheKey("timeline", room.id), snapshot.timelines[room.id]],
-      [cacheKey("members", room.id), snapshot.members[room.id]],
-      [cacheKey("receipts", room.id), snapshot.receipts?.[room.id]],
-    ]),
-  ]);
+  if (snapshot) await updateCache([[key, undefined], ...snapshotEntries(snapshot)]);
 }
 
 async function start(next: Session) {
   session = next;
   const legacy = `state:${session.userId}:${session.deviceId}`;
-  await migrateSnapshot(legacy).catch(() => updateCache([[legacy, undefined]])).catch(() => {});
+  await migrateSnapshot(legacy).catch(() => {});
   const [cachedRooms, cachedTimelines, cachedMembers, cachedReceipts, cachedProfile] = await Promise.all([
     readCached<Room>("room"),
     readCached<Timeline>("timeline"),

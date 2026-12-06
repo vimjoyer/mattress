@@ -33,9 +33,14 @@ export const readCacheEntries = async <T>(prefix: string[]) => {
 
 export const updateCache = async (entries: [IDBValidKey, unknown][]) => {
   const cache = await store("readwrite");
-  for (const [key, value] of entries) {
-    if (value === undefined) cache.delete(key);
-    else cache.put(value, key);
+  try {
+    for (const [key, value] of entries) {
+      if (value === undefined) cache.delete(key);
+      else cache.put(value, key);
+    }
+  } catch (error) {
+    cache.transaction.abort();
+    throw error;
   }
   await new Promise((resolve, reject) => {
     cache.transaction.oncomplete = resolve;
