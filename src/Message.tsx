@@ -59,6 +59,7 @@ import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { keyName } from "./keymap";
 import { FileCard, Image, Video } from "./Media";
 import { openMenu, type MenuItem } from "./menu";
+import { closeOnBack } from "./nav";
 import { Poll, pollOf, pollText } from "./Poll";
 import { LinkPreviews } from "./Preview";
 import { openProfile, powerLevel, roleOf } from "./Profile";
@@ -1174,6 +1175,7 @@ export function SeenByPopover() {
   return (
     <Show when={seenBy()}>
       {(current) => {
+        onCleanup(closeOnBack(close));
         const rect = current().anchor.getBoundingClientRect();
         return (
           <Portal>

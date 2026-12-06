@@ -12,7 +12,7 @@ import {
 } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { ArrowDown, ArrowRight, History } from "lucide-solid";
-import { editing, editPreview, threadRoot } from "./compose";
+import { editing, editPreview } from "./compose";
 import { failed } from "./controls";
 import { Lightbox } from "./Lightbox";
 import {
@@ -37,7 +37,6 @@ import {
   Rows,
   sameDay,
   SeenByPopover,
-  threadOf,
   ViewContext,
   type Run,
   type View,
@@ -277,32 +276,27 @@ export function Timeline(props: { roomId: string; name: string }) {
     leaveHistory(props.roomId);
   };
 
-  const inView = (element: Element) => {
-    const frame = scroller.getBoundingClientRect();
+  const inView = (element: Element, frame: Element = scroller) => {
+    const box = frame.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
-    return rect.bottom > frame.top && rect.top < frame.bottom;
+    return rect.bottom > box.top && rect.top < box.bottom;
   };
 
-  const panels = () => [...(scroller.closest(".room-body")?.querySelectorAll(":scope > .members, :scope > .thread-panel") ?? [])];
-
-  const uncovered = (element: Element) => {
-    const text = (element.querySelector(".message-main") ?? element).getBoundingClientRect();
-    const edge = Math.min(text.right, innerWidth, ...panels().map((panel) => panel.getBoundingClientRect().left));
-    return edge - Math.max(text.left, 0) >= Math.min(text.width, readable);
+  const uncovered = (frame: Element) => {
+    const rect = frame.getBoundingClientRect();
+    const covers = [...document.querySelectorAll(".room-body > :is(.members, .thread-panel), .picker-sheet:not([hidden])")]
+      .filter((cover) => !cover.contains(frame))
+      .map((cover) => cover.getBoundingClientRect().left);
+    const edge = Math.min(rect.right, innerWidth, ...covers);
+    return edge - Math.max(rect.left, 0) >= Math.min(rect.width, readable);
   };
 
-  const inOpenThread = (live: TimelineEvent[], last: TimelineEvent) => {
-    const panel = panels().find((element) => element.matches(".thread-panel"));
-    const read = live.findIndex((event) => event.id === state.receipts[props.roomId]?.[me]?.eventId);
-    return (
-      !!panel &&
-      panel.getBoundingClientRect().left < innerWidth &&
-      threadOf(last) === threadRoot()?.eventId &&
-      live.findLastIndex(isVisible) <= read
-    );
+  const seen = (row: Element) => {
+    const frame = row.closest(".timeline")!;
+    return inView(row, frame) && uncovered(frame);
   };
 
-  const topRow = () => [...scroller.querySelectorAll<HTMLElement>(".message")].find(inView);
+  const topRow = () => [...scroller.querySelectorAll<HTMLElement>(".message")].find((row) => inView(row));
 
   const rejoinLive = () => {
     const current = history();
@@ -327,9 +321,12 @@ export function Timeline(props: { roomId: string; name: string }) {
     const last = live.at(-1);
     const newest = live.findLast(isVisible);
     const row = newest && scroller.querySelector(`[data-id="${CSS.escape(rowOf(newest.id))}"]`);
-    const shown = newest ? !!row && inView(row) && uncovered(row) : !history();
+    const shown = newest ? !!row && seen(row) : !history();
+    const read = live.findIndex((event) => event.id === state.receipts[props.roomId]?.[me]?.eventId);
+    const reply = last && document.querySelector(`.thread-panel [data-id="${CSS.escape(last.id)}"]`);
+    const visible = reply ? seen(reply) && (shown || live.findLastIndex(isVisible) <= read) : shown;
     const unseen = (markReadOnFocus() ? !document.hasFocus() : document.hidden) || !!document.querySelector("[aria-modal='true']");
-    if (!last || !(shown || inOpenThread(live, last)) || !active() || seeking() || readPaused || unseen) return;
+    if (!last || !visible || !active() || seeking() || readPaused || unseen) return;
     reading = true;
     markRead(props.roomId, last.id);
   };
@@ -487,11 +484,14 @@ export function Timeline(props: { roomId: string; name: string }) {
     }),
   );
   const afterTransition = (event: TransitionEvent) => (event.target as Element).contains(scroller) && readLatest();
+  const afterThreadScroll = (event: Event) =>
+    event.target instanceof Element && event.target.matches(".thread-panel .timeline") && readLatest();
 
   addEventListener("focus", readLatest);
   addEventListener("resize", readLatest);
   addEventListener("popstate", readLatest);
   addEventListener("transitionend", afterTransition);
+  addEventListener("scroll", afterThreadScroll, true);
   addEventListener("click", readLatest, true);
   addEventListener("keyup", readLatest, true);
   document.addEventListener("visibilitychange", readLatest);
@@ -503,6 +503,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     removeEventListener("resize", readLatest);
     removeEventListener("popstate", readLatest);
     removeEventListener("transitionend", afterTransition);
+    removeEventListener("scroll", afterThreadScroll, true);
     removeEventListener("click", readLatest, true);
     removeEventListener("keyup", readLatest, true);
     document.removeEventListener("visibilitychange", readLatest);

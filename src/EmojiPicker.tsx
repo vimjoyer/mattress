@@ -40,6 +40,7 @@ import { openSettings } from "./SettingsHost";
 import { sendEvent, sendRemoteFile } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { Emote, Pack } from "./matrix/types";
+import { closeOnBack } from "./nav";
 import { dismiss, place, type Side } from "./popover";
 import { Emoji } from "./Twemoji";
 import "./EmojiPicker.css";
@@ -522,6 +523,10 @@ function Picker() {
       { defer: true },
     ),
   );
+
+  createEffect(() => {
+    if (tones()) onCleanup(closeOnBack(closeTones));
+  });
 
   createEffect(
     on(tones, (open) => open && requestAnimationFrame(() => toneWrap?.querySelector<HTMLElement>(".picker-tones .active")?.focus()), {

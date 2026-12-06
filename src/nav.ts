@@ -18,6 +18,11 @@ if (location.hash && !history.state) {
 const [roomId, setRoomId] = createSignal(fromHash());
 const [spaceId, setSpaceId] = createSignal<string>();
 
+function showRoom(id: string | undefined) {
+  setRoomId(id);
+  if (id) localStorage.setItem(lastRoomKey, id);
+}
+
 const overlays: (() => void)[] = [];
 const waiting: (() => void)[] = [];
 let traversing: "sync" | "user" | undefined;
@@ -58,18 +63,23 @@ export function closeOnBack(close: () => void) {
   };
 }
 
+addEventListener(
+  "pointerdown",
+  (event) => {
+    if (overlays.length && (event.target as Element).closest(".room-back")) event.stopImmediatePropagation();
+  },
+  true,
+);
+
 addEventListener("popstate", () => {
+  showRoom(fromHash());
   const closing = traversing === "sync" ? [] : overlays.splice(depth());
   traversing = undefined;
   for (const close of closing.reverse()) close();
   syncHistory();
 });
 
-addEventListener("hashchange", () => {
-  const id = fromHash();
-  setRoomId(id);
-  if (id) localStorage.setItem(lastRoomKey, id);
-});
+addEventListener("hashchange", () => showRoom(fromHash()));
 
 syncHistory();
 
@@ -79,9 +89,10 @@ export const roomHref = (id: string) => `#${encodeURIComponent(id)}`;
 
 export function goToRoom(id: string | undefined) {
   if (id === roomId()) return;
-  afterHistory(() => history.pushState({}, "", id ? roomHref(id) : location.pathname));
-  setRoomId(id);
-  if (id) localStorage.setItem(lastRoomKey, id);
+  afterHistory(() => {
+    history.pushState({}, "", id ? roomHref(id) : location.pathname);
+    showRoom(id);
+  });
 }
 
 export const goBack = () => afterHistory(() => traverse(-1, "user"));
