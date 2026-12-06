@@ -4,6 +4,7 @@ import "./appearance.css";
 
 export type Density = "cozy" | "compact" | "irc";
 export type Sound = "ping" | "pop" | "chime" | "none";
+export type MentionKind = "reply" | "mention" | "room" | "keyword";
 
 export type Settings = {
   sendKey: "enter" | "ctrlEnter";
@@ -57,6 +58,8 @@ export type Settings = {
   developerMode: boolean;
   presence: "online" | "unavailable" | "offline";
   keys: Partial<Record<string, string>>;
+  mentionKinds: MentionKind[];
+  unreadMentionsOnly: boolean;
 };
 
 const storageKey = "mattress.settings";
@@ -113,6 +116,8 @@ export const defaults = (): Settings => ({
   developerMode: false,
   presence: "online",
   keys: {},
+  mentionKinds: ["reply", "mention", "room", "keyword"],
+  unreadMentionsOnly: false,
 });
 
 const load = (): Settings => {
@@ -188,6 +193,8 @@ export const gifSearch = () => settings.gifSearch;
 export const developerMode = () => settings.developerMode;
 export const myPresence = () => settings.presence;
 export const keyOverrides = () => settings.keys;
+export const mentionKinds = () => settings.mentionKinds;
+export const unreadMentionsOnly = () => settings.unreadMentionsOnly;
 
 export const { timeFormat, fullTimeFormat } = createRoot(() => {
   createEffect(() => {

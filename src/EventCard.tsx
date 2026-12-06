@@ -1,11 +1,13 @@
-import { For, Show } from "solid-js";
-import { Code, CornerDownRight, Link, Lock } from "lucide-solid";
+import { For, Show, type JSX } from "solid-js";
+import { Code, CornerDownRight, Link, Lock, Reply } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
+import { setReplyTo } from "./compose";
 import { openSource } from "./Devtools";
 import { memberOf, state } from "./matrix/client";
 import type { TimelineEvent } from "./matrix/types";
 import { openMenu } from "./menu";
+import { ReplyPreview } from "./Message";
 import { viewSource } from "./settings";
 import { jumpToEvent } from "./Timeline";
 
@@ -26,23 +28,38 @@ function Highlighted(props: { text: string; terms: string[] }) {
   return <For each={parts()}>{(part, index) => (index() % 2 ? <mark>{part}</mark> : part)}</For>;
 }
 
-export function EventCard(props: { roomId: string; event: TimelineEvent; unread?: boolean; terms?: string[] }) {
+export function EventCard(props: {
+  roomId: string;
+  event: TimelineEvent;
+  unread?: boolean;
+  terms?: string[];
+  tag?: JSX.Element;
+  quote?: string;
+}) {
   const room = () => state.rooms[props.roomId];
   const member = () => memberOf(props.roomId, props.event.sender);
   const name = () => member().name || localpart(props.event.sender);
+  const jump = () => jumpToEvent(props.roomId, props.event.id);
+  const reply = () => {
+    setReplyTo(props.event);
+    jump();
+  };
 
   return (
-    <button
+    <article
       class="event-card"
-      classList={{ unread: props.unread }}
-      onClick={() => jumpToEvent(props.roomId, props.event.id)}
+      classList={{ unread: props.unread, read: props.unread === false }}
+      tabIndex={0}
+      onClick={(event) => !(event.target as Element).closest("button") && jump()}
+      onKeyDown={(event) => event.key === "Enter" && event.target === event.currentTarget && jump()}
       onContextMenu={(event) => {
         event.preventDefault();
         openMenu({
           x: event.clientX,
           y: event.clientY,
           items: [
-            { label: "Jump to message", icon: CornerDownRight, action: () => jumpToEvent(props.roomId, props.event.id) },
+            { label: "Jump to message", icon: CornerDownRight, action: jump },
+            { label: "Reply", icon: Reply, action: reply },
             {
               label: "Copy link",
               icon: Link,
@@ -54,6 +71,11 @@ export function EventCard(props: { roomId: string; event: TimelineEvent; unread?
         });
       }}
     >
+      <div class="toolbar event-card-tools" role="toolbar" aria-label="Message actions">
+        <button class="icon-button" type="button" aria-label="Reply" title="Reply" onClick={reply}>
+          <Reply size={18} />
+        </button>
+      </div>
       <span class="event-card-room">
         <Avatar
           id={room()?.dmUser ?? props.roomId}
@@ -63,13 +85,22 @@ export function EventCard(props: { roomId: string; event: TimelineEvent; unread?
           square={!room()?.dm}
         />
         <span>{room()?.name ?? props.roomId}</span>
-        <time>{when.format(props.event.ts)}</time>
+        {props.tag}
+        <Show when={props.unread}>
+          <span class="event-card-dot" />
+        </Show>
       </span>
       <span class="event-card-message">
+        <Show when={props.quote}>
+          {(id) => <ReplyPreview roomId={props.roomId} eventId={id()} onClick={() => jumpToEvent(props.roomId, id())} />}
+        </Show>
         <Avatar id={props.event.sender} name={name()} mxc={member().avatar} size={36} />
         <span class="event-card-main">
-          <span class="sender" style={{ color: colorFor(props.event.sender) }}>
-            {name()}
+          <span class="event-card-head">
+            <span class="sender" style={{ color: colorFor(props.event.sender) }}>
+              {name()}
+            </span>
+            <time>{when.format(props.event.ts)}</time>
           </span>
           <Show
             when={props.event.type !== "m.room.encrypted"}
@@ -86,7 +117,7 @@ export function EventCard(props: { roomId: string; event: TimelineEvent; unread?
           </Show>
         </span>
       </span>
-    </button>
+    </article>
   );
 }
 

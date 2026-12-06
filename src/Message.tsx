@@ -53,7 +53,7 @@ import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
 import { emojiUrl, sourceOf } from "./matrix/media";
 import { pushActions } from "./matrix/mentions";
-import { latestContent, type Reaction, type Relations } from "./matrix/relations";
+import { latestContent, replyId, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { keyName } from "./keymap";
@@ -132,11 +132,6 @@ const isProfileChange = (event: TimelineEvent) =>
 const isJoinOrLeave = (event: TimelineEvent) =>
   event.content.membership === "join" ||
   (event.content.membership === "leave" && event.sender === event.stateKey);
-
-const replyId = (event: TimelineEvent): string | undefined => {
-  const relation = event.content["m.relates_to"];
-  return relation?.is_falling_back ? undefined : relation?.["m.in_reply_to"]?.event_id;
-};
 
 export const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
@@ -414,15 +409,15 @@ function Body(props: { event: TimelineEvent; name: string }) {
   );
 }
 
-function ReplyPreview(props: { eventId: string }) {
-  const view = useView();
-  const target = () => view.byId().get(props.eventId) ?? state.events[props.eventId];
+export function ReplyPreview(props: { roomId: string; eventId: string; onClick: () => void }) {
+  const view = useContext(ViewContext);
+  const target = () => view?.byId().get(props.eventId) ?? state.events[props.eventId];
   createEffect(() => {
-    if (!target()) fetchEvent(view.roomId, props.eventId);
+    if (!target()) fetchEvent(props.roomId, props.eventId);
   });
-  const preview = () => eventPreview(target()!, view.related);
+  const preview = () => eventPreview(target()!, view?.related);
   return (
-    <button class="reply" type="button" onClick={() => view.jumpTo(props.eventId)}>
+    <button class="reply" type="button" onClick={props.onClick}>
       <Show
         when={target()}
         fallback={
@@ -438,14 +433,14 @@ function ReplyPreview(props: { eventId: string }) {
           <>
             <Avatar
               id={event().sender}
-              name={nameOf(view.roomId, event().sender)}
-              mxc={memberOf(view.roomId, event().sender).avatar}
+              name={nameOf(props.roomId, event().sender)}
+              mxc={memberOf(props.roomId, event().sender).avatar}
               size={16}
             />
             <span class="reply-sender" style={{ color: colorFor(event().sender) }}>
-              <EmojiText text={nameOf(view.roomId, event().sender)} />
+              <EmojiText text={nameOf(props.roomId, event().sender)} />
             </span>
-            <Username userId={event().sender} name={nameOf(view.roomId, event().sender)} />
+            <Username userId={event().sender} name={nameOf(props.roomId, event().sender)} />
             <Show when={preview() === "Image"}>
               <ImageIcon size={14} />
             </Show>
@@ -1000,7 +995,9 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             openMenu({ x: event.clientX, y: event.clientY, items: menuItems(view, props.event) });
           }}
         >
-          <Show when={reply()}>{(id) => <ReplyPreview eventId={id()} />}</Show>
+          <Show when={reply()}>
+            {(id) => <ReplyPreview roomId={view.roomId} eventId={id()} onClick={() => view.jumpTo(id())} />}
+          </Show>
           <Show
             when={head() && density() === "cozy"}
             fallback={
