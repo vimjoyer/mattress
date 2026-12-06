@@ -265,6 +265,12 @@ export function Timeline(props: { roomId: string; name: string }) {
     scroller.scrollTop = 0;
   };
 
+  const dropJump = () => {
+    if (!seeking()) return;
+    stopSeeking();
+    leaveHistory(props.roomId);
+  };
+
   const inView = (element: Element) => {
     const frame = scroller.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
@@ -416,6 +422,7 @@ export function Timeline(props: { roomId: string; name: string }) {
       },
     ),
   );
+  createEffect(on(active, (open) => open || dropJump(), { defer: true }));
   createEffect(() => {
     const jump = pendingJump();
     if (jump?.roomId !== props.roomId) return;
@@ -457,7 +464,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   addEventListener("focus", readLatest);
   document.addEventListener("visibilitychange", readLatest);
   onCleanup(() => {
-    jumps++;
+    dropJump();
     cancelAnimationFrame(growing);
     cancelAnimationFrame(readFrame);
     removeEventListener("focus", readLatest);
