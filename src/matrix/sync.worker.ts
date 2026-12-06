@@ -456,7 +456,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
       tail &&
       room.highlights > highlighted &&
       !arrived.some((event) => actionsFor(id, event).highlight);
-    if (hidden) void notifyGap(id, data.prev_batch!, known, tail.ts, arrived);
+    if (hidden) void notifyGap(id, data.prev_batch!, known, arrived);
     else notify(id, arrived);
   }
   const built = buildRoom(id, room);
@@ -1336,9 +1336,9 @@ function notify(roomId: string, events: RawEvent[]) {
   });
 }
 
-async function notifyGap(roomId: string, from: string, known: Set<string>, since: number, arrived: RawEvent[]) {
+async function notifyGap(roomId: string, from: string, known: Set<string>, arrived: RawEvent[]) {
   const { chunk } = await messages(roomId, from, "b").catch(() => ({ chunk: [] as RawEvent[] }));
-  const end = chunk.findIndex((event) => known.has(event.event_id!) || (event.origin_server_ts ?? 0) < since);
+  const end = chunk.findIndex((event) => known.has(event.event_id!));
   notify(roomId, [...chunk.slice(0, end < 0 ? undefined : end).reverse(), ...arrived]);
 }
 
