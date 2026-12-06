@@ -689,8 +689,10 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   const direct = applyDirect(response.extensions?.account_data?.global ?? []);
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     seen.add(id);
+    const known = roomStates.has(id);
     const room = applyRoom(id, data);
     const pending = leaving.get(id);
+    if (pending && !known) pending.member = ownMember(id)?.event_id;
     if (room && pending && pending.member === ownMember(id)?.event_id) continue;
     leaving.delete(id);
     if (room) changed.push(room);
