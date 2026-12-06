@@ -1,4 +1,4 @@
-import { reduce, settled, superseded, view, type Intent, type MembershipEvent, type RoomMembership, type View } from "./membership.ts";
+import { newest, reduce, settled, superseded, view, type Intent, type MembershipEvent, type RoomMembership, type View } from "./membership.ts";
 
 type World = {
   room?: RoomMembership;
@@ -36,7 +36,7 @@ function dispatch(world: World, event: MembershipEvent) {
 }
 
 function request(name: string, intent: Intent, ok: boolean, after: string[] = [], queued?: string): Step[] {
-  const applied = queued ? [`${queued}:reply`] : [];
+  const applied = queued ? [queued] : [];
   return [
     {
       name,
@@ -57,6 +57,24 @@ function request(name: string, intent: Intent, ok: boolean, after: string[] = []
         if (world.sync?.state === "sent") world.sync.state = "aborted";
         const id = world.ids[name]!;
         dispatch(world, ok ? { type: "succeeded", id, at: ++world.clock } : { type: "failed", id });
+      },
+    },
+  ];
+}
+
+function retried(name: string, intent: Intent, lands: boolean, retry: string[] = []): Step[] {
+  return [
+    { name, run: (world) => dispatch(world, { type: "request", id: (world.ids[name] = ++world.clock), intent }) },
+    { name: `${name}:lost`, run: (world) => lands && change(world, intent) },
+    {
+      name: `${name}:retry`,
+      after: retry,
+      run: (world) => {
+        const id = world.ids[name]!;
+        if (!newest(world.room, id)) return;
+        change(world, intent);
+        if (world.sync?.state === "sent") world.sync.state = "aborted";
+        dispatch(world, { type: "succeeded", id, at: ++world.clock });
       },
     },
   ];
@@ -223,7 +241,7 @@ const cases: Case[] = [
         server: "join",
         threads: [
           request("leave", "leave", leaveOk),
-          request("join", "join", joinOk, ["leave"], "leave"),
+          request("join", "join", joinOk, ["leave"], "leave:reply"),
           syncs(2),
         ],
         expect: (world) => !between(world, "join", "join:reply") || latest(world) === "join",
@@ -236,7 +254,7 @@ const cases: Case[] = [
       name: `leave ${leaveOk ? "succeeds" : "fails"} while an alias join looks up the room: the join is not sent`,
       server: "join",
       threads: [
-        [lookup("join"), ...request("join", "join", true, ["leave"], "leave")],
+        [lookup("join"), ...request("join", "join", true, ["leave"], "leave:reply")],
         request("leave", "leave", leaveOk, ["join:lookup"]),
         syncs(2),
       ],
@@ -247,7 +265,7 @@ const cases: Case[] = [
   {
     name: "accept then decline an invite: the decline wins",
     server: "invite",
-    threads: [request("join", "join", true), request("decline", "leave", true, ["join"], "join"), syncs(2)],
+    threads: [request("join", "join", true), request("decline", "leave", true, ["join"], "join:reply"), syncs(2)],
     expect: (world) => !between(world, "decline") || !shown(world),
     final: "gone",
   },
@@ -301,6 +319,41 @@ const cases: Case[] = [
     expect: (world) => !between(world, "leave:reply") || latest(world) === "join",
     final: "join",
   },
+  ...[true, false].flatMap((lands): Case[] => [
+    {
+      name: `a leave with no answer ${lands ? "after it landed" : "before it landed"} is retried: the room stays gone`,
+      server: "join",
+      threads: [retried("leave", "leave", lands), syncs(2)],
+      expect: (world) => staysGone(world) && (!between(world, "leave") || !shown(world)),
+      final: "gone",
+    },
+    {
+      name: `a rejoin replaces the retry of a leave with no answer ${lands ? "after it landed" : "before it landed"}`,
+      server: "join",
+      threads: [retried("leave", "leave", lands, ["join:reply"]), request("join", "join", true, ["leave"], "leave:lost"), syncs(2)],
+      expect: (world) => !between(world, "join", "join:reply") || latest(world) === "join",
+      final: "join",
+    },
+    {
+      name: `a leave replaces the retry of a join with no answer ${lands ? "after it landed" : "before it landed"}`,
+      server: "leave",
+      known: false,
+      threads: [retried("join", "join", lands, ["leave:reply"]), request("leave", "leave", true, ["join"], "join:lost"), syncs(2)],
+      expect: (world) => !between(world, "leave") || !shown(world),
+      final: "gone",
+    },
+    {
+      name: `an accept replaces the retry of a decline with no answer ${lands ? "after it landed" : "before it landed"}`,
+      server: "invite",
+      threads: [
+        retried("decline", "leave", lands, ["accept:reply"]),
+        request("accept", "join", !lands, ["decline"], "decline:lost"),
+        syncs(2),
+      ],
+      expect: (world) => !between(world, "accept", "accept:reply") || latest(world) === "join",
+      final: lands ? "gone" : "join",
+    },
+  ]),
 ];
 
 let failed = 0;

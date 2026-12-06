@@ -31,6 +31,8 @@ const known = (membership: string, at: number, asked = 0): RoomMembership => ({
 
 export const superseded = (room: RoomMembership | undefined, id: number) => id < (room?.asked ?? 0);
 
+export const newest = (room: RoomMembership | undefined, id: number) => room?.requests.at(-1)?.id === id;
+
 const unclear = (values: (string | undefined)[], membership: string) =>
   values.includes(undefined) || values.includes(membership);
 
