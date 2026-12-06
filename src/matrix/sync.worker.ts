@@ -1472,15 +1472,10 @@ async function createRoom(room: NewRoom) {
 }
 
 async function join(target: string, via: string[]) {
-  const query = new URLSearchParams(via.flatMap((server) => [["via", server], ["server_name", server]]));
-  const { room_id } = await api<{ room_id: string }>(
-    `/_matrix/client/v3/join/${encode(target)}${via.length ? `?${query}` : ""}`,
-    { method: "POST", body: "{}" },
-  );
-  const id = ++clock;
-  update(room_id, { type: "request", id, intent: "join" });
-  update(room_id, { type: "succeeded", id, at: ++clock });
-  controller?.abort();
+  const { room_id, servers = [] } = target.startsWith("!")
+    ? { room_id: target }
+    : await api<{ room_id: string; servers?: string[] }>(`/_matrix/client/v3/directory/room/${encode(target)}`);
+  await membership(room_id, "join", via.length ? via : servers);
   return room_id;
 }
 
@@ -1508,11 +1503,16 @@ async function fetchJson(id: number, url: string) {
   }
 }
 
-async function membership(roomId: string, intent: Intent) {
+async function membership(roomId: string, intent: Intent, via: string[] = []) {
   const id = ++clock;
+  const query = new URLSearchParams(via.flatMap((server) => [["via", server], ["server_name", server]]));
+  const path =
+    intent === "join"
+      ? `/_matrix/client/v3/join/${encode(roomId)}${via.length ? `?${query}` : ""}`
+      : `/_matrix/client/v3/rooms/${encode(roomId)}/leave`;
   update(roomId, { type: "request", id, intent });
   try {
-    await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${intent}`, { method: "POST", body: "{}" });
+    await api(path, { method: "POST", body: "{}" });
     update(roomId, { type: "succeeded", id, at: ++clock });
   } catch (error) {
     update(roomId, { type: "failed", id });

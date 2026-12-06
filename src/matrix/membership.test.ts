@@ -60,11 +60,12 @@ const external = (name: string, membership: string | undefined, after: string[] 
   run: (world) => change(world, membership ?? world.server),
 });
 
-function sync(name: string, listing = false): Step[] {
+function sync(name: string, listing = false, after: string[] = []): Step[] {
   return [
     { name, run: (world) => (world.sync = { stamp: ++world.clock, state: "sent", listing }) },
     {
       name: `${name}:generated`,
+      after,
       run: (world) => {
         if (world.sync?.state !== "sent") return;
         const reported = (listing || world.dirty) && (world.leaves || world.server !== "leave");
@@ -231,20 +232,7 @@ const cases: Case[] = [
     name: "a fresh listing keeps a room you join by alias meanwhile",
     server: "leave",
     known: false,
-    threads: [
-      [
-        external("join:applied", "join"),
-        {
-          name: "join",
-          run: (world) => {
-            const id = ++world.clock;
-            dispatch(world, { type: "request", id, intent: "join" });
-            dispatch(world, { type: "succeeded", id, at: ++world.clock });
-          },
-        },
-      ],
-      sync("listing", true),
-    ],
+    threads: [request("join", "join", true), sync("listing", true)],
     expect: (world) => !between(world, "join") || latest(world) === "join",
     final: "join",
   },
@@ -255,6 +243,19 @@ const cases: Case[] = [
     threads: [request("join", "join", true), syncs(2)],
     expect: (world) => !between(world, "join") || latest(world) === "join",
     final: "join",
+  },
+  {
+    name: "join a room you have not seen, sync shows the join then a kick: the room stays gone",
+    server: "leave",
+    known: false,
+    threads: [
+      request("join", "join", true),
+      [external("kick", "leave", ["sync0:generated"])],
+      [...sync("sync0", false, ["join:applied"]), ...sync("sync1")],
+    ],
+    flavors: [true],
+    expect: staysGone,
+    final: "gone",
   },
   {
     name: "a fresh listing leaves a pending leave to its reply",

@@ -53,7 +53,10 @@ function apply(room: RoomMembership, event: MembershipEvent): RoomMembership {
       if (event.membership === undefined) return room;
       const older = event.sync <= at && unclear(stale, event.membership);
       const before = [membership, ...requests.slice(0, -1).map(({ intent }) => intent)];
-      const pending = requests.length > 0 && unclear(before, event.membership);
+      const intent = requests.at(-1)?.intent;
+      const pending =
+        intent !== undefined &&
+        (event.membership === intent ? before.includes(intent) : unclear(before, event.membership));
       return older || pending ? room : known(event.membership, event.sync);
     }
     case "gone":
