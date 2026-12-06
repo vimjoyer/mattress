@@ -236,9 +236,11 @@ export function Timeline(props: { roomId: string; name: string }) {
   const fillOrLoad = () => {
     cancelAnimationFrame(growing);
     if (!scroller || roomId() !== props.roomId) return;
-    if (scroller.scrollTop > -2 && !history() && rows() > windowLimit) setFirstId(undefined);
+    const above = () => scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
+    if (scroller.scrollTop > -2 && !history() && above() > 2000 + scroller.clientHeight && rows() > windowLimit)
+      setFirstId(undefined);
     const current = history();
-    const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
+    const fromTop = above();
     if (fromTop < 2000 && first() > 0) {
       showFrom(first() - windowStep);
       growing = requestAnimationFrame(fillOrLoad);
