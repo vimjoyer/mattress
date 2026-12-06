@@ -205,6 +205,7 @@ export type Mention = {
   roomId: string;
   event: TimelineEvent;
   read: boolean;
+  highlight: boolean;
 };
 
 export type SearchHit = {

@@ -1,4 +1,4 @@
-import { createEffect, For, on, onMount, Show } from "solid-js";
+import { createEffect, createMemo, For, on, onMount, Show } from "solid-js";
 import { AtSign, CheckCheck, CircleDot, Megaphone, Reply, Tag } from "lucide-solid";
 import { Dynamic } from "solid-js/web";
 import { EventCard, EventCardSkeleton } from "./EventCard";
@@ -20,7 +20,8 @@ const kinds = {
 function kindOf(event: TimelineEvent): MentionKind {
   const me = session()?.userId ?? "";
   const target = replyId(event);
-  if (target && state.events[target]?.sender === me) return "reply";
+  if (target && (state.events[target]?.sender === me || String(event.content.body ?? "").startsWith(`> <${me}>`)))
+    return "reply";
   const mentions = event.content["m.mentions"];
   const html = String(event.content.formatted_body ?? "");
   if (mentions?.user_ids?.includes(me) || html.includes(`/#/${me}`) || html.includes(`/#/${encodeURIComponent(me)}`))
@@ -37,9 +38,10 @@ const toggle = (kind: MentionKind) =>
 
 export function Mentions() {
   onMount(() => loadMentions());
-  const unread = () => state.mentions.items.filter((item) => !item.read).length;
+  const mentions = () => state.mentions.items.filter((item) => item.highlight || kindOf(item.event) === "reply");
+  const unread = () => mentions().filter((item) => !item.read).length;
   const shown = () =>
-    state.mentions.items.filter(
+    mentions().filter(
       (item) => mentionKinds().includes(kindOf(item.event)) && !(unreadMentionsOnly() && item.read),
     );
   const only = () => (mentionKinds().length === 1 ? kinds[mentionKinds()[0]!] : undefined);
@@ -47,7 +49,16 @@ export function Mentions() {
   const fill = () => {
     if (mentionKinds().length && state.mentions.next && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 600) loadMentions(true);
   };
-  createEffect(on([() => state.mentions.next, () => shown().length], () => requestAnimationFrame(fill)));
+  const count = createMemo(() => shown().length);
+  let misses = 0;
+  let seen = -1;
+  createEffect(
+    on([() => state.mentions.next, count], ([, current]) => {
+      misses = current === seen ? misses + 1 : 0;
+      seen = current;
+      requestAnimationFrame(() => misses < 5 && fill());
+    }),
+  );
 
   return (
     <section class="page">
