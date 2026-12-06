@@ -790,6 +790,7 @@ async function syncLoop() {
       else if (!pruned) {
         pruned = true;
         pruneUnseen(seen);
+        post({ type: "loaded" });
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {

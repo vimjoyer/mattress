@@ -45,6 +45,7 @@ type State = {
   typing: Record<string, string[]>;
   profile: Member;
   status: Status;
+  loaded: boolean;
   mentions: { items: Mention[]; next?: string; loaded: boolean };
   search: { query: string; roomId?: string; items: SearchHit[]; next?: string; count: number; loading: boolean };
   crypto: CryptoStatus;
@@ -69,6 +70,7 @@ const empty = (): State => ({
   typing: {},
   profile: {},
   status: "connecting",
+  loaded: false,
   mentions: { items: [], loaded: false },
   search: { query: "", items: [], count: 0, loading: false },
   crypto: { ready: false, identity: false, verified: false, recovery: false, backup: false, keys: { total: 0, backedUp: 0 } },
@@ -169,6 +171,9 @@ function handle(event: WorkerEvent) {
       break;
     case "packs":
       setState("packs", event.scope, event.packs);
+      break;
+    case "loaded":
+      setState("loaded", true);
       break;
     case "status":
       setState("status", event.status);

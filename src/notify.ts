@@ -62,7 +62,7 @@ export function trackNotifications() {
   createEffect(() => {
     if (state.status !== "live") return;
     for (const room of Object.values(state.rooms)) {
-      const previous = counts.get(room.id);
+      const previous = counts.get(room.id) ?? (state.loaded ? { unread: 0, highlights: 0, marked: false } : undefined);
       counts.set(room.id, { unread: room.unread, highlights: room.highlights, marked: room.marked });
       if (!previous) continue;
       const mention = room.highlights > previous.highlights;

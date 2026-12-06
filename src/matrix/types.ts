@@ -233,6 +233,7 @@ export type WorkerEvent =
   | { type: "profile"; profile: Member }
   | { type: "packs"; scope: string; packs: Pack[] }
   | { type: "status"; status: Status }
+  | { type: "loaded" }
   | { type: "accountData"; roomId?: string; data: Record<string, Record<string, unknown>> }
   | { type: "crypto"; status: CryptoStatus }
   | { type: "verification"; verification?: Verification }
