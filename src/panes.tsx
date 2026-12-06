@@ -6,6 +6,8 @@ type Options = { key: string; fallback: number; min: number; max: number; share:
 const [viewport, setViewport] = createSignal(innerWidth);
 addEventListener("resize", () => setViewport(innerWidth));
 
+export const phone = () => viewport() < 768;
+
 const band = (overshoot: number) => (1 - 1 / ((overshoot * 0.55) / 80 + 1)) * 80;
 
 function createPane(options: Options) {

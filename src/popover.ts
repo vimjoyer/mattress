@@ -1,3 +1,5 @@
+import { closeOnBack } from "./nav";
+
 export type Side = "top" | "bottom" | "left" | "right";
 
 const margin = 8;
@@ -52,7 +54,9 @@ export function dismiss(
   addEventListener("pointerdown", onPointer, true);
   addEventListener("keydown", onKey, true);
   addEventListener("resize", close);
+  const release = closeOnBack(close);
   return () => {
+    release();
     removeEventListener("pointerdown", onPointer, true);
     removeEventListener("keydown", onKey, true);
     removeEventListener("resize", close);

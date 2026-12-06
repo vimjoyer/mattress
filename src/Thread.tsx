@@ -4,6 +4,7 @@ import {
   createMemo,
   createSelector,
   createSignal,
+  onCleanup,
   Show,
 } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
@@ -18,6 +19,7 @@ import { relations, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import { eventPreview, isMessage, nameOf, Rows, threadOf, ViewContext, type View } from "./Message";
 import { jumpToEvent } from "./Timeline";
+import { closeOnBack } from "./nav";
 import "./Thread.css";
 
 const noRuns = () => new Map();
@@ -110,6 +112,7 @@ function ThreadComposer(props: { roomId: string; rootId: string; latest: () => s
 
 export function ThreadPanel(props: { roomId: string; rootId: string }) {
   let scroller!: HTMLDivElement;
+  onCleanup(closeOnBack(() => setThreadRoot(undefined)));
   const live = () => unwrap(state.timelines[props.roomId]?.events ?? []);
   const root = () =>
     live().find((event) => event.id === props.rootId) ??

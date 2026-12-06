@@ -1,6 +1,7 @@
 import { onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { ArrowLeft, X } from "lucide-solid";
+import { closeOnBack } from "./nav";
 import "./Modal.css";
 
 export function Modal(props: {
@@ -16,6 +17,7 @@ export function Modal(props: {
 
   onMount(() => panel.focus({ preventScroll: true }));
   onCleanup(() => previous?.focus({ preventScroll: true }));
+  onCleanup(closeOnBack(() => props.onClose()));
 
   return (
     <Portal>

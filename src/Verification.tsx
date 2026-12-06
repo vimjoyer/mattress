@@ -2,6 +2,7 @@ import { For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Check, CircleCheck, CircleX, LoaderCircle, MonitorSmartphone, X } from "lucide-solid";
 import { state, verify } from "./matrix/client";
+import { closeOnBack } from "./nav";
 import { Emoji } from "./Twemoji";
 
 export function Verification() {
@@ -15,6 +16,7 @@ export function Verification() {
   };
   onMount(() => addEventListener("keydown", onKey, true));
   onCleanup(() => removeEventListener("keydown", onKey, true));
+  onCleanup(closeOnBack(dismiss));
 
   const waiting = (text: string) => (
     <p class="verify-wait">

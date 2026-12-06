@@ -5,7 +5,7 @@ import { isAsking } from "./controls";
 import { actionFor, bindingOf, comboOf, fixedKeys, hasModifier, keyActions, keyGroups, keyParts, type ActionId } from "./keymap";
 import { markRead, state } from "./matrix/client";
 import { session } from "./matrix/session";
-import { goToRoom, openSearch, page, roomId, setSpaceId, spaceId } from "./nav";
+import { closeOnBack, goToRoom, openSearch, page, roomId, setSpaceId, spaceId } from "./nav";
 import { membersByDefault, setSetting } from "./settings";
 import { closeSettings, openSettings, settingsTarget } from "./SettingsHost";
 import { roomsInSpace, topSpaces } from "./Sidebar";
@@ -38,6 +38,7 @@ export const shortcutGroups = () =>
 function Sheet() {
   let panel!: HTMLDivElement;
   onMount(() => panel.focus());
+  onCleanup(closeOnBack(() => setSheetOpen(false)));
   const customize = () => {
     setSheetOpen(false);
     openSettings("keyboard");

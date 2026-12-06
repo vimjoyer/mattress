@@ -9,8 +9,61 @@ if (!location.hash) {
   if (last) history.replaceState(null, "", `#${encodeURIComponent(last)}`);
 }
 
+if (location.hash && !history.state) {
+  const hash = location.hash;
+  history.replaceState({}, "", location.pathname);
+  history.pushState({}, "", hash);
+}
+
 const [roomId, setRoomId] = createSignal(fromHash());
 const [spaceId, setSpaceId] = createSignal<string>();
+
+const overlays: (() => void)[] = [];
+const waiting: (() => void)[] = [];
+let traversing: "sync" | "user" | undefined;
+
+const depth = (): number => history.state?.overlays ?? 0;
+
+const traverse = (delta: number, kind: "sync" | "user") => {
+  traversing = kind;
+  history.go(delta);
+};
+
+function syncHistory() {
+  if (traversing) return;
+  const extra = depth() - overlays.length;
+  if (extra > 0) return traverse(-extra, "sync");
+  const step = waiting.shift();
+  if (step) {
+    step();
+    return syncHistory();
+  }
+  for (let next = depth() + 1; next <= overlays.length; next++) history.pushState({ overlays: next }, "");
+}
+
+const afterHistory = (step: () => void) => {
+  waiting.push(step);
+  syncHistory();
+};
+
+export function closeOnBack(close: () => void) {
+  const entry = () => close();
+  overlays.push(entry);
+  syncHistory();
+  return () => {
+    const index = overlays.indexOf(entry);
+    if (index < 0) return;
+    overlays.splice(index, 1);
+    syncHistory();
+  };
+}
+
+addEventListener("popstate", () => {
+  const closing = traversing === "sync" ? [] : overlays.splice(depth());
+  traversing = undefined;
+  for (const close of closing.reverse()) close();
+  syncHistory();
+});
 
 addEventListener("hashchange", () => {
   const id = fromHash();
@@ -18,16 +71,20 @@ addEventListener("hashchange", () => {
   if (id) localStorage.setItem(lastRoomKey, id);
 });
 
+syncHistory();
+
 export { roomId, setSpaceId, spaceId };
 
 export const roomHref = (id: string) => `#${encodeURIComponent(id)}`;
 
 export function goToRoom(id: string | undefined) {
   if (id === roomId()) return;
-  if (id) location.hash = encodeURIComponent(id);
-  else history.pushState(null, "", location.pathname);
+  afterHistory(() => history.pushState({}, "", id ? roomHref(id) : location.pathname));
   setRoomId(id);
+  if (id) localStorage.setItem(lastRoomKey, id);
 }
+
+export const goBack = () => afterHistory(() => traverse(-1, "user"));
 
 export const forgetLastRoom = () => localStorage.removeItem(lastRoomKey);
 

@@ -5,8 +5,8 @@ import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
 import { failed } from "./controls";
 import { joinedMembers, joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
-import { goToRoom } from "./nav";
-import { membersPane, PaneHandle } from "./panes";
+import { closeOnBack, goBack } from "./nav";
+import { membersPane, PaneHandle, phone } from "./panes";
 import { openInvite } from "./People";
 import { PinsButton } from "./Pins";
 import { TrustShield } from "./Presence";
@@ -122,7 +122,7 @@ function Invite(props: { roomId: string }) {
 }
 
 export const BackButton = () => (
-  <button class="icon-button room-back" onClick={() => goToRoom(undefined)} aria-label="Back">
+  <button class="icon-button room-back" onClick={goBack} aria-label="Back">
     <ChevronLeft size={22} />
   </button>
 );
@@ -131,7 +131,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
   const room = () => state.rooms[props.roomId]!;
   const [bodyWidth, setBodyWidth] = createSignal(Infinity);
   const overlay = createMemo<boolean>(
-    (previous) => (membersPane.dragging() ? previous : bodyWidth() - membersPane.width() < roomMin),
+    (previous) => (membersPane.dragging() ? previous : phone() || bodyWidth() - membersPane.width() < roomMin),
     false,
   );
   createEffect(() => {
@@ -143,6 +143,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
     };
     addEventListener("pointerdown", close, true);
     onCleanup(() => removeEventListener("pointerdown", close, true));
+    onCleanup(closeOnBack(props.onToggleMembers));
   });
   const measure = (element: HTMLDivElement) => {
     const observer = new ResizeObserver(([entry]) => setBodyWidth(entry!.contentRect.width));
