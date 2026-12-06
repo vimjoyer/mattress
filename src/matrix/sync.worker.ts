@@ -1063,9 +1063,9 @@ function settle(roomId: string, txnId: string, change: Partial<TimelineEvent>) {
   applyOp(roomId, { mode: "append", events: [{ ...echo, ...delivered, ...change, txnId }] });
 }
 
-const putEvent = (roomId: string, txnId: string, type: string, content: Record<string, unknown>) =>
-  retrying(async () => {
-    const redacts = type === "m.room.redaction" ? await deliveredId(String(content.redacts)) : undefined;
+const putEvent = async (roomId: string, txnId: string, type: string, content: Record<string, unknown>) => {
+  const redacts = type === "m.room.redaction" ? await deliveredId(String(content.redacts)) : undefined;
+  return retrying(async () => {
     const [sentType, body] = redacts ? [type, {}] : await encryptFor(roomId, type, content);
     const target = redacts ? `redact/${encode(redacts)}` : `send/${encode(sentType)}`;
     return api<{ event_id: string }>(`/_matrix/client/v3/rooms/${encode(roomId)}/${target}/${encode(txnId)}`, {
@@ -1073,6 +1073,7 @@ const putEvent = (roomId: string, txnId: string, type: string, content: Record<s
       body: JSON.stringify(body),
     });
   });
+};
 
 function remember(roomId: string, echo: TimelineEvent) {
   durable.add(echo.txnId!);
