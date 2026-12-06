@@ -3,7 +3,17 @@ import { authed, MatrixError, passwordAuth, refreshSession, type Session } from 
 import { encryptAttachment } from "./attachments";
 import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
-import { newest, reduce, settled, superseded, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
+import {
+  backoff,
+  pending,
+  reduce,
+  settled,
+  view,
+  type Asked,
+  type Intent,
+  type MembershipEvent,
+  type RoomMembership,
+} from "./membership";
 import { applyTimeline } from "./timeline";
 import type {
   Calls,
@@ -122,8 +132,8 @@ let presenceUsers: string[] = [];
 let presenceSupported = true;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const memberships = new Map<string, RoomMembership>();
-const membershipQueues = new Map<string, Promise<void>>();
-const membershipRuns = new Map<string, Promise<void>>();
+const membershipWaiters = new Map<number, PromiseWithResolvers<void>>();
+const membershipSenders = new Set<string>();
 const lookups = new Set<number>();
 let clock = 0;
 let syncing = 0;
@@ -202,12 +212,12 @@ const setStatus = (next: Status) => {
 const transient = (error: unknown) =>
   error instanceof TypeError || (error instanceof MatrixError && (error.status === 429 || error.status >= 500));
 
-async function retrying<T>(attempt: () => Promise<T>, tries = Infinity): Promise<T> {
-  for (let delay = 1000, tried = 1; ; delay = Math.min(delay * 2, 30000), tried++) {
+async function retrying<T>(attempt: () => Promise<T>): Promise<T> {
+  for (let delay = 1000; ; delay = Math.min(delay * 2, 30000)) {
     try {
       return await attempt();
     } catch (error) {
-      if (!transient(error) || tried >= tries) throw error;
+      if (!transient(error)) throw error;
       const wait = (error instanceof MatrixError && error.retryAfterMs) || delay;
       await Promise.race([sleep(wait), woken]);
     }
@@ -307,14 +317,32 @@ function refresh(roomId: string) {
   if (state && rooms.has(roomId)) publish([buildRoom(roomId, state)]);
 }
 
-function track(roomId: string, event: MembershipEvent) {
-  const { room, action } = reduce(memberships.get(roomId), event);
+const unfinished: Record<"replaced" | "changed", Record<Intent, string>> = {
+  replaced: {
+    join: "You asked to leave this room before the join went through",
+    leave: "You asked to join this room again before the leave went through",
+  },
+  changed: {
+    join: "Your membership changed on the server before the join went through",
+    leave: "Your membership changed on the server before the leave went through",
+  },
+};
+
+function track(roomId: string, event: MembershipEvent, error?: unknown) {
+  const { room, action, finished } = reduce(memberships.get(roomId), event);
   if (room) memberships.set(roomId, room);
+  const waiter = finished && membershipWaiters.get(finished.generation);
+  if (!finished || !waiter) return action;
+  membershipWaiters.delete(finished.generation);
+  const { result, intent } = finished;
+  if (result === "done") waiter.resolve();
+  else if (result === "renewed") void waitMembership(pending(room)!).then(waiter.resolve, waiter.reject);
+  else waiter.reject(result === "failed" ? error : new Error(unfinished[result][intent]));
   return action;
 }
 
-function update(roomId: string, event: MembershipEvent) {
-  const action = track(roomId, event);
+function update(roomId: string, event: MembershipEvent, error?: unknown) {
+  const action = track(roomId, event, error);
   const state = roomStates.get(roomId);
   const cached = rooms.get(roomId);
   const invite = view(memberships.get(roomId)) === "invite";
@@ -1482,17 +1510,16 @@ async function createRoom(room: NewRoom) {
 }
 
 async function join(target: string, via: string[]) {
-  const id = ++clock;
-  lookups.add(id);
+  const since = ++clock;
+  lookups.add(since);
   try {
     const { room_id, servers = [] } = target.startsWith("!")
       ? { room_id: target }
       : await api<{ room_id: string; servers?: string[] }>(`/_matrix/client/v3/directory/room/${encode(target)}`);
-    if (superseded(memberships.get(room_id), id)) throw new Error("You left this room before the join went through");
-    await membership(room_id, "join", via.length ? via : servers, id);
+    await membership(room_id, "join", via.length ? via : servers, since);
     return room_id;
   } finally {
-    lookups.delete(id);
+    lookups.delete(since);
   }
 }
 
@@ -1523,44 +1550,55 @@ async function fetchJson(id: number, url: string) {
 const alreadyLeft = (intent: Intent, error: unknown) =>
   intent === "leave" && error instanceof MatrixError && error.errcode === "M_FORBIDDEN";
 
-async function membership(roomId: string, intent: Intent, via: string[] = [], id = ++clock) {
+function membershipPath(roomId: string, intent: Intent, via: string[] = []) {
   const query = new URLSearchParams(via.flatMap((server) => [["via", server], ["server_name", server]]));
-  const path =
-    intent === "join"
-      ? `/_matrix/client/v3/join/${encode(roomId)}${via.length ? `?${query}` : ""}`
-      : `/_matrix/client/v3/rooms/${encode(roomId)}/leave`;
-  update(roomId, { type: "request", id, intent });
-  const attempt = () => {
-    const sent = (membershipQueues.get(roomId) ?? Promise.resolve()).then(
-      () => newest(memberships.get(roomId), id) && api(path, { method: "POST", body: "{}" }).then(() => true),
-    );
-    const settled = sent.then(() => undefined, () => undefined);
-    membershipQueues.set(roomId, settled);
-    void settled.then(() => membershipQueues.get(roomId) === settled && membershipQueues.delete(roomId));
-    return sent;
+  return intent === "join"
+    ? `/_matrix/client/v3/join/${encode(roomId)}${via.length ? `?${query}` : ""}`
+    : `/_matrix/client/v3/rooms/${encode(roomId)}/leave`;
+}
+
+function sendWanted(roomId: string) {
+  let want: Asked | undefined;
+  const send = () => {
+    const room = memberships.get(roomId);
+    want = pending(room);
+    if (!want) return Promise.resolve();
+    update(roomId, { type: "sent", generation: want.generation });
+    return authed(session)(membershipPath(roomId, want.intent, room?.via), { method: "POST", body: "{}" });
   };
-  const send = async (): Promise<void> => {
-    const sent = await retrying(attempt, 5).catch((error) => {
-      if (!alreadyLeft(intent, error)) throw error;
-      return true;
-    });
-    if (sent || !memberships.get(roomId)?.requests.some((request) => request.id === id)) return;
-    await membershipRuns.get(roomId);
-    return send();
-  };
-  const run = send();
-  const done = run.then(() => undefined, () => undefined);
-  membershipRuns.set(roomId, done);
-  try {
-    await run;
-    update(roomId, { type: "succeeded", id, at: ++clock });
-  } catch (error) {
-    update(roomId, { type: "failed", id });
-    throw error;
-  } finally {
-    if (membershipRuns.get(roomId) === done) membershipRuns.delete(roomId);
+  return withSession(send).then(
+    () => ({ want, error: undefined }),
+    (error: unknown) => ({ want, error }),
+  );
+}
+
+async function sendMemberships(roomId: string) {
+  if (membershipSenders.has(roomId)) return;
+  membershipSenders.add(roomId);
+  while (pending(memberships.get(roomId))) {
+    const { want, error } = await sendWanted(roomId);
+    if (!want) continue;
+    const answer = !error || alreadyLeft(want.intent, error) ? "ok" : transient(error) ? "unclear" : "refused";
+    update(roomId, { type: "answered", generation: want.generation, answer, at: ++clock }, error);
     controller?.abort();
+    const retryAfter = error instanceof MatrixError ? error.retryAfterMs : undefined;
+    if (answer === "unclear") await sleep(backoff(want.tries, retryAfter));
   }
+  membershipSenders.delete(roomId);
+}
+
+async function membership(roomId: string, intent: Intent, via: string[] = [], since = ++clock) {
+  update(roomId, { type: "want", intent, generation: ++clock, since, via });
+  const want = pending(memberships.get(roomId));
+  if (want?.intent !== intent) throw new Error(unfinished.replaced[intent]);
+  void sendMemberships(roomId);
+  return waitMembership(want);
+}
+
+function waitMembership({ generation }: Asked) {
+  const waiter = membershipWaiters.get(generation) ?? Promise.withResolvers<void>();
+  membershipWaiters.set(generation, waiter);
+  return waiter.promise;
 }
 
 async function needOlm() {
