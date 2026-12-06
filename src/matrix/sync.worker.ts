@@ -122,7 +122,7 @@ let presenceUsers: string[] = [];
 let presenceSupported = true;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const joining = new Set<string>();
-const leaving = new Map<string, string | undefined>();
+const leaving = new Map<string, { member: string | undefined }>();
 const markedUnread = new Set<string>();
 const mentioned = new Map<string, Set<string>>();
 const readTargets = new Map<string, { eventId: string; hidden: boolean }>();
@@ -690,7 +690,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     seen.add(id);
     const room = applyRoom(id, data);
-    if (!room || leaving.get(id) !== ownMember(id)?.event_id) leaving.delete(id);
+    if (!room || leaving.get(id)?.member !== ownMember(id)?.event_id) leaving.delete(id);
     if (room) changed.push(room);
     else if (rooms.has(id)) removed.push(id);
   }
@@ -1516,13 +1516,14 @@ async function accept(roomId: string) {
 }
 
 async function leave(roomId: string) {
-  leaving.set(roomId, ownMember(roomId)?.event_id);
+  const pending = { member: ownMember(roomId)?.event_id };
+  leaving.set(roomId, pending);
   post({ type: "rooms", rooms: [], removed: [roomId] });
   try {
     await api(`/_matrix/client/v3/rooms/${encode(roomId)}/leave`, { method: "POST", body: "{}" });
-    if (leaving.has(roomId)) publish([], [roomId]);
+    if (leaving.get(roomId) === pending) publish([], [roomId]);
   } catch (error) {
-    reveal(roomId);
+    if (leaving.get(roomId) === pending) reveal(roomId);
     throw error;
   } finally {
     controller?.abort();
