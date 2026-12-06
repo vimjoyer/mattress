@@ -224,6 +224,7 @@ export function Timeline(props: { roomId: string; name: string }) {
   const fillOrLoad = () => {
     cancelAnimationFrame(growing);
     if (!scroller) return;
+    if (scroller.scrollTop > -2 && !history() && events().length - first() > windowLimit) setFirstId(undefined);
     const current = history();
     const fromTop = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
     if (fromTop < 2000 && first() > 0) {
@@ -248,10 +249,14 @@ export function Timeline(props: { roomId: string; name: string }) {
     if (!current || (current.after && !overlap)) return;
     const element = overlap && scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
     const top = element?.getBoundingClientRect().top;
+    const kept = events().slice(first()).find((event) => live.has(event.id));
     leaveHistory(props.roomId);
     if (!overlap || top === undefined) return;
-    const next = scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
-    if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
+    setFirstId(kept?.id);
+    queueMicrotask(() => {
+      const next = scroller.querySelector(`[data-id="${CSS.escape(overlap.id)}"]`);
+      if (next) scroller.scrollTop += next.getBoundingClientRect().top - top;
+    });
   };
 
   const readLatest = () => {
@@ -364,11 +369,13 @@ export function Timeline(props: { roomId: string; name: string }) {
   createEffect(
     on(
       () => all().length,
-      () =>
-        requestAnimationFrame(() => {
+      () => {
+        const frame = requestAnimationFrame(() => {
           fillOrLoad();
           seek();
-        }),
+        });
+        onCleanup(() => cancelAnimationFrame(frame));
+      },
     ),
   );
   createEffect(() => {
@@ -377,12 +384,11 @@ export function Timeline(props: { roomId: string; name: string }) {
     setPendingJump(undefined);
     view.jumpTo(jump.eventId);
   });
-  createComputed(
-    on(divider, (id) => {
-      const index = settled || !id ? -1 : events().findIndex((event) => event.id === id);
-      if (index >= 0 && index < first()) showFrom(index - 10);
-    }),
-  );
+  const reveal = (id: string | undefined) => {
+    const index = id ? events().findIndex((event) => event.id === id) : -1;
+    if (index >= 0 && index < first()) showFrom(index - 10);
+  };
+  createComputed(on(divider, (id) => !settled && reveal(id)));
   createEffect(
     on(divider, () => {
       const element = !settled && scroller.querySelector(".new-divider");
@@ -393,18 +399,17 @@ export function Timeline(props: { roomId: string; name: string }) {
     }),
   );
   createEffect(on([() => timeline()?.events.at(-1)?.id, () => roomId() === props.roomId], readLatest));
+  const editTarget = () => editPreview()?.eventId ?? editing()?.id;
+  createComputed(on(editTarget, reveal));
   createEffect(
-    on(
-      () => editPreview()?.eventId ?? editing()?.id,
-      (id) => {
-        const element = id && scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
-        if (!element) return;
-        const rect = element.getBoundingClientRect();
-        const frame = scroller.getBoundingClientRect();
-        if (rect.top < frame.top || rect.bottom > frame.bottom)
-          element.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      },
-    ),
+    on(editTarget, (id) => {
+      const element = id && scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
+      const frame = scroller.getBoundingClientRect();
+      if (rect.top < frame.top || rect.bottom > frame.bottom)
+        element.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }),
   );
   addEventListener("focus", readLatest);
   document.addEventListener("visibilitychange", readLatest);
@@ -425,8 +430,6 @@ export function Timeline(props: { roomId: string; name: string }) {
           onKeyDown={settle}
           onScroll={() => {
             if (scroller.scrollTop < -1 && !firstId()) showFrom(first());
-            if (scroller.scrollTop > -2 && !history() && events().length - first() > windowLimit)
-              setFirstId(undefined);
             fillOrLoad();
             readLatest();
             setAway(scroller.scrollTop < -400);
