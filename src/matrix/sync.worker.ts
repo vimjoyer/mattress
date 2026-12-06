@@ -6,7 +6,7 @@ import { readCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
 import { pushActions } from "./mentions";
 import { applyTimeline } from "./timeline";
-import { reduce, type Arrival, type RoomUnread, type Seen, type UnreadFact } from "./unread";
+import { mentioned, reduce, type Arrival, type RoomUnread, type Seen, type UnreadFact } from "./unread";
 import type {
   Calls,
   Emote,
@@ -278,11 +278,11 @@ function applyOp(roomId: string, op: TimelineOp) {
 }
 
 function track(roomId: string, fact: UnreadFact) {
-  const before = unreads.get(roomId)?.mentions.length ?? 0;
+  const before = mentioned(unreads.get(roomId));
   const { room, alerts } = reduce(unreads.get(roomId), fact);
   unreads.set(roomId, room);
   scheduleCache();
-  if (room.mentions.length !== before) refresh(roomId);
+  if (mentioned(room) !== before) refresh(roomId);
   return alerts;
 }
 
@@ -365,7 +365,7 @@ function powerOf(room: RoomState) {
 }
 
 function buildRoom(id: string, room: RoomState): Room {
-  const highlights = room.highlights + (unreads.get(id)?.mentions.length ?? 0);
+  const highlights = room.highlights + mentioned(unreads.get(id));
   const content = (type: string, key = "") => room.state.get(stateKey(type, key))?.content;
   const others = room.heroes.filter((hero) => hero.user_id !== session.userId);
   const inviter = room.invite ? room.state.get(stateKey("m.room.member", session.userId))?.sender : undefined;
@@ -1335,10 +1335,7 @@ function notify(roomId: string, events: RawEvent[], late = false) {
       encrypted: event.type === "m.room.encrypted",
     }),
   );
-  const alerts = track(
-    roomId,
-    late ? { type: "decrypted", events: arrivals, now: Date.now() } : { type: "live", events: arrivals },
-  );
+  const alerts = track(roomId, { type: late ? "decrypted" : "live", events: arrivals, now: Date.now() });
   const ringing = checked.filter(({ event }) => alerts.includes(event.event_id!));
   const last = ringing.at(-1);
   if (!last) return;

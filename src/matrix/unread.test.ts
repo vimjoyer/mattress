@@ -1,4 +1,4 @@
-import { reduce, type Arrival, type RoomUnread, type UnreadFact } from "./unread.ts";
+import { mentioned, reduce, type Arrival, type RoomUnread, type UnreadFact } from "./unread.ts";
 
 type Kind = Omit<Arrival, "id" | "ts">;
 
@@ -17,7 +17,8 @@ type Case = {
   now?: number;
   threads: Step[][];
   alerts: string[];
-  mentions?: string[];
+  mentions?: number;
+  bytes?: number;
 };
 
 type World = { room?: RoomUnread; alerts: string[]; receipt: number };
@@ -33,6 +34,9 @@ const live = (...events: [string, Kind][]): Fact => ({ type: "live", events });
 const decrypted = (...events: [string, Kind][]): Fact => ({ type: "decrypted", events });
 const step = (name: string, facts: Fact[], after?: string[]): Step => ({ name, facts, after });
 const reload: Step[] = [step("reload", [{ type: "reload" }])];
+const many = (name: string, count: number) => Array.from({ length: count }, (_, index) => `${name} ${index}`);
+const all = (ids: string[], kind: Kind) => ids.map((id): [string, Kind] => [id, kind]);
+const flood = many("mention", 10_000);
 
 function* schedules(threads: Step[][], done: string[] = []): Generator<Step[]> {
   if (threads.every((thread) => !thread.length)) return yield [];
@@ -49,7 +53,7 @@ function run(test: Case, schedule: Step[]) {
     if (fact.type === "order") return { type: "order", events: fact.ids.map((id) => ({ id, ts: ts(id) })) };
     if ("id" in fact) return fact;
     const events = fact.events.map(([id, kind]) => ({ id, ts: ts(id), ...kind }));
-    return fact.type === "live" ? { type: "live", events } : { type: "decrypted", events, now };
+    return { type: fact.type, events, now };
   };
   const world: World = { alerts: [], receipt: -1 };
   for (const { name, facts } of schedule)
@@ -68,10 +72,12 @@ function run(test: Case, schedule: Step[]) {
       if (stale) return `${name}: alerted ${stale} after it was read`;
       world.alerts.push(...alerts);
     }
-  const mentions = (world.room?.mentions ?? []).map(({ id }) => id);
+  const mentions = mentioned(world.room);
+  const bytes = JSON.stringify(world.room ?? {}).length;
   const same = (a: string[], b: string[]) => a.toSorted().join() === b.toSorted().join();
   if (!same(world.alerts, test.alerts)) return `alerted [${world.alerts}], expected [${test.alerts}]`;
-  if (!same(mentions, test.mentions ?? [])) return `mentions [${mentions}], expected [${test.mentions ?? []}]`;
+  if (mentions !== (test.mentions ?? 0)) return `${mentions} mentions, expected ${test.mentions ?? 0}`;
+  if (bytes > (test.bytes ?? Infinity)) return `kept ${bytes} bytes, expected at most ${test.bytes}`;
 }
 
 const cases: Case[] = [
@@ -109,7 +115,7 @@ const cases: Case[] = [
       [step("key", [decrypted(["secret", unlocked(false)])], ["sync"])],
     ],
     alerts: ["secret"],
-    mentions: ["secret"],
+    mentions: 1,
   },
   {
     name: "a key for a message read elsewhere, with a reset in the same sync, stays quiet",
@@ -128,7 +134,7 @@ const cases: Case[] = [
     events: ["hello", "secret"],
     threads: [[step("sync", [order("hello", "secret")])], [step("key", [decrypted(["secret", unlocked(true)])])]],
     alerts: [],
-    mentions: ["secret"],
+    mentions: 1,
   },
   {
     name: "a key after a reset stays quiet for a message read before the reset",
@@ -155,7 +161,7 @@ const cases: Case[] = [
       ],
     ],
     alerts: ["secret"],
-    mentions: ["secret"],
+    mentions: 1,
   },
   {
     name: "a receipt read before a reset still silences the late gap page",
@@ -203,7 +209,7 @@ const cases: Case[] = [
       [step("key", [decrypted(["secret", unlocked(true)])], ["receipt"])],
     ],
     alerts: ["secret"],
-    mentions: ["secret"],
+    mentions: 1,
   },
   {
     name: "a mention that decrypts after a reset keeps its badge through a reload",
@@ -217,7 +223,7 @@ const cases: Case[] = [
       [step("key", [decrypted(["secret", unlocked(true)])], ["limited"])],
     ],
     alerts: ["secret"],
-    mentions: ["secret"],
+    mentions: 1,
   },
   {
     name: "a read mention stays quiet when its page lands after the receipt moved to an omitted event",
@@ -264,7 +270,7 @@ const cases: Case[] = [
       [step("key", [decrypted(["secret", unlocked(true)])], ["sync"])],
     ],
     alerts: [],
-    mentions: ["secret"],
+    mentions: 1,
   },
   {
     name: "reading the room clears mentions the order cannot place",
@@ -279,6 +285,62 @@ const cases: Case[] = [
       ],
     ],
     alerts: [],
+  },
+  {
+    name: "a silent mention rings when its key lands within two minutes, after two hundred quiet events",
+    events: ["hello", "secret", ...many("quiet", 200)],
+    now: 100_000,
+    threads: [
+      [
+        step("sync", [order("hello", "secret"), live(["secret", locked(false)])]),
+        step("quiet", [order("secret", ...many("quiet", 200)), live(...all(many("quiet", 200), quiet))]),
+      ],
+      [step("key", [decrypted(["secret", unlocked(true)])], ["sync"])],
+    ],
+    alerts: ["secret"],
+    mentions: 1,
+  },
+  {
+    name: "a mention read while its gap page loads stays quiet after three hundred newer events",
+    events: ["hello", "mention", "quiet", "later", ...many("filler", 300)],
+    threads: [
+      [
+        step("initial", [order("hello")]),
+        step("limited", [order("quiet")]),
+        step("later", [order("quiet", "later"), live(["later", quiet])]),
+        step("receipt", [receipt("later")]),
+        step("filler", [order("later", ...many("filler", 300)), live(...all(many("filler", 300), quiet))]),
+      ],
+      [step("page", [order("hello", "mention", "quiet"), live(["mention", plain], ["quiet", quiet])], ["receipt"])],
+    ],
+    alerts: [],
+  },
+  {
+    name: "ten thousand unread mentions keep a small record",
+    events: ["hello", ...flood],
+    threads: [[step("mentions", [order("hello", ...flood), live(...all(flood, unlocked(false)))])]],
+    alerts: [],
+    mentions: 10_000,
+    bytes: 40_000,
+  },
+  {
+    name: "a receipt past ten thousand mentions clears them all",
+    events: ["hello", ...flood, "last"],
+    threads: [
+      [step("mentions", [order("hello", ...flood), live(...all(flood, unlocked(false)))])],
+      [step("receipt", [order("mention 9999", "last"), receipt("last")])],
+    ],
+    alerts: [],
+  },
+  {
+    name: "a receipt halfway through forty mentions keeps the other twenty",
+    events: ["hello", ...flood.slice(0, 40)],
+    threads: [
+      [step("mentions", [order("hello", ...flood.slice(0, 40)), live(...all(flood.slice(0, 40), unlocked(false)))])],
+      [step("receipt", [order("mention 19"), receipt("mention 19")])],
+    ],
+    alerts: [],
+    mentions: 20,
   },
 ];
 
