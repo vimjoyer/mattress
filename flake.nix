@@ -2,7 +2,7 @@
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs, ... }:
     let
       systems = [
         "x86_64-linux"
@@ -13,11 +13,67 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
     {
+      packages = forAllSystems (pkgs: {
+        default = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+          pname = "mattress";
+          version = "0.1.0";
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./index.html
+              ./package.json
+              ./pnpm-lock.yaml
+              ./public
+              ./src
+              ./tsconfig.json
+              ./vite.config.ts
+            ];
+          };
+          nativeBuildInputs = [
+            pkgs.nodejs_22
+            pkgs.pnpm
+            pkgs.pnpmConfigHook
+          ];
+          pnpmDeps = pkgs.fetchPnpmDeps {
+            inherit (finalAttrs) pname version src;
+            fetcherVersion = 5;
+            hash = "sha256-AOZRi1d1BJFvxcgE65F135kgAC9lbxaxA8f6YduryeI=";
+          };
+          buildPhase = ''
+            runHook preBuild
+            pnpm build
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            cp -r dist $out
+            runHook postInstall
+          '';
+        });
+      });
+
+      apps = forAllSystems (pkgs: {
+        default = {
+          type = "app";
+          program = pkgs.lib.getExe (
+            pkgs.writeShellApplication {
+              name = "mattress";
+              text = ''
+                port="''${PORT:-8080}"
+                echo "Mattress runs at http://127.0.0.1:$port"
+                exec ${pkgs.lib.getExe pkgs.darkhttpd} ${self.packages.${pkgs.stdenv.hostPlatform.system}.default} --addr 127.0.0.1 --port "$port"
+              '';
+            }
+          );
+        };
+      });
+
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages = [
             pkgs.nodejs_22
             pkgs.pnpm
+            pkgs.just
           ];
         };
       });
