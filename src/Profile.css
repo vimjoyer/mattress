@@ -147,3 +147,18 @@
 .profile-actions .button {
   flex: 1;
 }
+
+.bottom-sheet .profile-card {
+  position: static;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.profile-sheet .bottom-sheet-handle {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: none;
+}

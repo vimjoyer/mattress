@@ -237,3 +237,22 @@
     margin: 0 auto;
   }
 }
+
+.switcher-sheet {
+  height: calc(100dvh - env(safe-area-inset-top) - 1.5rem);
+}
+
+.bottom-sheet .switcher {
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: auto;
+  min-height: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.bottom-sheet .switcher-list {
+  height: auto;
+}

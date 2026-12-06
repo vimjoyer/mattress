@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 import { render } from "solid-js/web";
 import { AtSign, Check, Copy, EyeOff, LoaderCircle, MessageCircle, Shield, ShieldCheck } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { BottomSheet } from "./BottomSheet";
 import { openImage } from "./Lightbox";
 import { colorFor } from "./colors";
 import { insertMention } from "./Composer";
@@ -11,6 +12,7 @@ import { session } from "./matrix/session";
 import type { Room } from "./matrix/types";
 import { openMenu, type MenuItem } from "./menu";
 import { goToRoom, roomId as currentRoom } from "./nav";
+import { phone } from "./panes";
 import { dismiss, place, type Side } from "./popover";
 import { showUsernames } from "./settings";
 import "./Profile.css";
@@ -104,6 +106,7 @@ function ProfileCard() {
         restoreFocus = undefined;
         return;
       }
+      if (phone()) return;
       restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
       queueMicrotask(() => {
         setPosition(place(next.anchor.getBoundingClientRect(), width, card.offsetHeight, next.side));
@@ -115,111 +118,125 @@ function ProfileCard() {
 
   return (
     <Show when={request()} keyed>
-      {(current) => (
-        <div
-          ref={card}
-          class="profile-card"
-          style={{ left: `${position().left}px`, top: `${position().top}px`, width: `${width}px`, "--tint": colorFor(current.userId) }}
-          role="dialog"
-          aria-label={name()}
-          tabIndex={-1}
-        >
-          <div class="profile-banner" />
-          <Show
-            when={member().avatar}
-            fallback={
-              <div class="profile-avatar">
-                <Avatar id={current.userId} name={name()} mxc={member().avatar} size={84} />
-              </div>
-            }
+      {(current) => {
+        const content = (
+          <div
+            ref={card}
+            class="profile-card"
+            style={{
+              left: `${position().left}px`,
+              top: `${position().top}px`,
+              width: phone() ? undefined : `${width}px`,
+              "--tint": colorFor(current.userId),
+            }}
+            role="dialog"
+            aria-label={name()}
+            tabIndex={-1}
           >
-            {(mxc) => (
-              <button
-                class="profile-avatar zoomable"
-                type="button"
-                aria-label="View avatar"
-                title="View avatar"
-                onClick={() => {
-                  closeProfile();
-                  openImage(mxc(), name(), current.userId);
-                }}
-              >
-                <Avatar id={current.userId} name={name()} mxc={mxc()} size={84} />
-              </button>
-            )}
-          </Show>
-          <div class="profile-body">
-            <div class="profile-names">
-              <h3>{name()}</h3>
-              <div class="profile-id">
-                <span class="selectable">{current.userId}</span>
+            <div class="profile-banner" />
+            <Show
+              when={member().avatar}
+              fallback={
+                <div class="profile-avatar">
+                  <Avatar id={current.userId} name={name()} mxc={member().avatar} size={84} />
+                </div>
+              }
+            >
+              {(mxc) => (
                 <button
+                  class="profile-avatar zoomable"
                   type="button"
-                  class="icon-button small"
-                  onClick={copy}
-                  aria-label="Copy user ID"
-                  title={copied() ? "Copied" : "Copy user ID"}
+                  aria-label="View avatar"
+                  title="View avatar"
+                  onClick={() => {
+                    closeProfile();
+                    openImage(mxc(), name(), current.userId);
+                  }}
                 >
-                  <Show when={copied()} fallback={<Copy size={14} />}>
-                    <Check size={14} />
-                  </Show>
+                  <Avatar id={current.userId} name={name()} mxc={mxc()} size={84} />
                 </button>
-              </div>
-            </div>
-            <Show when={role()}>
-              {(label) => (
-                <span class="profile-role" classList={{ admin: label() === "Admin" }}>
-                  <Show when={label() === "Admin"} fallback={<Shield size={14} />}>
-                    <ShieldCheck size={14} />
-                  </Show>
-                  {label()}
-                </span>
               )}
             </Show>
-            <Show when={shared().length}>
-              <section class="profile-shared">
-                <h4>Shared rooms</h4>
-                <For each={shared().slice(0, 4)}>
-                  {(room) => (
-                    <button type="button" class="profile-room" onClick={() => visit(room.id)}>
-                      <Avatar id={room.id} name={room.name} mxc={room.avatar} size={22} square={!room.dm} />
-                      <span>{room.name}</span>
-                    </button>
-                  )}
-                </For>
-                <Show when={shared().length > 4}>
-                  <span class="profile-more">and {shared().length - 4} more</span>
-                </Show>
-              </section>
-            </Show>
-            <Show when={!me()}>
-              <div class="profile-actions">
-                <button ref={message} type="button" class="button primary" onClick={openChat} disabled={opening()}>
-                  <Show when={opening()} fallback={<MessageCircle size={17} />}>
-                    <LoaderCircle size={17} class="spin" />
-                  </Show>
-                  Message
-                </button>
-                <Show when={current.roomId}>
+            <div class="profile-body">
+              <div class="profile-names">
+                <h3>{name()}</h3>
+                <div class="profile-id">
+                  <span class="selectable">{current.userId}</span>
                   <button
                     type="button"
-                    class="button"
-                    title="Mention"
-                    onClick={() => {
-                      restoreFocus = undefined;
-                      setRequest(undefined);
-                      insertMention(current.userId, name());
-                    }}
+                    class="icon-button small"
+                    onClick={copy}
+                    aria-label="Copy user ID"
+                    title={copied() ? "Copied" : "Copy user ID"}
                   >
-                    <AtSign size={17} />
-                    Mention
+                    <Show when={copied()} fallback={<Copy size={14} />}>
+                      <Check size={14} />
+                    </Show>
                   </button>
-                </Show>
+                </div>
               </div>
-            </Show>
+              <Show when={role()}>
+                {(label) => (
+                  <span class="profile-role" classList={{ admin: label() === "Admin" }}>
+                    <Show when={label() === "Admin"} fallback={<Shield size={14} />}>
+                      <ShieldCheck size={14} />
+                    </Show>
+                    {label()}
+                  </span>
+                )}
+              </Show>
+              <Show when={shared().length}>
+                <section class="profile-shared">
+                  <h4>Shared rooms</h4>
+                  <For each={shared().slice(0, 4)}>
+                    {(room) => (
+                      <button type="button" class="profile-room" onClick={() => visit(room.id)}>
+                        <Avatar id={room.id} name={room.name} mxc={room.avatar} size={22} square={!room.dm} />
+                        <span>{room.name}</span>
+                      </button>
+                    )}
+                  </For>
+                  <Show when={shared().length > 4}>
+                    <span class="profile-more">and {shared().length - 4} more</span>
+                  </Show>
+                </section>
+              </Show>
+              <Show when={!me()}>
+                <div class="profile-actions">
+                  <button ref={message} type="button" class="button primary" onClick={openChat} disabled={opening()}>
+                    <Show when={opening()} fallback={<MessageCircle size={17} />}>
+                      <LoaderCircle size={17} class="spin" />
+                    </Show>
+                    Message
+                  </button>
+                  <Show when={current.roomId}>
+                    <button
+                      type="button"
+                      class="button"
+                      title="Mention"
+                      onClick={() => {
+                        restoreFocus = undefined;
+                        setRequest(undefined);
+                        insertMention(current.userId, name());
+                      }}
+                    >
+                      <AtSign size={17} />
+                      Mention
+                    </button>
+                  </Show>
+                </div>
+              </Show>
+            </div>
           </div>
-        </div>
-      )}
+        );
+        return (
+          <Show when={phone()} fallback={content}>
+            <BottomSheet label={name()} class="profile-sheet" onClose={closeProfile}>
+              {content}
+            </BottomSheet>
+          </Show>
+        );
+      }}
     </Show>
   );
 }

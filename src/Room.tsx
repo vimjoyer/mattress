@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { Check, ChevronLeft, Lock, Settings, UserPlus, Users, X } from "lucide-solid";
+import { Check, ChevronLeft, Lock, Search, Settings, UserPlus, Users, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { BottomSheet } from "./BottomSheet";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
 import { failed } from "./controls";
@@ -12,6 +13,7 @@ import { PinsButton } from "./Pins";
 import { TrustShield } from "./Presence";
 import { openProfile, openUserMenu, powerLevel, usernameFor } from "./Profile";
 import { openRoomSettings } from "./SettingsHost";
+import { openSwitcher } from "./Shortcuts";
 import { ThreadPanel } from "./Thread";
 import { Timeline } from "./Timeline";
 import { EmojiText } from "./Twemoji";
@@ -135,7 +137,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
     false,
   );
   createEffect(() => {
-    if (!overlay() || !props.membersOpen) return;
+    if (phone() || !overlay() || !props.membersOpen) return;
     const close = (event: PointerEvent) => {
       const target = event.target as Element;
       if (!target.closest(".shell") || target.closest(".members, .room-actions [aria-label='Members']")) return;
@@ -174,6 +176,9 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           </span>
         </Show>
         <div class="room-actions">
+          <button class="icon-button room-search" onClick={openSwitcher} aria-label="Search" title="Search">
+            <Search size={20} />
+          </button>
           <PinsButton roomId={props.roomId} />
           <button
             class="icon-button"
@@ -209,10 +214,21 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
             when={threadRoot()?.roomId === props.roomId && threadRoot()}
             fallback={
               <Show when={props.membersOpen}>
-                <div class="pane-edge">
-                  <PaneHandle pane={membersPane} side="start" label="Resize members" onCollapse={props.onToggleMembers} />
-                </div>
-                <MemberList roomId={props.roomId} />
+                <Show
+                  when={phone()}
+                  fallback={
+                    <>
+                      <div class="pane-edge">
+                        <PaneHandle pane={membersPane} side="start" label="Resize members" onCollapse={props.onToggleMembers} />
+                      </div>
+                      <MemberList roomId={props.roomId} />
+                    </>
+                  }
+                >
+                  <BottomSheet label="Members" onClose={props.onToggleMembers}>
+                    <MemberList roomId={props.roomId} />
+                  </BottomSheet>
+                </Show>
               </Show>
             }
           >

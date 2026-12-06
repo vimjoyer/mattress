@@ -1,12 +1,14 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { CornerDownLeft, Search, SearchX, type LucideProps } from "lucide-solid";
 import { Avatar } from "./Avatar";
+import { BottomSheet } from "./BottomSheet";
 import { fuzzy, splitMarks } from "./fuzzy";
 import { bindingOf, keyActions, keyParts, type ActionId } from "./keymap";
 import { openDirect, sortedRooms, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { Room } from "./matrix/types";
 import { closeOnBack, goToRoom, roomId } from "./nav";
+import { phone } from "./panes";
 import "./Switcher.css";
 
 const recentKey = "mattress.recent";
@@ -234,152 +236,165 @@ export function Switcher(props: { actions: SwitcherAction[]; onClose: () => void
   };
 
   onMount(() => input.focus());
-  onCleanup(closeOnBack(props.onClose));
+  if (!phone()) onCleanup(closeOnBack(props.onClose));
+
+  const panel = (
+    <div class="switcher" role="dialog" aria-modal="true" aria-label="Quick switcher">
+      <label class="switcher-search">
+        <Search size={20} />
+        <input
+          ref={input}
+          value={query()}
+          placeholder="Where would you like to go?"
+          aria-label="Search rooms, people and actions"
+          aria-activedescendant={`switcher-${active()}`}
+          spellcheck={false}
+          onInput={(event) => setQuery(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.isComposing) return;
+            if (event.key === "ArrowDown" || (event.key === "Tab" && !event.shiftKey)) {
+              event.preventDefault();
+              move(1);
+            } else if (event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey)) {
+              event.preventDefault();
+              move(-1);
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              open(items()[active()]);
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              close();
+            }
+          }}
+        />
+      </label>
+      <div class="switcher-list" ref={list} role="listbox">
+        <Show
+          when={items().length}
+          fallback={
+            <div class="switcher-empty">
+              <SearchX size={28} />
+              <span>No results for "{text()}"</span>
+            </div>
+          }
+        >
+          <For each={sections()}>
+            {(section) => (
+              <>
+                <div class="switcher-heading">{section.title}</div>
+                <For each={section.items}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      id={`switcher-${item.index}`}
+                      data-index={item.index}
+                      class="switcher-item"
+                      classList={{ active: active() === item.index, unread: (item.room?.unread ?? 0) > 0 }}
+                      role="option"
+                      aria-selected={active() === item.index}
+                      tabIndex={-1}
+                      onPointerMove={() => active() !== item.index && setActive(item.index)}
+                      onClick={() => open(item)}
+                    >
+                      <Show
+                        when={!item.action}
+                        fallback={<span class="switcher-icon">{item.action!.icon({ size: 17 })}</span>}
+                      >
+                        <Avatar
+                          id={item.avatarId!}
+                          name={item.name}
+                          mxc={item.avatar}
+                          size={32}
+                          square={item.kind === "room"}
+                          presence={item.kind === "person" ? item.avatarId : undefined}
+                        />
+                      </Show>
+                      <span class="switcher-text">
+                        <span class="switcher-name">
+                          <Highlighted text={item.name} marks={item.marks} />
+                        </span>
+                        <Show when={item.context}>
+                          <span class="switcher-context">
+                            <Highlighted text={item.context!} marks={item.contextMarks} />
+                          </span>
+                        </Show>
+                      </span>
+                      <span class="switcher-end">
+                        <Show when={item.action}>
+                          <span class="switcher-keys">
+                            <For each={keyParts(bindingOf(item.action!.id))}>{(part) => <kbd>{part}</kbd>}</For>
+                          </span>
+                        </Show>
+                        <Show
+                          when={(item.room?.highlights ?? 0) > 0}
+                          fallback={
+                            <Show when={(item.room?.unread ?? 0) > 0}>
+                              <span class="switcher-dot" aria-label="Unread" />
+                            </Show>
+                          }
+                        >
+                          <span class="badge mention">{item.room!.highlights > 99 ? "99+" : item.room!.highlights}</span>
+                        </Show>
+                        <Show when={active() === item.index}>
+                          <CornerDownLeft size={16} class="switcher-enter" />
+                        </Show>
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </>
+            )}
+          </For>
+        </Show>
+      </div>
+      <footer class="switcher-footer">
+        <span class="switcher-hint">
+          <kbd>↑</kbd>
+          <kbd>↓</kbd>
+          Navigate
+        </span>
+        <span class="switcher-hint">
+          <kbd>↵</kbd>
+          Open
+        </span>
+        <span class="switcher-hint">
+          <kbd>Esc</kbd>
+          Close
+        </span>
+        <span class="switcher-prefixes">
+          <For each={prefixes}>
+            {(entry) => (
+              <button
+                type="button"
+                class="switcher-prefix"
+                classList={{ active: scope()?.prefix === entry.prefix }}
+                aria-pressed={scope()?.prefix === entry.prefix}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => usePrefix(entry.prefix)}
+              >
+                <kbd>{entry.prefix}</kbd>
+                {entry.label}
+              </button>
+            )}
+          </For>
+        </span>
+      </footer>
+    </div>
+  );
 
   return (
-    <div class="dialog-backdrop switcher-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
-      <div class="switcher" role="dialog" aria-modal="true" aria-label="Quick switcher">
-        <label class="switcher-search">
-          <Search size={20} />
-          <input
-            ref={input}
-            value={query()}
-            placeholder="Where would you like to go?"
-            aria-label="Search rooms, people and actions"
-            aria-activedescendant={`switcher-${active()}`}
-            spellcheck={false}
-            onInput={(event) => setQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.isComposing) return;
-              if (event.key === "ArrowDown" || (event.key === "Tab" && !event.shiftKey)) {
-                event.preventDefault();
-                move(1);
-              } else if (event.key === "ArrowUp" || (event.key === "Tab" && event.shiftKey)) {
-                event.preventDefault();
-                move(-1);
-              } else if (event.key === "Enter") {
-                event.preventDefault();
-                open(items()[active()]);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                close();
-              }
-            }}
-          />
-        </label>
-        <div class="switcher-list" ref={list} role="listbox">
-          <Show
-            when={items().length}
-            fallback={
-              <div class="switcher-empty">
-                <SearchX size={28} />
-                <span>No results for "{text()}"</span>
-              </div>
-            }
-          >
-            <For each={sections()}>
-              {(section) => (
-                <>
-                  <div class="switcher-heading">{section.title}</div>
-                  <For each={section.items}>
-                    {(item) => (
-                      <button
-                        type="button"
-                        id={`switcher-${item.index}`}
-                        data-index={item.index}
-                        class="switcher-item"
-                        classList={{ active: active() === item.index, unread: (item.room?.unread ?? 0) > 0 }}
-                        role="option"
-                        aria-selected={active() === item.index}
-                        tabIndex={-1}
-                        onPointerMove={() => active() !== item.index && setActive(item.index)}
-                        onClick={() => open(item)}
-                      >
-                        <Show
-                          when={!item.action}
-                          fallback={<span class="switcher-icon">{item.action!.icon({ size: 17 })}</span>}
-                        >
-                          <Avatar
-                            id={item.avatarId!}
-                            name={item.name}
-                            mxc={item.avatar}
-                            size={32}
-                            square={item.kind === "room"}
-                            presence={item.kind === "person" ? item.avatarId : undefined}
-                          />
-                        </Show>
-                        <span class="switcher-text">
-                          <span class="switcher-name">
-                            <Highlighted text={item.name} marks={item.marks} />
-                          </span>
-                          <Show when={item.context}>
-                            <span class="switcher-context">
-                              <Highlighted text={item.context!} marks={item.contextMarks} />
-                            </span>
-                          </Show>
-                        </span>
-                        <span class="switcher-end">
-                          <Show when={item.action}>
-                            <span class="switcher-keys">
-                              <For each={keyParts(bindingOf(item.action!.id))}>{(part) => <kbd>{part}</kbd>}</For>
-                            </span>
-                          </Show>
-                          <Show
-                            when={(item.room?.highlights ?? 0) > 0}
-                            fallback={
-                              <Show when={(item.room?.unread ?? 0) > 0}>
-                                <span class="switcher-dot" aria-label="Unread" />
-                              </Show>
-                            }
-                          >
-                            <span class="badge mention">{item.room!.highlights > 99 ? "99+" : item.room!.highlights}</span>
-                          </Show>
-                          <Show when={active() === item.index}>
-                            <CornerDownLeft size={16} class="switcher-enter" />
-                          </Show>
-                        </span>
-                      </button>
-                    )}
-                  </For>
-                </>
-              )}
-            </For>
-          </Show>
+    <Show
+      when={phone()}
+      fallback={
+        <div class="dialog-backdrop switcher-backdrop" onPointerDown={(event) => event.target === event.currentTarget && close()}>
+          {panel}
         </div>
-        <footer class="switcher-footer">
-          <span class="switcher-hint">
-            <kbd>↑</kbd>
-            <kbd>↓</kbd>
-            Navigate
-          </span>
-          <span class="switcher-hint">
-            <kbd>↵</kbd>
-            Open
-          </span>
-          <span class="switcher-hint">
-            <kbd>Esc</kbd>
-            Close
-          </span>
-          <span class="switcher-prefixes">
-            <For each={prefixes}>
-              {(entry) => (
-                <button
-                  type="button"
-                  class="switcher-prefix"
-                  classList={{ active: scope()?.prefix === entry.prefix }}
-                  aria-pressed={scope()?.prefix === entry.prefix}
-                  onPointerDown={(event) => event.preventDefault()}
-                  onClick={() => usePrefix(entry.prefix)}
-                >
-                  <kbd>{entry.prefix}</kbd>
-                  {entry.label}
-                </button>
-              )}
-            </For>
-          </span>
-        </footer>
-      </div>
-    </div>
+      }
+    >
+      <BottomSheet label="Quick switcher" class="switcher-sheet" onClose={props.onClose}>
+        {panel}
+      </BottomSheet>
+    </Show>
   );
 }

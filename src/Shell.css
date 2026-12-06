@@ -551,6 +551,17 @@
   margin-left: -0.5rem;
 }
 
+.room-search {
+  display: none;
+}
+
+.bottom-sheet .members {
+  --presence-ring: var(--bg-mid);
+  width: auto;
+  overflow: visible;
+  background: none;
+}
+
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .shell {
     grid-template-columns: var(--rail) minmax(0, 1fr);
@@ -570,21 +581,13 @@
     transform: none;
   }
 
-  .room-back {
+  .room-back,
+  .room-search {
     display: grid;
   }
 
   .room-topic {
     display: none;
-  }
-
-  .members {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(85vw, 18rem);
-    box-shadow: -12px 0 32px rgb(0 0 0 / 0.4);
   }
 
   .composer {
