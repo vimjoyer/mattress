@@ -50,75 +50,75 @@
   color: transparent;
 }
 
-.editor-highlight .marker {
+.editor-highlight .md-marker {
   color: var(--gray);
 }
 
-.editor-highlight .bold {
+.editor-highlight .md-bold {
   color: var(--text);
   -webkit-text-stroke: 0.4px currentColor;
 }
 
-.editor-highlight .italic {
+.editor-highlight .md-italic {
   font-style: italic;
 }
 
-.editor-highlight .strike {
+.editor-highlight .md-strike {
   color: var(--text-faint);
   text-decoration: line-through;
 }
 
-.editor-highlight .code,
-.editor-highlight .codeblock {
+.editor-highlight .md-code,
+.editor-highlight .md-codeblock {
   border-radius: 4px;
   background: var(--bg-deep);
   box-shadow: 0 0 0 2px var(--bg-deep);
   color: var(--orange);
 }
 
-.editor-highlight .spoiler {
+.editor-highlight .md-spoiler {
   border-radius: 3px;
   background: var(--surface-raised);
   box-shadow: 0 0 0 2px var(--surface-raised);
 }
 
-.editor-highlight .quote {
+.editor-highlight .md-quote {
   color: var(--text-faint);
 }
 
-.editor-highlight .heading {
+.editor-highlight .md-heading {
   color: var(--text);
   -webkit-text-stroke: 0.5px currentColor;
 }
 
-.editor-highlight .mention {
+.editor-highlight .md-mention {
   border-radius: 4px;
   background: color-mix(in srgb, var(--blue) 22%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 22%, transparent);
   color: var(--text);
 }
 
-.editor-highlight .emoji {
+.editor-highlight .md-emoji {
   color: var(--yellow);
 }
 
-.editor-highlight .link {
+.editor-highlight .md-link {
   color: var(--blue);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent);
 }
 
-.editor-highlight .command {
+.editor-highlight .md-command {
   color: var(--purple);
   -webkit-text-stroke: 0.4px currentColor;
 }
 
-.editor-highlight .removed {
+.editor-highlight .md-removed {
   color: var(--red);
   text-decoration: line-through;
 }
 
-.editor-highlight .added {
+.editor-highlight .md-added {
   color: var(--green);
 }
 

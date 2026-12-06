@@ -14,6 +14,8 @@ import "./Editor.css";
 
 export type { Mention } from "./complete";
 
+const classes = (kind?: string) => kind?.replace(/\S+/g, "md-$&");
+
 export type EditorHandle = {
   insert: (text: string, mention?: Mention) => void;
   set: (text: string, mentions?: Mention[]) => void;
@@ -329,9 +331,9 @@ export function Editor(props: {
       </Show>
       <div class="editor-field">
         <div class="editor-highlight" ref={overlay} aria-hidden="true">
-          <For each={before()}>{(span) => <span class={span.kind}>{span.text}</span>}</For>
+          <For each={before()}>{(span) => <span class={classes(span.kind)}>{span.text}</span>}</For>
           <span class="editor-ghost">{suggestion()}</span>
-          <For each={after()}>{(span) => <span class={span.kind}>{span.text}</span>}</For>
+          <For each={after()}>{(span) => <span class={classes(span.kind)}>{span.text}</span>}</For>
           {text().endsWith("\n") || !text() ? " " : ""}
         </div>
         <textarea
