@@ -122,6 +122,7 @@ let presenceUsers: string[] = [];
 let presenceSupported = true;
 let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 const memberships = new Map<string, RoomMembership>();
+const membershipQueues = new Map<string, Promise<void>>();
 let clock = 0;
 let syncing = 0;
 const markedUnread = new Set<string>();
@@ -1511,13 +1512,19 @@ async function membership(roomId: string, intent: Intent, via: string[] = []) {
       ? `/_matrix/client/v3/join/${encode(roomId)}${via.length ? `?${query}` : ""}`
       : `/_matrix/client/v3/rooms/${encode(roomId)}/leave`;
   update(roomId, { type: "request", id, intent });
+  const sent = (membershipQueues.get(roomId) ?? Promise.resolve()).then(() =>
+    api(path, { method: "POST", body: "{}" }),
+  );
+  const settled = sent.then(() => undefined, () => undefined);
+  membershipQueues.set(roomId, settled);
   try {
-    await api(path, { method: "POST", body: "{}" });
+    await sent;
     update(roomId, { type: "succeeded", id, at: ++clock });
   } catch (error) {
     update(roomId, { type: "failed", id });
     throw error;
   } finally {
+    if (membershipQueues.get(roomId) === settled) membershipQueues.delete(roomId);
     controller?.abort();
   }
 }

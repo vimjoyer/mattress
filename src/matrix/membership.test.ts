@@ -34,7 +34,8 @@ function dispatch(world: World, event: MembershipEvent) {
   if (action === "delete") Object.assign(world, { listed: false, cached: false });
 }
 
-function request(name: string, intent: Intent, ok: boolean, after: string[] = [], applied: string[] = []): Step[] {
+function request(name: string, intent: Intent, ok: boolean, after: string[] = [], queued?: string): Step[] {
+  const applied = queued ? [`${queued}:reply`] : [];
   return [
     { name, after, run: (world) => dispatch(world, { type: "request", id: (world.ids[name] = ++world.clock), intent }) },
     ...(ok ? [{ name: `${name}:applied`, after: applied, run: (world: World) => change(world, intent) }] : []),
@@ -199,7 +200,7 @@ const cases: Case[] = [
         server: "join",
         threads: [
           request("leave", "leave", leaveOk),
-          request("join", "join", joinOk, ["leave"], leaveOk ? ["leave:applied"] : []),
+          request("join", "join", joinOk, ["leave"], "leave"),
           syncs(2),
         ],
         expect: (world) => !between(world, "join", "join:reply") || latest(world) === "join",
@@ -210,7 +211,7 @@ const cases: Case[] = [
   {
     name: "accept then decline an invite: the decline wins",
     server: "invite",
-    threads: [request("join", "join", true), request("decline", "leave", true, ["join"], ["join:applied"]), syncs(2)],
+    threads: [request("join", "join", true), request("decline", "leave", true, ["join"], "join"), syncs(2)],
     expect: (world) => !between(world, "decline") || !shown(world),
     final: "gone",
   },
