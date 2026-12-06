@@ -1,4 +1,4 @@
-import { batch, createEffect, createRoot } from "solid-js";
+import { batch, createEffect, createMemo, createRoot } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
 import { MatrixError, type Session } from "./api";
 import { sendReadReceipts, sendTyping } from "../settings";
@@ -91,7 +91,9 @@ const uploadPreviews = new Map<string, { roomId: string; url: string }>();
 
 export { state };
 
-export const sortedRooms = () => Object.values(state.rooms).sort((a, b) => b.bump - a.bump);
+export const sortedRooms = createRoot(() =>
+  createMemo(() => Object.values(state.rooms).sort((a, b) => b.bump - a.bump)),
+);
 
 const command = (message: WorkerCommand) => worker?.postMessage(message);
 
@@ -120,17 +122,17 @@ function handle(event: WorkerEvent) {
       for (const room of event.rooms) setState("rooms", room.id, reconcile(room));
       break;
     case "timeline":
-      setState("timelines", event.roomId, (timeline) => applyTimeline(timeline, event.op));
+      setState("timelines", event.roomId, applyTimeline(state.timelines[event.roomId], event.op));
       if (event.op.mode === "remove") for (const removed of event.op.events) releasePreview(removed.txnId);
       break;
     case "members":
-      setState("members", event.roomId, (members) => ({ ...members, ...event.members }));
+      setState("members", event.roomId, event.members);
       break;
     case "event":
       setState("events", event.eventId, event.event);
       break;
     case "receipts":
-      setState("receipts", event.roomId, (receipts) => ({ ...receipts, ...event.receipts }));
+      setState("receipts", event.roomId, event.receipts);
       break;
     case "history":
       if (event.generation === (historyGenerations.get(event.roomId) ?? 0))
