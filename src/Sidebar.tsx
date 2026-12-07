@@ -91,6 +91,8 @@ function spaceContents(id: string, found = new Set<string>()) {
   return found;
 }
 
+export const mentionTotal = () => Object.values(state.rooms).reduce((total, room) => total + room.highlights, 0);
+
 export function roomsInSpace(id: string | undefined) {
   const all = sortedRooms().filter((room) => !room.space && !upgraded(room));
   if (!id || !state.rooms[id]) return all;
@@ -357,9 +359,7 @@ export function Sidebar() {
 
   const rooms = createMemo(() => roomsInSpace(spaceId()));
 
-  const mentionCount = createMemo(() =>
-    Object.values(state.rooms).reduce((total, room) => total + room.highlights, 0),
-  );
+  const mentionCount = createMemo(mentionTotal);
   const [themesOpen, setThemesOpen] = createSignal(false);
   let themeButton!: HTMLButtonElement;
   const [statusOpen, setStatusOpen] = createSignal(false);

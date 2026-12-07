@@ -26,6 +26,7 @@ import { SettingsHost, settingsTarget } from "./SettingsHost";
 import { Shortcuts } from "./Shortcuts";
 import { Sidebar, SpaceRail } from "./Sidebar";
 import { swipePanels } from "./swipe";
+import { TabBar } from "./TabBar";
 import "./Shell.css";
 
 const typingTarget = (target: EventTarget | null) =>
@@ -80,11 +81,19 @@ export function Shell(props: { session: Session }) {
     <div
       ref={shell}
       class="shell"
-      classList={{ "has-room": !!room() || !!page(), settling: sidebarPane.settling() || membersPane.settling() }}
+      classList={{
+        "has-room": !!room() || !!page(),
+        settling: sidebarPane.settling() || membersPane.settling(),
+        tabbed: phone() && touch(),
+        "tab-page": page() === "mentions",
+      }}
       style={{ "--sidebar": `${sidebarPane.width()}px`, "--members": `${membersPane.width()}px` }}
     >
       <SpaceRail />
       <Sidebar />
+      <Show when={phone() && touch()}>
+        <TabBar />
+      </Show>
       <main class="main">
         <Switch
           fallback={

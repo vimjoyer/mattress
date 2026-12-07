@@ -1,0 +1,104 @@
+.shell.tabbed {
+  --tabs: calc(3.5rem + env(safe-area-inset-bottom));
+  grid-template-rows: minmax(0, 1fr) var(--tabs);
+}
+
+.tabbed .me {
+  display: none;
+}
+
+.tab-page .main {
+  bottom: var(--tabs);
+  box-shadow: none;
+}
+
+.tab-page .mentions-header .room-back {
+  display: none;
+}
+
+.tab-bar {
+  display: flex;
+  grid-column: 1 / -1;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--footer);
+  box-shadow: 0 -1px 0 rgb(0 0 0 / 0.35);
+}
+
+.keyboard-open .tab-bar {
+  display: none;
+}
+
+.tab {
+  --presence-ring: var(--footer);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gray);
+  font-size: 0.72rem;
+  font-weight: 650;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--quick) var(--ease);
+}
+
+.tab.active {
+  color: var(--text);
+}
+
+.tab-icon {
+  position: relative;
+  display: grid;
+}
+
+.tab-icon .badge {
+  position: absolute;
+  top: -0.35rem;
+  left: 0.9rem;
+  box-shadow: 0 0 0 3px var(--footer);
+}
+
+.you {
+  --presence-ring: var(--bg-mid);
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.25rem 1.25rem 0.75rem;
+}
+
+.you-names {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.you-name,
+.you-id {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.you-name {
+  color: var(--text);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.you-id {
+  color: var(--gray);
+  font-size: 0.85rem;
+}
+
+.bottom-sheet .status-panel {
+  width: auto;
+  padding: 0 0.75rem 0.5rem;
+}
+
+.tabbed .nav-item[href="#mentions"] {
+  display: none;
+}
