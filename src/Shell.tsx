@@ -7,6 +7,7 @@ import { AskHost } from "./controls";
 import { DevtoolsHost } from "./Devtools";
 import { touch } from "./Editor";
 import { ExploreHost } from "./Explore";
+import { trackKeyboard } from "./keyboard";
 import { Lightbox } from "./Lightbox";
 import { trackNotifications } from "./notify";
 import { trackPresence } from "./Presence";
@@ -70,7 +71,9 @@ export function Shell(props: { session: Session }) {
   onCleanup(() => removeEventListener("keydown", focusComposer));
   let shell!: HTMLDivElement;
   createEffect(() => {
-    if (phone() && touch()) onCleanup(swipePanels(shell, { closedRoom: shown, setMembers: setMembersSheet }));
+    if (!phone() || !touch()) return;
+    onCleanup(swipePanels(shell, { closedRoom: shown, setMembers: setMembersSheet }));
+    onCleanup(trackKeyboard());
   });
 
   return (

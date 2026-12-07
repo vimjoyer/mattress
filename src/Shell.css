@@ -629,6 +629,22 @@
     padding-bottom: var(--picker-dock);
   }
 
+  .keyboard-open .main {
+    top: var(--viewport-top);
+    bottom: auto;
+    height: var(--viewport-height);
+  }
+
+  .keyboard-open .composer {
+    padding-bottom: calc((var(--dock) - var(--field)) / 2);
+  }
+
+  .keyboard-open .bottom-sheet {
+    bottom: var(--keyboard-inset);
+    max-height: calc(var(--viewport-height) - 1.5rem);
+    padding-bottom: 0;
+  }
+
   .room-back,
   .room-search {
     display: grid;

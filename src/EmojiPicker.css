@@ -25,7 +25,7 @@
 }
 
 :root {
-  --picker-dock: min(480px, max(200px, 45dvh));
+  --picker-dock: var(--keyboard-height, min(480px, max(200px, 45dvh)));
 }
 
 .picker-sheet,
