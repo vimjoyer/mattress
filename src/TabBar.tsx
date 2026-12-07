@@ -4,7 +4,7 @@ import { Avatar } from "./Avatar";
 import { state } from "./matrix/client";
 import { session } from "./matrix/session";
 import { openSheet } from "./menu";
-import { goBack, goToRoom, page } from "./nav";
+import { goToRoom, page } from "./nav";
 import { StatusPanel } from "./Presence";
 import { openSettings } from "./SettingsHost";
 import { mentionTotal } from "./Sidebar";
@@ -45,8 +45,10 @@ export function TabBar() {
   const me = () => session()?.userId ?? "";
   return (
     <nav class="tab-bar" aria-label="Tabs">
-      <button class="tab" classList={{ active: !page() }} onClick={() => page() && goBack()}>
-        <House size={22} />
+      <button class="tab" classList={{ active: !page() }} onClick={() => goToRoom(undefined)}>
+        <span class="tab-icon">
+          <House size={22} />
+        </span>
         Home
       </button>
       <button class="tab" classList={{ active: page() === "mentions" }} onClick={() => goToRoom("mentions")}>
@@ -59,7 +61,9 @@ export function TabBar() {
         Mentions
       </button>
       <button class="tab" onClick={openYou}>
-        <Avatar id={me()} name={state.profile.name ?? me()} mxc={state.profile.avatar} size={24} />
+        <span class="tab-icon">
+          <Avatar id={me()} name={state.profile.name ?? me()} mxc={state.profile.avatar} size={24} />
+        </span>
         You
       </button>
     </nav>

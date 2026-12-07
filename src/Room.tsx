@@ -113,13 +113,14 @@ function MemberDrawer(props: { roomId: string; onClose: () => void }) {
     closing = true;
     slide(drawerTrack(panel, (shown) => !shown && props.onClose()), 0, false);
   };
+  onMount(() => panel.focus({ preventScroll: true }));
   onCleanup(closeOnBack(close));
   onCleanup(closeOnNavigate(props.onClose));
 
   return (
     <>
       <div class="drawer-shade" onClick={close} />
-      <div ref={panel} class="member-drawer" role="dialog" aria-modal="true" aria-label="Members">
+      <div ref={panel} class="member-drawer" role="dialog" aria-modal="true" aria-label="Members" tabIndex={-1}>
         <MemberList roomId={props.roomId} />
       </div>
     </>

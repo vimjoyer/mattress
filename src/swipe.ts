@@ -1,4 +1,4 @@
-import { goBack, goToRoom, layered } from "./nav";
+import { goToRoom, layered } from "./nav";
 import { reduceMotion } from "./settings";
 
 export const edge = 40;
@@ -70,10 +70,22 @@ const ownSwipe = (target: Element, shell: Element) => {
 
 type Panels = { closedRoom: () => string | undefined; setMembers: (open: boolean) => void };
 
+type Point = { x: number; time: number };
+
+const trailSpan = 100;
+
+const velocity = (trail: Point[], now: number) => {
+  const first = trail[0]!;
+  const last = trail.at(-1)!;
+  const distance = last.x - first.x;
+  return now - last.time > trailSpan || Math.abs(distance) < 24 ? 0 : distance / Math.max(16, last.time - first.time);
+};
+
 export function swipePanels(shell: HTMLElement, panels: Panels) {
-  let start: { x: number; y: number; target: Element } | undefined;
-  let drag: { track: Track; from: number; x: number; time: number; speed: number } | undefined;
+  let start: { x: number; y: number; time: number; target: Element } | undefined;
+  let drag: { track: Track; from: number; trail: Point[] } | undefined;
   let frame = 0;
+  let unfollow = () => {};
 
   const pick = (target: Element, x: number, dx: number): { track: Track; from: number } | undefined => {
     if (settling || ownSwipe(target, shell)) return;
@@ -87,18 +99,27 @@ export function swipePanels(shell: HTMLElement, panels: Panels) {
       if (dx > 0 || !id || !main.querySelector(".room")) return;
       return { track: { element: main, hidden: width, shown: 0, done: (shown) => shown && goToRoom(id) }, from: width };
     }
-    if (dx > 0) return { track: { element: main, hidden: 0, shown: width, done: (shown) => shown && goBack() }, from: 0 };
+    if (dx > 0) return { track: { element: main, hidden: 0, shown: width, done: (shown) => shown && goToRoom(undefined) }, from: 0 };
     if (!main.querySelector(".room-actions [aria-label='Members']")) return;
     if (target.closest(".room-main .message") && x < innerWidth - edge) return;
     panels.setMembers(true);
-    const track = drawerTrack(shell.querySelector(".member-drawer")!, (shown) => !shown && panels.setMembers(false));
+    const drawer = shell.querySelector<HTMLElement>(".member-drawer");
+    if (!drawer) return void panels.setMembers(false);
+    const track = drawerTrack(drawer, (shown) => !shown && panels.setMembers(false));
     return { track, from: track.hidden };
   };
 
-  const onStart = (event: TouchEvent) => {
-    const touch = event.touches[0]!;
-    drag = undefined;
-    start = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, target: event.target as Element } : undefined;
+  const settle = (speed = 0) => {
+    const done = drag;
+    start = drag = undefined;
+    unfollow();
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (!done) return;
+    const x = done.trail.at(-1)!.x;
+    const toward = Math.sign(done.track.shown - done.track.hidden);
+    const shown = Math.abs(speed) > 0.4 ? Math.sign(speed) === toward : progress(done.track, x) > 0.5;
+    slide(done.track, x, shown);
   };
 
   const onMove = (event: TouchEvent) => {
@@ -109,44 +130,48 @@ export function swipePanels(shell: HTMLElement, panels: Panels) {
     if (!drag) {
       if (Math.hypot(dx, dy) < 10) return;
       const picked = Math.abs(dx) > Math.abs(dy) * 1.5 ? pick(start.target, start.x, dx) : undefined;
-      if (!picked) return void (start = undefined);
+      if (!picked) return settle();
       hold(picked.track);
       paint(picked.track, picked.from);
-      drag = { ...picked, x: picked.from, time: event.timeStamp, speed: 0 };
+      drag = { ...picked, trail: [{ x: picked.from, time: start.time }] };
     }
     event.preventDefault();
     const { track, from } = drag;
     const x = Math.min(Math.max(from + dx, Math.min(track.hidden, track.shown)), Math.max(track.hidden, track.shown));
-    drag.speed = (x - drag.x) / Math.max(1, event.timeStamp - drag.time);
-    drag.x = x;
-    drag.time = event.timeStamp;
+    drag.trail = [...drag.trail.filter((point) => event.timeStamp - point.time <= trailSpan), { x, time: event.timeStamp }];
     frame ||= requestAnimationFrame(() => {
       frame = 0;
-      if (drag) paint(drag.track, drag.x);
+      if (drag) paint(drag.track, drag.trail.at(-1)!.x);
     });
   };
 
-  const onEnd = (event?: TouchEvent) => {
-    const done = drag;
-    start = drag = undefined;
-    cancelAnimationFrame(frame);
-    frame = 0;
-    if (!done) return;
-    const toward = Math.sign(done.track.shown - done.track.hidden);
-    const speed = event && event.timeStamp - done.time > 100 ? 0 : done.speed;
-    const shown = Math.abs(speed) > 0.4 ? Math.sign(speed) === toward : progress(done.track, done.x) > 0.5;
-    slide(done.track, done.x, shown);
+  const onEnd = (event: TouchEvent) => settle(drag && velocity(drag.trail, event.timeStamp));
+
+  const onCancel = () => settle();
+
+  const follow = (target: HTMLElement) => {
+    target.addEventListener("touchend", onEnd);
+    target.addEventListener("touchcancel", onCancel);
+    unfollow = () => {
+      target.removeEventListener("touchend", onEnd);
+      target.removeEventListener("touchcancel", onCancel);
+      unfollow = () => {};
+    };
+  };
+
+  const onStart = (event: TouchEvent) => {
+    settle();
+    const touch = event.touches[0]!;
+    if (event.touches.length > 1) return;
+    start = { x: touch.clientX, y: touch.clientY, time: event.timeStamp, target: event.target as Element };
+    follow(event.target as HTMLElement);
   };
 
   shell.addEventListener("touchstart", onStart, { passive: true });
   shell.addEventListener("touchmove", onMove, { passive: false });
-  shell.addEventListener("touchend", onEnd);
-  shell.addEventListener("touchcancel", onEnd);
   return () => {
-    onEnd();
+    settle();
     shell.removeEventListener("touchstart", onStart);
     shell.removeEventListener("touchmove", onMove);
-    shell.removeEventListener("touchend", onEnd);
-    shell.removeEventListener("touchcancel", onEnd);
   };
 }

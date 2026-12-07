@@ -35,12 +35,13 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.2rem;
+  gap: 0.25rem;
   padding: 0;
   border: 0;
   background: none;
   color: var(--gray);
   font-size: 0.72rem;
+  line-height: 1rem;
   font-weight: 650;
   -webkit-tap-highlight-color: transparent;
   transition: color var(--quick) var(--ease);
@@ -53,12 +54,18 @@
 .tab-icon {
   position: relative;
   display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
 }
 
 .tab-icon .badge {
   position: absolute;
-  top: -0.35rem;
-  left: 0.9rem;
+  top: -6px;
+  left: 22px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   box-shadow: 0 0 0 3px var(--footer);
 }
 

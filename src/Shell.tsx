@@ -70,9 +70,10 @@ export function Shell(props: { session: Session }) {
   createEffect(() => openRoom(room() ? roomId() : undefined));
   addEventListener("keydown", focusComposer);
   onCleanup(() => removeEventListener("keydown", focusComposer));
+  const tabbed = () => phone() && touch();
   let shell!: HTMLDivElement;
   createEffect(() => {
-    if (!phone() || !touch()) return;
+    if (!tabbed()) return;
     onCleanup(swipePanels(shell, { closedRoom: shown, setMembers: setMembersSheet }));
     onCleanup(trackKeyboard());
   });
@@ -84,14 +85,14 @@ export function Shell(props: { session: Session }) {
       classList={{
         "has-room": !!room() || !!page(),
         settling: sidebarPane.settling() || membersPane.settling(),
-        tabbed: phone() && touch(),
-        "tab-page": page() === "mentions",
+        tabbed: tabbed(),
+        "tab-page": tabbed() && page() === "mentions",
       }}
       style={{ "--sidebar": `${sidebarPane.width()}px`, "--members": `${membersPane.width()}px` }}
     >
       <SpaceRail />
       <Sidebar />
-      <Show when={phone() && touch()}>
+      <Show when={tabbed()}>
         <TabBar />
       </Show>
       <main class="main">

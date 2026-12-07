@@ -484,7 +484,10 @@ export function Timeline(props: { roomId: string; name: string }) {
         element.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }),
   );
-  const afterTransition = (event: TransitionEvent) => (event.target as Element).contains(scroller) && readLatest();
+  const afterTransition = (event: TransitionEvent) => {
+    const target = event.target as Element;
+    if (target.contains(scroller) || target.matches("[role='dialog']")) readLatest();
+  };
   const afterThreadScroll = (event: Event) =>
     event.target instanceof Element && event.target.matches(".thread-panel .timeline") && readLatest();
 

@@ -587,6 +587,7 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
   background: var(--panel);
   box-shadow: -12px 0 32px rgb(0 0 0 / 0.4);
+  outline: none;
   animation: drawer-in 0.28s var(--ease);
   transition: transform 0.28s var(--ease);
   will-change: transform;
@@ -642,6 +643,15 @@
   .keyboard-open .bottom-sheet {
     bottom: var(--keyboard-inset);
     max-height: calc(var(--viewport-height) - 1.5rem);
+    padding-bottom: 0;
+  }
+
+  .keyboard-open.picker-docked {
+    --picker-dock: min(var(--keyboard-height), round(down, var(--viewport-height) / 2, 1px));
+  }
+
+  .keyboard-open .picker-dock {
+    bottom: var(--keyboard-inset);
     padding-bottom: 0;
   }
 
