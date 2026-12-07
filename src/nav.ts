@@ -63,6 +63,17 @@ export function closeOnBack(close: () => void) {
   };
 }
 
+const transients = new Set<() => void>();
+
+export function closeOnNavigate(close: () => void) {
+  transients.add(close);
+  return () => void transients.delete(close);
+}
+
+export const closeTransients = () => [...transients].forEach((close) => close());
+
+export const layered = () => overlays.length > 0;
+
 addEventListener(
   "pointerdown",
   (event) => {
@@ -89,6 +100,7 @@ export const roomHref = (id: string) => `#${encodeURIComponent(id)}`;
 
 export function goToRoom(id: string | undefined) {
   if (id === roomId()) return;
+  closeTransients();
   afterHistory(() => {
     history.pushState({}, "", id ? roomHref(id) : location.pathname);
     showRoom(id);

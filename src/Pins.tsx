@@ -77,11 +77,40 @@ function PinnedItem(props: { roomId: string; eventId: string; onJump: () => void
   );
 }
 
+export function PinnedList(props: { roomId: string; onJump: () => void }) {
+  const pinned = () => [...(state.rooms[props.roomId]?.pinnedEvents ?? [])].reverse();
+  return (
+    <Show
+      when={pinned().length}
+      fallback={
+        <p class="pins-empty">
+          <Pin size={18} />
+          Nothing pinned yet
+        </p>
+      }
+    >
+      <div class="pins-list">
+        <For each={pinned()}>
+          {(id) => (
+            <PinnedItem
+              roomId={props.roomId}
+              eventId={id}
+              onJump={() => {
+                props.onJump();
+                jumpToEvent(props.roomId, id);
+              }}
+            />
+          )}
+        </For>
+      </div>
+    </Show>
+  );
+}
+
 export function PinsButton(props: { roomId: string }) {
   let button!: HTMLButtonElement;
   let panel: HTMLElement | undefined;
   const [open, setOpen] = createSignal(false);
-  const pinned = () => [...(state.rooms[props.roomId]?.pinnedEvents ?? [])].reverse();
   const close = () => setOpen(false);
   createEffect(() => {
     if (open()) onCleanup(dismiss(() => panel, () => button, close));
@@ -109,30 +138,7 @@ export function PinsButton(props: { roomId: string }) {
         <Portal>
           <section ref={panel} class="pins" style={position()} aria-label="Pinned messages">
             <h3>Pinned messages</h3>
-            <Show
-              when={pinned().length}
-              fallback={
-                <p class="pins-empty">
-                  <Pin size={18} />
-                  Nothing pinned yet
-                </p>
-              }
-            >
-              <div class="pins-list">
-                <For each={pinned()}>
-                  {(id) => (
-                    <PinnedItem
-                      roomId={props.roomId}
-                      eventId={id}
-                      onJump={() => {
-                        close();
-                        jumpToEvent(props.roomId, id);
-                      }}
-                    />
-                  )}
-                </For>
-              </div>
-            </Show>
+            <PinnedList roomId={props.roomId} onJump={close} />
           </section>
         </Portal>
       </Show>

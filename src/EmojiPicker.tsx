@@ -40,8 +40,9 @@ import { openSettings } from "./SettingsHost";
 import { sendEvent, sendRemoteFile } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { Emote, Pack } from "./matrix/types";
-import { closeOnBack } from "./nav";
-import { dismiss, place, type Side } from "./popover";
+import { closeOnBack, closeOnNavigate } from "./nav";
+import { phone } from "./panes";
+import { closeOnEscape, dismiss, place, type Side } from "./popover";
 import { Emoji } from "./Twemoji";
 import "./EmojiPicker.css";
 
@@ -72,8 +73,6 @@ type Section = {
 
 const panelWidth = 500;
 const panelHeight = 440;
-const sheetHeight = 480;
-const sheetQuery = "(max-width: 767px)";
 const cellSizes: Record<Mode, number> = { emoji: 44, stickers: 100, gifs: 0 };
 const toneHands = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
 const categories = [
@@ -219,6 +218,7 @@ function Picker() {
 
   const roomId = () => request()?.roomId;
   const media = () => !!request()?.media && !!roomId();
+  const docked = () => sheet() && !!request()?.frame;
   const visibleModes = () => modes.filter((item) => item.id !== "gifs" || gifSearch());
   const currentMode = () => (media() && visibleModes().some((item) => item.id === mode()) ? mode() : "emoji");
   const canSearch = () => currentMode() !== "gifs" || !!klipyKey();
@@ -485,13 +485,10 @@ function Picker() {
         restoreFocus = undefined;
         return;
       }
-      if (!panel.contains(document.activeElement))
-        restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-      setSheet(matchMedia(sheetQuery).matches);
-      if (sheet()) {
-        const height = Math.min(sheetHeight, innerHeight - 48);
-        setBox({ left: 0, top: innerHeight - height, width: innerWidth, height });
-      } else {
+      setSheet(phone());
+      if (!sheet()) {
+        if (!panel.contains(document.activeElement))
+          restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
         const width = Math.min(panelWidth, innerWidth - 16);
         const height = Math.min(panelHeight, innerHeight - 16);
         const frame = (next.frame ?? next.anchor).getBoundingClientRect();
@@ -503,13 +500,30 @@ function Picker() {
       trackScroll();
       focusSearch();
       requestAnimationFrame(measure);
-      const stop = dismiss(
-        () => panel,
-        () => next.anchor,
-        () => setRequest(undefined),
-        () => (tones() ? closeTones() : setRequest(undefined)),
-      );
-      onCleanup(stop);
+      if (!sheet()) {
+        const stop = dismiss(
+          () => panel,
+          () => next.anchor,
+          () => setRequest(undefined),
+          () => (tones() ? closeTones() : setRequest(undefined)),
+        );
+        onCleanup(stop);
+        return;
+      }
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      if (docked()) {
+        document.documentElement.classList.add("picker-docked");
+        onCleanup(() => document.documentElement.classList.remove("picker-docked"));
+      }
+      const outside = (event: MouseEvent) => {
+        const path = event.composedPath();
+        if (!path.includes(panel) && !path.includes(next.anchor)) setRequest(undefined);
+      };
+      addEventListener("click", outside);
+      onCleanup(() => removeEventListener("click", outside));
+      onCleanup(closeOnBack(() => setRequest(undefined)));
+      onCleanup(closeOnNavigate(() => setRequest(undefined)));
+      onCleanup(closeOnEscape(() => (tones() ? closeTones() : setRequest(undefined))));
     }),
   );
 
@@ -551,10 +565,14 @@ function Picker() {
     <div
       ref={panel}
       class="picker"
-      classList={{ "picker-sheet": sheet(), "picker-media": media() }}
+      classList={{ "picker-sheet": sheet() && !docked(), "picker-dock": docked(), "picker-media": media() }}
       data-mode={currentMode()}
       hidden={!request()}
-      style={{ left: `${box().left}px`, top: `${box().top}px`, width: `${box().width}px`, height: `${box().height}px` }}
+      style={
+        sheet()
+          ? undefined
+          : { left: `${box().left}px`, top: `${box().top}px`, width: `${box().width}px`, height: `${box().height}px` }
+      }
       role="dialog"
       aria-label="Emoji"
       onKeyDown={onPanelKeyDown}
@@ -734,7 +752,7 @@ function Picker() {
                                     aria-selected={active() === flatIndex()}
                                     tabIndex={-1}
                                     onPointerMove={() => active() !== flatIndex() && setActive(flatIndex())}
-                                    onClick={(event) => choose(item, event.shiftKey)}
+                                    onClick={(event) => choose(item, event.shiftKey || docked())}
                                   >
                                     <Glyph picked={item.pick()} size={item.sticker ? 84 : 32} />
                                   </button>

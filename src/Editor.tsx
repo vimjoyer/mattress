@@ -163,7 +163,7 @@ export function Editor(props: {
     if (mention) addMention(mention);
     const { selectionStart: start, selectionEnd: end } = input;
     set(input.value.slice(0, start) + value + input.value.slice(end), undefined, start + value.length);
-    input.focus();
+    if (!touch()) input.focus();
   };
 
   const accept = (item: Item | undefined) => {

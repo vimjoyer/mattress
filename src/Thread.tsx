@@ -199,12 +199,13 @@ export function ThreadPanel(props: { roomId: string; rootId: string }) {
         <div
           class="timeline"
           ref={scroller}
-          onMouseOver={(event) =>
+          onPointerOver={(event) =>
+            event.pointerType !== "touch" &&
             setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
           }
           onMouseLeave={() => setHoveredId(undefined)}
           onFocusIn={(event) =>
-            setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
+            !touch() && setHoveredId((event.target as HTMLElement).closest<HTMLElement>(".message")?.dataset.id)
           }
         >
           <div class="timeline-content">

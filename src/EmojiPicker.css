@@ -24,10 +24,31 @@
   grid-column: 1 / -1;
 }
 
-.picker-sheet {
-  border-radius: var(--corner) var(--corner) 0 0;
+:root {
+  --picker-dock: min(var(--keyboard-height, 480px), max(200px, 45dvh));
+}
+
+.picker-sheet,
+.picker-dock {
+  inset: auto 0 0;
   animation-name: picker-sheet-in;
   animation-duration: 0.22s;
+}
+
+.picker-sheet {
+  height: min(480px, 100dvh - 3rem);
+  border-radius: var(--corner) var(--corner) 0 0;
+}
+
+.picker-dock {
+  height: var(--picker-dock);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: 0;
+  box-shadow: 0 -1px 0 var(--line);
+}
+
+.picker-dock .picker-preview {
+  display: none;
 }
 
 @keyframes picker-in {
@@ -241,7 +262,6 @@
 }
 
 .picker-rail-item {
-  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -252,27 +272,6 @@
   background: none;
   color: var(--gray);
   cursor: pointer;
-}
-
-.picker-rail-item::before {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  width: 4px;
-  height: 0;
-  border-radius: 0 4px 4px 0;
-  background: var(--text);
-  content: "";
-  transform: translateY(-50%);
-  transition: height var(--quick) var(--ease);
-}
-
-.picker-rail-item:hover::before {
-  height: 0.5rem;
-}
-
-.picker-rail-item.active::before {
-  height: 1.25rem;
 }
 
 .picker-rail-icon {
@@ -501,5 +500,13 @@
   .picker-tone {
     width: 2.75rem;
     height: 2.75rem;
+  }
+}
+
+@media (max-height: 500px) {
+  .picker-dock .picker-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    padding-block: 0.4rem;
   }
 }

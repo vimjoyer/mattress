@@ -13,6 +13,7 @@ import {
   MonitorSmartphone,
   MousePointerClick,
   Palette,
+  Pin,
   Search,
   Shield,
   ShieldCheck,
@@ -37,6 +38,8 @@ import { RoomBans, RoomGeneral, RoomNotifications, RoomRoles, RoomSecurity } fro
 import { Sessions } from "./sections/Sessions";
 import { closeSettings, type SettingsTarget } from "./SettingsHost";
 import { closeOnBack } from "./nav";
+import { phone } from "./panes";
+import { PinnedList } from "./Pins";
 import "./Settings.css";
 
 export { Verification } from "./Verification";
@@ -62,6 +65,9 @@ const userSections = (onSignOut: () => void): Section[] => [
 
 const roomSections = (roomId: string): Section[] => [
   { id: "general", label: "General", icon: SlidersHorizontal, view: () => <RoomGeneral roomId={roomId} /> },
+  ...(phone()
+    ? [{ id: "pins", label: "Pinned messages", icon: Pin, view: () => <PinnedList roomId={roomId} onJump={closeSettings} /> }]
+    : []),
   { id: "security", label: "Security", icon: Lock, view: () => <RoomSecurity roomId={roomId} /> },
   { id: "roles", label: "Roles", icon: Shield, view: () => <RoomRoles roomId={roomId} /> },
   { id: "notifications", label: "Notifications", icon: Bell, view: () => <RoomNotifications roomId={roomId} /> },

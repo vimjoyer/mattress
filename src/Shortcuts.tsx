@@ -6,7 +6,6 @@ import { actionFor, bindingOf, comboOf, fixedKeys, hasModifier, keyActions, keyG
 import { markRead, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import { closeOnBack, goToRoom, openSearch, page, roomId, setSpaceId, spaceId } from "./nav";
-import { membersByDefault, setSetting } from "./settings";
 import { closeSettings, openSettings, settingsTarget } from "./SettingsHost";
 import { roomsInSpace, topSpaces } from "./Sidebar";
 import { recent, rememberRoom, Switcher, type SwitcherAction } from "./Switcher";
@@ -180,7 +179,7 @@ const handlers: Record<ActionId, () => void> = {
   scrollDown: () => scrollTimeline(1),
   oldestUnread: jumpToUnread,
   focusComposer: () => composer()?.focus(),
-  members: () => setSetting("membersByDefault", !membersByDefault()),
+  members: () => click(".room-header [aria-label='Members']"),
   pins: () => click(".room-header .pins-button"),
   upload: () => click(".room-main .composer [aria-label='Upload files']"),
   emoji: () => openComposerPicker("emoji"),

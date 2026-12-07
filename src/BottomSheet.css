@@ -1,0 +1,64 @@
+.bottom-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgb(0 0 0 / 0.5);
+  animation: bottom-sheet-fade 0.24s var(--ease);
+}
+
+.bottom-sheet {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  max-width: 40rem;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 1.5rem);
+  margin-inline: auto;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 1rem 1rem 0 0;
+  background: var(--bg-mid);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.06),
+    0 -12px 40px rgb(0 0 0 / 0.45);
+  outline: none;
+  animation: bottom-sheet-in 0.32s var(--ease);
+}
+
+.bottom-sheet > * {
+  flex-shrink: 0;
+}
+
+.bottom-sheet-handle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 1.5rem;
+  background: inherit;
+}
+
+.bottom-sheet-handle::before {
+  width: 2.25rem;
+  height: 0.3rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 30%, transparent);
+  content: "";
+}
+
+@keyframes bottom-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes bottom-sheet-fade {
+  from {
+    opacity: 0;
+  }
+}

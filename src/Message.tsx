@@ -25,9 +25,11 @@ import {
   Code,
   Copy,
   Ellipsis,
+  ExternalLink,
   EyeOff,
   ImageIcon,
   Link,
+  Link2,
   Lock,
   MessageSquare,
   Pencil,
@@ -59,8 +61,9 @@ import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { keyName } from "./keymap";
 import { FileCard, Image, Video } from "./Media";
-import { openMenu, type MenuItem } from "./menu";
-import { closeOnBack } from "./nav";
+import { closeMenu, openMenu, openSheet, type MenuItem } from "./menu";
+import { closeOnBack, closeOnNavigate } from "./nav";
+import { phone } from "./panes";
 import { Poll, pollOf, pollText } from "./Poll";
 import { LinkPreviews } from "./Preview";
 import { openProfile, powerLevel, roleOf } from "./Profile";
@@ -75,6 +78,7 @@ import {
   groupMinutes,
   learnReactions,
   quickReactions as pinnedReactions,
+  reduceMotion,
   relativeTimes,
   showHiddenEvents,
   showJoinLeave,
@@ -85,6 +89,7 @@ import {
   urlPreviews,
   viewSource,
 } from "./settings";
+import { edge } from "./swipe";
 import { emojify, emojiOnly, EmojiText } from "./Twemoji";
 import "./Message.css";
 
@@ -636,6 +641,8 @@ function countReaction(key: string) {
   localStorage.setItem(usageKey, JSON.stringify(next));
 }
 
+const swipeReply = 64;
+
 const isOwn = (event: TimelineEvent) => event.sender === session()?.userId;
 
 const isEditable = (event: TimelineEvent) =>
@@ -665,16 +672,22 @@ function pinItem(roomId: string, eventId: string): MenuItem {
     : { label: "Pin message", icon: Pin, action: () => setPinned(roomId, [...pinned, eventId]) };
 }
 
-function menuItems(view: View, event: TimelineEvent): MenuItem[] {
+function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] {
   const content = latestContent(event, view.related);
   return [
+    ...(link
+      ? [
+          { label: "Open link", icon: ExternalLink, action: () => void open(link, "_blank", "noopener,noreferrer") },
+          { label: "Copy link address", icon: Link2, action: () => copy(link) },
+        ]
+      : []),
     { label: "Reply", icon: Reply, action: () => startReply(view, event) },
     ...(view.thread || threadOf(event)
       ? []
       : [{ label: "Reply in thread", icon: MessageSquare, action: () => startThread(view.roomId, event) }]),
     ...(isEditable(event) ? [{ label: "Edit", icon: Pencil, action: () => setEditing(event) }] : []),
     { label: "Copy text", icon: Copy, action: () => copy(textOf(content)) },
-    { label: "Copy link", icon: Link, action: () => copy(`https://matrix.to/#/${view.roomId}/${event.id}`) },
+    { label: "Copy message link", icon: Link, action: () => copy(`https://matrix.to/#/${view.roomId}/${event.id}`) },
     pinItem(view.roomId, event.id),
     { label: "Mark unread", icon: EyeOff, action: () => view.markUnread(event.id) },
     ...(viewSource() ? [{ label: "View source", icon: Code, action: () => openSource(view.roomId, event.id) }] : []),
@@ -804,6 +817,35 @@ function Toolbar(props: { event: TimelineEvent }) {
           <Trash2 size={17} />
         </ToolButton>
       </Show>
+    </div>
+  );
+}
+
+function SheetReactions(props: { view: View; event: TimelineEvent }) {
+  const react = (key: string) => {
+    closeMenu();
+    toggleReaction(props.view.roomId, props.view.related, props.event.id, key);
+  };
+  return (
+    <div class="sheet-reactions">
+      <For each={quickReactions()}>
+        {(key) => (
+          <button class="sheet-reaction" type="button" aria-label={`React with ${key}`} onClick={() => react(key)}>
+            <ReactionKey value={key} />
+          </button>
+        )}
+      </For>
+      <button
+        class="sheet-reaction"
+        type="button"
+        aria-label="Add reaction"
+        onClick={(event) => {
+          closeMenu();
+          pickReaction(event.currentTarget, props.view.roomId, props.view.related, props.event.id);
+        }}
+      >
+        <SmilePlus size={22} />
+      </button>
     </div>
   );
 }
@@ -948,6 +990,29 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
     (state.rooms[view.roomId]?.encrypted ? encryptedUrlPreviews() : urlPreviews()) &&
     ["m.text", "m.notice", "m.emote"].includes(latestContent(props.event, view.related).msgtype);
   const role = () => roleOf(powerLevel(state.rooms[view.roomId], props.event.sender));
+  const [swipe, setSwipe] = createSignal(0);
+  let press: { x: number; y: number; link?: string; timer?: ReturnType<typeof setTimeout>; swiping?: boolean } | undefined;
+  let held = false;
+  const showActions = () => {
+    press!.timer = undefined;
+    held = true;
+    navigator.vibrate?.(10);
+    openSheet({
+      label: "Message actions",
+      head: () => <SheetReactions view={view} event={props.event} />,
+      items: menuItems(view, props.event, press?.link),
+    });
+  };
+  const settle = (article: HTMLElement) => {
+    const from = swipe();
+    clearTimeout(press?.timer);
+    press = undefined;
+    if (!from) return;
+    const options = { duration: reduceMotion() ? 0 : 200, easing: "cubic-bezier(0.16, 1, 0.3, 1)" };
+    void article
+      .animate([{ transform: `translateX(${from}px)` }, { transform: "none" }], options)
+      .finished.then(() => setSwipe(0));
+  };
   const mentioned = createMemo(() => {
     const userId = session()?.userId;
     const room = state.rooms[view.roomId];
@@ -986,6 +1051,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             sending: props.event.status === "sending",
             failed: props.event.status === "failed",
           }}
+          style={{ transform: swipe() ? `translateX(${swipe()}px)` : undefined }}
           onKeyDown={(event) => {
             if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
             messageKey(view, props.event, event, actionable());
@@ -995,7 +1061,42 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             event.preventDefault();
             view.markUnread(props.event.id);
           }}
+          onPointerDown={(event) => {
+            if (event.pointerType !== "touch" || !event.isPrimary || !actionable()) return;
+            if ((event.target as HTMLElement).closest("textarea, input")) return;
+            press = {
+              x: event.clientX,
+              y: event.clientY,
+              link: (event.target as HTMLElement).closest("a")?.href,
+              timer: setTimeout(showActions, 450),
+            };
+          }}
+          onPointerMove={(event) => {
+            if (!press) return;
+            const dx = event.clientX - press.x;
+            const dy = event.clientY - press.y;
+            if (!press.swiping) {
+              if (Math.hypot(dx, dy) < 10) return;
+              if (!press.timer || -dx < Math.abs(dy) * 1.5 || (phone() && press.x > innerWidth - edge))
+                return settle(event.currentTarget);
+              clearTimeout(press.timer);
+              press.swiping = true;
+            }
+            const offset = Math.min(0, dx > -swipeReply ? dx : -swipeReply + (dx + swipeReply) / 4);
+            if (offset <= -swipeReply && swipe() > -swipeReply) navigator.vibrate?.(10);
+            setSwipe(offset);
+          }}
+          onPointerUp={(event) => {
+            if (press?.swiping && swipe() <= -swipeReply) startReply(view, props.event);
+            settle(event.currentTarget);
+          }}
+          onPointerCancel={(event) => settle(event.currentTarget)}
+          onTouchEnd={(event) => {
+            if (held) event.preventDefault();
+            held = false;
+          }}
           onContextMenu={(event) => {
+            if (press) return event.preventDefault();
             if (!actionable() || getSelection()?.toString() || (event.target as HTMLElement).closest("a"))
               return;
             event.preventDefault();
@@ -1065,6 +1166,15 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
           </Show>
           <Show when={actionable() && view.hovered(props.event.id)}>
             <Toolbar event={props.event} />
+          </Show>
+          <Show when={swipe()}>
+            <span
+              class="swipe-reply"
+              classList={{ ready: swipe() <= -swipeReply }}
+              style={{ opacity: Math.min(1, -swipe() / swipeReply) }}
+            >
+              <Reply size={20} />
+            </span>
           </Show>
         </article>
       </Show>
@@ -1179,6 +1289,7 @@ export function SeenByPopover() {
     <Show when={seenBy()}>
       {(current) => {
         onCleanup(closeOnBack(close));
+        onCleanup(closeOnNavigate(close));
         const rect = current().anchor.getBoundingClientRect();
         return (
           <Portal>
