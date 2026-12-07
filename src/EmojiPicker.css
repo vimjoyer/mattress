@@ -262,7 +262,6 @@
 }
 
 .picker-rail-item {
-  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -273,27 +272,6 @@
   background: none;
   color: var(--gray);
   cursor: pointer;
-}
-
-.picker-rail-item::before {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  width: 4px;
-  height: 0;
-  border-radius: 0 4px 4px 0;
-  background: var(--text);
-  content: "";
-  transform: translateY(-50%);
-  transition: height var(--quick) var(--ease);
-}
-
-.picker-rail-item:hover::before {
-  height: 0.5rem;
-}
-
-.picker-rail-item.active::before {
-  height: 1.25rem;
 }
 
 .picker-rail-icon {

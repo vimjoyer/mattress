@@ -115,6 +115,7 @@
 .sidebar {
   display: grid;
   grid-template-rows: var(--header) auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   background: var(--panel);
 }
