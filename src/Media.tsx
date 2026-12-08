@@ -10,6 +10,7 @@ import {
   FileText,
   FileVideo,
   ImageIcon,
+  ImageOff,
   LoaderCircle,
   Play,
   X,
@@ -146,11 +147,12 @@ export function Image(props: {
   const info = () => (props.content.info ?? {}) as Content;
   const animated = () =>
     info().mimetype === "image/gif" && autoplayMedia() && (info().size ?? 0) < autoplayLimit;
+  const [broken, setBroken] = createSignal(false);
   const [remote] = createResource(
     () => (near() && !hidden() ? sourceOf(props.content) : undefined),
     async (source) => {
-      const url = await (animated() ? mediaUrl(source) : thumbnailUrl(source));
-      if (!url) return undefined;
+      const url = (!animated() && (await thumbnailUrl(source))) || (await mediaUrl(source));
+      if (!url) return null;
       const image = new window.Image();
       image.src = url;
       await image.decode().catch(() => {});
@@ -159,25 +161,32 @@ export function Image(props: {
   );
   createEffect(() => remote() && releasePreview(props.event.txnId));
   const src = () => (hidden() ? undefined : remote()) ?? previewFor(props.event.txnId);
+  const failed = () => !hidden() && (broken() || (remote() === null && !src()));
   return (
     <Spoiler content={props.content}>
       {() => (
         <button
           ref={(element) => observeVisible(element, (visible) => visible && setNear(true), preload)}
           class="media image"
-          classList={{ loaded: loaded() || hidden() }}
+          classList={{ loaded: loaded() || hidden() || failed() }}
           type="button"
           style={boxStyle(info())}
           aria-label={hidden() ? "Show image" : String(props.content.body || "Image")}
           onClick={() => {
             if (hidden()) setShown(true);
-            else if (props.event.progress === undefined) props.onOpen();
+            else if (props.event.progress === undefined && !failed()) props.onOpen();
           }}
         >
           <Show when={hidden()}>
             <span class="media-reveal">
               <ImageIcon size={16} />
               Show image
+            </span>
+          </Show>
+          <Show when={failed()}>
+            <span class="media-failed">
+              <ImageOff size={16} />
+              Image unavailable
             </span>
           </Show>
           <Show when={src()}>
@@ -187,6 +196,7 @@ export function Image(props: {
                 alt={String(props.content.body ?? "")}
                 draggable={false}
                 onLoad={() => setLoaded(true)}
+                onError={() => setBroken(true)}
               />
             )}
           </Show>

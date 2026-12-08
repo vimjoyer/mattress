@@ -26,7 +26,7 @@ import {
 import { Avatar } from "./Avatar";
 import { ask, failed, isAsking, warm } from "./controls";
 import { EmojiSettings, RoomEmojiSettings } from "./EmojiSettings";
-import { ignoredUsers, pushRules, threePids } from "./matrix/actions";
+import { capabilities, ignoredUsers, pushRules, threePids } from "./matrix/actions";
 import { call, leaveRoom, state } from "./matrix/client";
 import { Account } from "./sections/Account";
 import { Appearance } from "./sections/Appearance";
@@ -107,6 +107,7 @@ export function warmSettings() {
   void warm("devices", () => call("devices")).catch(() => {});
   void warm("pushrules", pushRules).catch(() => {});
   void warm("threepids", threePids).catch(() => {});
+  void warm("capabilities", capabilities).catch(() => {});
   void warm("ignored", ignoredUsers).catch(() => {});
 }
 

@@ -3,6 +3,7 @@ import { Camera, KeyRound, Mail, Phone, Plus, Trash2, UserX } from "lucide-solid
 import { Avatar } from "../Avatar";
 import { ask, askPassword, cached, errorText, Field, Group, Selectable, useSaving } from "../controls";
 import {
+  capabilities,
   changePassword,
   confirmThreePid,
   deactivateAccount,
@@ -126,6 +127,8 @@ function ThreePidAdder(props: { medium: ThreePid["medium"]; onAdded: () => void 
 
 function ThreePids() {
   const [pids, { refetch }] = cached("threepids", () => threePids().catch(() => [] as ThreePid[]));
+  const [features] = cached("capabilities", () => capabilities().catch((): Record<string, any> => ({})));
+  const editable = () => features() !== undefined && features()!["m.3pid_changes"]?.enabled !== false;
   const remove = async (pid: ThreePid) => {
     const confirmed = await ask({ title: `Remove ${pid.address}?`, confirm: "Remove", icon: Trash2, danger: true });
     if (confirmed === undefined) return;
@@ -133,21 +136,27 @@ function ThreePids() {
     void refetch();
   };
   return (
-    <Group title="Email and phone" anchor="threepids" hint="Used to sign in and to let people find you.">
-      <For each={pids()}>
-        {(pid) => (
-          <div class="list-row">
-            {pid.medium === "email" ? <Mail size={18} /> : <Phone size={18} />}
-            <span class="list-main selectable">{pid.medium === "msisdn" ? `+${pid.address}` : pid.address}</span>
-            <button class="icon-button" onClick={() => remove(pid)} aria-label="Remove" title="Remove">
-              <Trash2 size={16} />
-            </button>
-          </div>
-        )}
-      </For>
-      <ThreePidAdder medium="email" onAdded={refetch} />
-      <ThreePidAdder medium="msisdn" onAdded={refetch} />
-    </Group>
+    <Show when={editable() || pids()?.length}>
+      <Group title="Email and phone" anchor="threepids" hint="Used to sign in and to let people find you.">
+        <For each={pids()}>
+          {(pid) => (
+            <div class="list-row">
+              {pid.medium === "email" ? <Mail size={18} /> : <Phone size={18} />}
+              <span class="list-main selectable">{pid.medium === "msisdn" ? `+${pid.address}` : pid.address}</span>
+              <Show when={editable()}>
+                <button class="icon-button" onClick={() => remove(pid)} aria-label="Remove" title="Remove">
+                  <Trash2 size={16} />
+                </button>
+              </Show>
+            </div>
+          )}
+        </For>
+        <Show when={editable()}>
+          <ThreePidAdder medium="email" onAdded={refetch} />
+          <ThreePidAdder medium="msisdn" onAdded={refetch} />
+        </Show>
+      </Group>
+    </Show>
   );
 }
 

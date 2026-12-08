@@ -17,6 +17,9 @@ export type PendingThreePid = { sid: string; clientSecret: string; submitUrl?: s
 
 export const threePids = () => v3<{ threepids: ThreePid[] }>("/account/3pid").then((result) => result.threepids);
 
+export const capabilities = () =>
+  v3<{ capabilities: Record<string, any> }>("/capabilities").then((result) => result.capabilities);
+
 export const removeThreePid = (pid: ThreePid) =>
   v3("/account/3pid/delete", "POST", { medium: pid.medium, address: pid.address });
 

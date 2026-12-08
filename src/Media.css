@@ -254,7 +254,8 @@
   transition: width 0.2s linear;
 }
 
-.media-reveal {
+.media-reveal,
+.media-failed {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -270,6 +271,10 @@
   white-space: nowrap;
   translate: -50% -50%;
   transition: background var(--quick) var(--ease);
+}
+
+.media.image:has(.media-failed) {
+  cursor: default;
 }
 
 .media.image:has(.media-reveal) {
