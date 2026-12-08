@@ -1540,14 +1540,23 @@ function loadMembers(roomId: string) {
 }
 
 async function fetchRoster(roomId: string) {
-  const { joined } = await api<{
-    joined: Record<string, { display_name?: string; avatar_url?: string }>;
-  }>(`/_matrix/client/v3/rooms/${encode(roomId)}/joined_members`);
+  const { chunk } = await api<{ chunk: RawEvent[] }>(
+    `/_matrix/client/v3/rooms/${encode(roomId)}/members?not_membership=leave`,
+  );
+  const known = members.get(roomId);
   updateMembers(
     roomId,
-    Object.entries(joined).map(([userId, member]) =>
-      memberEvent(userId, { displayname: member.display_name, avatar_url: member.avatar_url, membership: "join" }),
-    ),
+    chunk.map((event) => {
+      const member = known?.get(event.state_key ?? "");
+      return {
+        ...event,
+        content: {
+          ...event.content,
+          displayname: event.content?.displayname ?? member?.name,
+          avatar_url: event.content?.avatar_url ?? member?.avatar,
+        },
+      };
+    }),
   );
 }
 
