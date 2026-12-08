@@ -2,6 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 import { Code, CornerDownRight, Link, Lock, Reply } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
+import { eventLink } from "./complete";
 import { setReplyTo, setThreadRoot } from "./compose";
 import { openSource } from "./Devtools";
 import { memberOf, state } from "./matrix/client";
@@ -69,8 +70,7 @@ export function EventCard(props: {
             {
               label: "Copy link",
               icon: Link,
-              action: () =>
-                void navigator.clipboard.writeText(`https://matrix.to/#/${props.roomId}/${props.event.id}`),
+              action: () => void navigator.clipboard.writeText(eventLink(props.roomId, props.event.id)),
             },
             ...(viewSource() ? [{ label: "View source", icon: Code, action: () => openSource(props.roomId, props.event.id) }] : []),
           ],

@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Phone, Pin, PinOff, Plus, Search, Settings, UserPlus, Volume2, WifiOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { CallBar, CallPeople, startCall } from "./Call";
+import { roomLink } from "./complete";
 import { ask, failed } from "./controls";
 import { openDevtools } from "./Devtools";
 import { openCreateRoom } from "./CreateRoom";
@@ -51,7 +52,7 @@ function roomMenu(room: Room, x: number, y: number) {
       {
         label: "Copy link",
         icon: Link,
-        action: () => void navigator.clipboard.writeText(`https://matrix.to/#/${room.id}`),
+        action: () => void navigator.clipboard.writeText(roomLink(room.id)),
       },
       ...(room.invite ? [] : [{ label: "Settings", icon: Settings, action: () => openRoomSettings(room.id) }]),
       ...(developerMode() ? [{ label: "Devtools", icon: Code, action: () => openDevtools(room.id) }] : []),

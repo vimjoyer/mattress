@@ -44,6 +44,7 @@ import {
 import { AudioPlayer } from "./Audio";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
+import { eventLink } from "./complete";
 import { InlineEditor, insertMention } from "./Composer";
 import { openSource } from "./Devtools";
 import { confirmDelete } from "./dialog";
@@ -687,7 +688,7 @@ function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] 
       : [{ label: "Reply in thread", icon: MessageSquare, action: () => startThread(view.roomId, event) }]),
     ...(isEditable(event) ? [{ label: "Edit", icon: Pencil, action: () => setEditing(event) }] : []),
     { label: "Copy text", icon: Copy, action: () => copy(textOf(content)) },
-    { label: "Copy message link", icon: Link, action: () => copy(`https://matrix.to/#/${view.roomId}/${event.id}`) },
+    { label: "Copy message link", icon: Link, action: () => copy(eventLink(view.roomId, event.id)) },
     pinItem(view.roomId, event.id),
     { label: "Mark unread", icon: EyeOff, action: () => view.markUnread(event.id) },
     ...(viewSource() ? [{ label: "View source", icon: Code, action: () => openSource(view.roomId, event.id) }] : []),

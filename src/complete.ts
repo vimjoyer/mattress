@@ -2,7 +2,8 @@ import { commands, findCommand, usage, type ArgKind, type Command } from "./comm
 import { searchEmojis, type Picked } from "./emoji";
 import { fuzzy } from "./fuzzy";
 import { linkHtml, type Link } from "./markdown";
-import { joinedMembers, sortedRooms } from "./matrix/client";
+import { joinedMembers, sortedRooms, state } from "./matrix/client";
+import { viaQuery, viaServers } from "./matrix/permalink";
 import { session } from "./matrix/session";
 import { usernameFor } from "./Profile";
 
@@ -42,6 +43,16 @@ const limit = 10;
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 
 export const permalink = (id: string) => `https://matrix.to/#/${id}`;
+
+const via = (roomId: string) =>
+  viaQuery(viaServers(joinedMembers(roomId).map(([userId]) => userId), state.rooms[roomId]?.power?.users));
+
+export const roomLink = (roomId: string) => {
+  const alias = state.rooms[roomId]?.alias;
+  return alias ? permalink(alias) : `${permalink(roomId)}${via(roomId)}`;
+};
+
+export const eventLink = (roomId: string, eventId: string) => `${permalink(roomId)}/${eventId}${via(roomId)}`;
 
 export const userMention = (userId: string, name: string): Mention => ({
   text: `@${name}`,

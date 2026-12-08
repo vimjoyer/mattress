@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { Check, Link, LoaderCircle, UserPlus, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
-import { permalink } from "./complete";
+import { roomLink } from "./complete";
 import { failed } from "./controls";
 import { showDialog } from "./dialog";
 import { invite, searchUsers, type DirectoryUser } from "./matrix/actions";
@@ -162,7 +162,7 @@ function Picker(props: { roomId?: string; close: () => void }) {
             type="button"
             class="button people-link"
             onClick={() =>
-              void navigator.clipboard.writeText(permalink(room()?.alias ?? props.roomId!)).then(() => {
+              void navigator.clipboard.writeText(roomLink(props.roomId!)).then(() => {
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1400);
               })
