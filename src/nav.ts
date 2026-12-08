@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { state } from "./matrix/client";
+import { phone } from "./panes";
 
 const lastRoomKey = "mattress.room";
 
@@ -99,8 +100,14 @@ export { roomId, setSpaceId, spaceId };
 
 export const roomHref = (id: string) => `#${encodeURIComponent(id)}`;
 
+export const joinedSpace = (id: string | undefined) => !!id && !!state.rooms[id]?.space && !state.rooms[id]!.invite;
+
 export function goToRoom(id: string | undefined) {
-  if (id && state.rooms[id]?.space) return setSpaceId(id);
+  if (joinedSpace(id)) {
+    setSpaceId(id);
+    if (phone()) goToRoom(undefined);
+    return;
+  }
   if (id === roomId()) return;
   closeTransients();
   afterHistory(() => {

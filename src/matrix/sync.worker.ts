@@ -7,6 +7,7 @@ import type { E2ee, ToDevice } from "./crypto";
 import { highlights, pushActions } from "./mentions";
 import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
 import { replyId } from "./relations";
+import { bySpaceOrder } from "./spaces";
 import { callMembers, callMemberType, callRoomType } from "./rtc";
 import { applyTimeline } from "./timeline";
 import type {
@@ -479,6 +480,7 @@ function buildRoom(id: string, room: RoomState): Room {
   const heroNames = others.map((hero) => hero.displayname || localpart(hero.user_id));
   const children = [...room.state.values()]
     .filter((event) => event.type === "m.space.child" && event.content?.via?.length)
+    .toSorted(bySpaceOrder)
     .map((event) => event.state_key!);
   const call = callMembers([...room.calls.values()], Date.now(), (userId) =>
     ["leave", "ban"].includes(members.get(id)?.get(userId)?.membership ?? ""),

@@ -9,6 +9,7 @@ import { setRoomState } from "./matrix/actions";
 import { sortedRooms, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import { canSendState } from "./Profile";
+import { spaceContents } from "./Sidebar";
 import { EmojiText } from "./Twemoji";
 import "./Rooms.css";
 
@@ -19,11 +20,12 @@ function Picker(props: { spaceId: string; close: () => void }) {
   const [error, setError] = createSignal<string>();
   const me = session()?.userId ?? "";
   const space = () => state.rooms[props.spaceId];
-  const candidates = createMemo(() =>
-    sortedRooms().filter(
-      (room) => !room.space && !room.dm && !room.invite && !room.replacement && !space()?.children.includes(room.id),
-    ),
-  );
+  const candidates = createMemo(() => {
+    const inside = spaceContents(props.spaceId);
+    return sortedRooms().filter(
+      (room) => !room.space && !room.dm && !room.invite && !room.replacement && !inside.has(room.id),
+    );
+  });
   const results = createMemo(() => candidates().filter((room) => fuzzy(room.name, query().trim())));
   const isPicked = (id: string) => picked().includes(id);
 

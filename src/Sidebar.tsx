@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createStore, reconcile } from "solid-js/store";
 import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, ListPlus, LoaderCircle, Palette, Phone, Pin, PinOff, Plus, Search, Settings, UserPlus, Volume2, WifiOff } from "lucide-solid";
 import { openAddRooms } from "./AddRooms";
 import { Avatar } from "./Avatar";
@@ -14,6 +14,7 @@ import { spaceHierarchy } from "./matrix/actions";
 import { joinAddress, leaveRoom, markRead, markUnread, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
+import { bySpaceOrder } from "./matrix/spaces";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { NotificationBanner } from "./NotificationBanner";
@@ -85,11 +86,12 @@ type KnownRoom = { name: string; avatar?: string; space: boolean; children: Spac
 type PreviewRoom = { id: string; name: string; avatar?: string; via: string[] };
 
 const [known, setKnown] = createStore<Record<string, KnownRoom>>({});
-const loadedTrees = new Map<string, string>();
+const loadedTrees = new Map<string, { signature: string; at: number }>();
 
 function loadHierarchy(spaceId: string, signature: string) {
-  if (loadedTrees.get(spaceId) === signature) return;
-  loadedTrees.set(spaceId, signature);
+  const loaded = loadedTrees.get(spaceId);
+  if (loaded?.signature === signature && Date.now() - loaded.at < 60_000) return;
+  loadedTrees.set(spaceId, { signature, at: Date.now() });
   spaceHierarchy(spaceId).then(
     (rooms) =>
       setKnown(
@@ -102,6 +104,7 @@ function loadHierarchy(spaceId: string, signature: string) {
               space: room.room_type === "m.space",
               children: room.children_state
                 .filter((child) => child.content.via?.length)
+                .toSorted(bySpaceOrder)
                 .map((child) => ({ id: child.state_key, via: child.content.via! })),
             },
           ]),
@@ -111,9 +114,17 @@ function loadHierarchy(spaceId: string, signature: string) {
   );
 }
 
+function forgetHierarchy() {
+  loadedTrees.clear();
+  setKnown(reconcile({}));
+}
+
 const childIds = (id: string) => {
   const room = state.rooms[id];
-  return room && !room.invite ? room.children : (known[id]?.children.map((child) => child.id) ?? []);
+  const listed = known[id]?.children.map((child) => child.id) ?? [];
+  if (!room || room.invite) return listed;
+  const rank = (child: string) => (listed.includes(child) ? listed.indexOf(child) : listed.length);
+  return room.children.toSorted((a, b) => rank(a) - rank(b));
 };
 
 const isSpace = (id: string) => state.rooms[id]?.space ?? known[id]?.space ?? false;
@@ -127,7 +138,7 @@ export function topSpaces() {
   );
 }
 
-function spaceContents(id: string, found = new Set<string>()) {
+export function spaceContents(id: string, found = new Set<string>()) {
   for (const child of childIds(id)) {
     if (found.has(child)) continue;
     found.add(child);
@@ -294,7 +305,7 @@ function Section(props: {
   id: string;
   title: string;
   rooms: Room[];
-  previews?: PreviewRoom[];
+  entries?: (Room | PreviewRoom)[];
   movable?: boolean;
   onSort?: (from: number, to: number) => void;
   action?: SectionAction;
@@ -349,8 +360,9 @@ function Section(props: {
         }}
       >
         <Show when={!isCollapsed()}>
-          <For each={props.rooms}>{(room) => <RoomItem room={room} />}</For>
-          <For each={props.previews}>{(room) => <PreviewItem room={room} />}</For>
+          <For each={props.entries ?? props.rooms}>
+            {(room) => ("via" in room ? <PreviewItem room={room} /> : <RoomItem room={room} />)}
+          </For>
         </Show>
       </div>
     </section>
@@ -442,6 +454,7 @@ export function Sidebar() {
     const current = space();
     if (current) loadHierarchy(current.id, current.children.join());
   });
+  onCleanup(forgetHierarchy);
 
   const mentionCount = createMemo(mentionTotal);
   const [themesOpen, setThemesOpen] = createSignal(false);
@@ -472,16 +485,17 @@ export function Sidebar() {
   const categorized = createMemo(() => new Set(tree().flatMap((category) => category.ids)));
   const topPreviews = createMemo(() => previews(spaceId() ? childIds(spaceId()!) : []));
   const unpinned = createMemo(() => rooms().filter((room) => room.pinned === undefined && !room.invite));
-  const categories = createMemo(() =>
-    tree()
+  const categories = createMemo(() => {
+    const joined = new Map(unpinned().filter((room) => !room.dm).map((room): [string, Room] => [room.id, room]));
+    return tree()
       .map((category) => ({
         id: category.id,
         name: category.name,
-        rooms: unpinned().filter((room) => !room.dm && category.ids.includes(room.id)),
-        previews: previews(category.ids),
+        rooms: category.ids.flatMap((id) => joined.get(id) ?? []),
+        entries: category.ids.flatMap<Room | PreviewRoom>((id) => joined.get(id) ?? previews([id])),
       }))
-      .filter((category) => category.rooms.length || category.previews.length),
-  );
+      .filter((category) => category.entries.length);
+  });
   const invites = createMemo(() => rooms().filter((room) => room.invite));
   const sectionRooms: Record<SectionId, () => Room[]> = {
     invites,
@@ -589,7 +603,7 @@ export function Sidebar() {
                 id={id}
                 title={sectionTitles[id]}
                 rooms={sectionRooms[id]()}
-                previews={id === "rooms" ? topPreviews() : undefined}
+                entries={id === "rooms" ? [...sectionRooms.rooms(), ...topPreviews()] : undefined}
                 movable
                 onSort={id === "pinned" ? (from, to) => movePin(pinned(), from, to) : undefined}
                 action={sectionActions()[id]}
@@ -597,7 +611,7 @@ export function Sidebar() {
               <Show when={id === "rooms"}>
                 <For each={categories()}>
                   {(category) => (
-                    <Section id={category.id} title={category.name} rooms={category.rooms} previews={category.previews} />
+                    <Section id={category.id} title={category.name} rooms={category.rooms} entries={category.entries} />
                   )}
                 </For>
               </Show>

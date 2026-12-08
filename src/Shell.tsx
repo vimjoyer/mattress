@@ -17,7 +17,7 @@ import { openRoom, startClient, state, stopClient } from "./matrix/client";
 import { saveSession, session } from "./matrix/session";
 import { MenuHost } from "./menu";
 import { Mentions } from "./Mentions";
-import { forgetLastRoom, page, roomId, setSpaceId } from "./nav";
+import { forgetLastRoom, joinedSpace, page, roomId, setSpaceId } from "./nav";
 import { RoomView } from "./Room";
 import { membersPane, phone, sidebarPane } from "./panes";
 import { Search } from "./Search";
@@ -35,7 +35,7 @@ const typingTarget = (target: EventTarget | null) =>
 
 export function Shell(props: { session: Session }) {
   const target = () => (roomId() ? state.rooms[roomId()!] : undefined);
-  const room = () => (target()?.space ? undefined : target());
+  const room = () => (joinedSpace(roomId()) ? undefined : target());
   const shown = createMemo<string | undefined>(
     (previous) => room()?.id ?? (phone() && previous && state.rooms[previous] ? previous : undefined),
   );
@@ -68,7 +68,7 @@ export function Shell(props: { session: Session }) {
     stopClient();
     document.title = "Mattress";
   });
-  createEffect(() => target()?.space && setSpaceId(roomId()));
+  createEffect(() => joinedSpace(roomId()) && setSpaceId(roomId()));
   createEffect(() => openRoom(room() ? roomId() : undefined));
   addEventListener("keydown", focusComposer);
   onCleanup(() => removeEventListener("keydown", focusComposer));

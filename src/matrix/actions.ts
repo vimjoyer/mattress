@@ -222,7 +222,7 @@ export type HierarchyRoom = {
   canonical_alias?: string;
   avatar_url?: string;
   room_type?: string;
-  children_state: { state_key: string; content: { via?: string[] } }[];
+  children_state: { state_key: string; content: { via?: string[]; order?: string } }[];
 };
 
 export async function spaceHierarchy(spaceId: string, from?: string): Promise<HierarchyRoom[]> {
