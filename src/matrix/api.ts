@@ -4,6 +4,19 @@ export type Session = {
   deviceId: string;
   accessToken: string;
   refreshToken?: string;
+  expiresAt?: number;
+  oauth?: OAuth;
+};
+
+export type OAuth = { clientId: string; tokenEndpoint: string; revocationEndpoint?: string };
+
+export type AuthMetadata = {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  registration_endpoint?: string;
+  revocation_endpoint?: string;
+  prompt_values_supported?: string[];
 };
 
 export type Expired = Pick<Session, "homeserver" | "userId" | "deviceId">;
@@ -11,6 +24,7 @@ export type Expired = Pick<Session, "homeserver" | "userId" | "deviceId">;
 export type Server = {
   homeserver: string;
   password: boolean;
+  oauth?: AuthMetadata;
   slidingSync: boolean;
 };
 
@@ -37,18 +51,22 @@ export type Registration = {
   error?: string;
 };
 
-type LoginResult = {
-  user_id: string;
-  device_id: string;
+type Tokens = {
   access_token: string;
   refresh_token?: string;
+  expires_in_ms?: number;
+};
+
+type LoginResult = Tokens & {
+  user_id: string;
+  device_id: string;
 };
 
 const matrixError = (response: Response, body: Record<string, unknown>) =>
   new MatrixError(
     response.status,
     typeof body.errcode === "string" ? body.errcode : "M_UNKNOWN",
-    typeof body.error === "string" ? body.error : response.statusText,
+    [body.error_description, body.error].find((text): text is string => typeof text === "string") ?? response.statusText,
     typeof body.retry_after_ms === "number" ? body.retry_after_ms : undefined,
     body.soft_logout === true,
   );
@@ -77,15 +95,28 @@ async function discoverHomeserver(server: string): Promise<string> {
   return typeof discovered === "string" ? trimSlashes(discovered) : base;
 }
 
+const authMetadata = (homeserver: string) =>
+  request<AuthMetadata>(`${homeserver}/_matrix/client/v1/auth_metadata`)
+    .catch(() => request<AuthMetadata>(`${homeserver}/_matrix/client/unstable/org.matrix.msc2965/auth_metadata`))
+    .then(
+      (metadata) => (metadata.registration_endpoint ? metadata : undefined),
+      () => undefined,
+    );
+
 export async function resolveServer(server: string): Promise<Server> {
   const homeserver = await discoverHomeserver(server);
-  const [{ flows }, versions] = await Promise.all([
-    request<{ flows: { type: string }[] }>(`${homeserver}/_matrix/client/v3/login`),
+  const [login, versions, oauth] = await Promise.all([
+    request<{ flows: { type: string }[] }>(`${homeserver}/_matrix/client/v3/login`).catch((failure: unknown) => ({
+      failure,
+    })),
     request<{ unstable_features?: Record<string, boolean> }>(`${homeserver}/_matrix/client/versions`).catch(() => undefined),
+    authMetadata(homeserver),
   ]);
+  if ("failure" in login && !oauth) throw login.failure;
   return {
     homeserver,
-    password: flows.some((flow) => flow.type === "m.login.password"),
+    password: "flows" in login && login.flows.some((flow) => flow.type === "m.login.password"),
+    oauth,
     slidingSync: !versions || versions.unstable_features?.["org.matrix.simplified_msc3575"] === true,
   };
 }
@@ -110,13 +141,15 @@ export async function login(
   return toSession(homeserver, result);
 }
 
-const toSession = (homeserver: string, result: LoginResult): Session => ({
-  homeserver,
-  userId: result.user_id,
-  deviceId: result.device_id,
-  accessToken: result.access_token,
-  refreshToken: result.refresh_token,
+const withTokens = <T extends Omit<Session, "accessToken">>(session: T, tokens: Tokens) => ({
+  ...session,
+  accessToken: tokens.access_token,
+  refreshToken: tokens.refresh_token ?? session.refreshToken,
+  expiresAt: tokens.expires_in_ms ? Date.now() + tokens.expires_in_ms : undefined,
 });
+
+const toSession = (homeserver: string, result: LoginResult): Session =>
+  withTokens({ homeserver, userId: result.user_id, deviceId: result.device_id }, result);
 
 export async function register(homeserver: string, body: Record<string, unknown>): Promise<Session | Registration> {
   const response = await fetch(`${homeserver}/_matrix/client/v3/register`, {
@@ -149,15 +182,55 @@ export const requestEmailToken = (homeserver: string, email: string, clientSecre
 export const authFallback = (homeserver: string, stage: string, session: string) =>
   `${homeserver}/_matrix/client/v3/auth/${encodeURIComponent(stage)}/fallback/web?session=${encodeURIComponent(session)}`;
 
-export async function refreshSession(session: Session): Promise<Session> {
-  const result = await request<{ access_token: string; refresh_token?: string }>(
-    `${session.homeserver}/_matrix/client/v3/refresh`,
-    { method: "POST", body: JSON.stringify({ refresh_token: session.refreshToken }) },
+const form = <T>(url: string, params: Record<string, string>) =>
+  request<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params),
+  });
+
+const grant = (url: string, params: Record<string, string>) =>
+  form<{ access_token: string; refresh_token?: string; expires_in?: number }>(url, params).then(
+    ({ expires_in, ...tokens }): Tokens => ({ ...tokens, expires_in_ms: expires_in && expires_in * 1000 }),
   );
-  return { ...session, accessToken: result.access_token, refreshToken: result.refresh_token ?? session.refreshToken };
+
+export async function oauthSession(
+  homeserver: string,
+  oauth: OAuth,
+  params: Record<string, string>,
+  deviceId: string,
+): Promise<Session> {
+  const tokens = await grant(oauth.tokenEndpoint, { ...params, client_id: oauth.clientId });
+  const whoami = await request<{ user_id: string; device_id?: string }>(
+    `${homeserver}/_matrix/client/v3/account/whoami`,
+    { headers: { Authorization: `Bearer ${tokens.access_token}` } },
+  );
+  return withTokens({ homeserver, userId: whoami.user_id, deviceId: whoami.device_id ?? deviceId, oauth }, tokens);
+}
+
+export async function refreshSession(session: Session): Promise<Session> {
+  const { oauth, refreshToken = "" } = session;
+  const tokens = oauth
+    ? await grant(oauth.tokenEndpoint, { grant_type: "refresh_token", refresh_token: refreshToken, client_id: oauth.clientId })
+    : await request<Tokens>(`${session.homeserver}/_matrix/client/v3/refresh`, {
+        method: "POST",
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+  return withTokens(session, tokens);
 }
 
 export async function logout(session: Session): Promise<void> {
+  const { oauth } = session;
+  const revocation = oauth?.revocationEndpoint;
+  if (oauth && revocation) {
+    const revoke = (token: string, hint: string) =>
+      form(revocation, { token, token_type_hint: hint, client_id: oauth.clientId });
+    await Promise.all([
+      revoke(session.accessToken, "access_token"),
+      session.refreshToken && revoke(session.refreshToken, "refresh_token"),
+    ]);
+    return;
+  }
   await request(`${session.homeserver}/_matrix/client/v3/logout`, {
     method: "POST",
     headers: { Authorization: `Bearer ${session.accessToken}` },

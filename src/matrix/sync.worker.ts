@@ -181,7 +181,10 @@ function renew() {
   return renewing;
 }
 
+const expiring = () => !!session.refreshToken && !!session.expiresAt && session.expiresAt - Date.now() < 30_000;
+
 async function withSession<T>(run: () => Promise<T>): Promise<T> {
+  if (expiring()) await renew();
   const used = session.accessToken;
   try {
     return await run();
