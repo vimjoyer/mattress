@@ -5,7 +5,7 @@
   margin: 0 0.5rem 0.5rem;
   padding: 0.35rem 0.35rem 0.35rem 0.5rem;
   border-radius: var(--corner);
-  background: color-mix(in srgb, var(--accent, var(--yellow)) 9%, var(--surface));
+  background: var(--surface);
 }
 
 .key-banner-main {
@@ -28,7 +28,7 @@
   width: 2rem;
   height: 2rem;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--accent, var(--yellow)) 18%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--accent, var(--yellow));
 }
 
@@ -57,12 +57,7 @@
   text-decoration: underline;
 }
 
-.key-banner.warning {
-  background: color-mix(in srgb, var(--red) 10%, var(--surface));
-}
-
 .key-banner.warning .key-banner-icon {
-  background: color-mix(in srgb, var(--red) 18%, transparent);
   color: var(--red);
 }
 
