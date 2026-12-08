@@ -5,6 +5,7 @@ import {
   DeviceId,
   DeviceLists,
   EncryptionSettings,
+  EventId,
   getVersions,
   HistoryVisibility,
   initAsync,
@@ -17,6 +18,9 @@ import {
   OtherUserIdentity,
   OwnUserIdentity,
   ProcessedToDeviceEventType,
+  Qr,
+  QrCodeScan,
+  QrState,
   RoomId,
   RoomMessageRequest,
   Sas,
@@ -60,6 +64,7 @@ type Hooks = {
   status: (status: CryptoStatus) => void;
   verification: (verification?: Verification) => void;
   trust: (trust: Record<string, Trust>) => void;
+  roomMessage: (roomId: string, type: string, content: Record<string, unknown>, txnId: string) => Promise<unknown>;
 };
 
 export type E2ee = {
@@ -84,6 +89,12 @@ const secretNames = {
 };
 
 const encode = encodeURIComponent;
+const methods = [
+  VerificationMethod.SasV1,
+  VerificationMethod.QrCodeShowV1,
+  VerificationMethod.QrCodeScanV1,
+  VerificationMethod.ReciprocateV1,
+];
 const keysTimeout = 10000;
 const sessionsTimeout = 5000;
 const refreshCooldown = 60000;
@@ -107,8 +118,12 @@ let backupDownloads = Promise.resolve();
 const backupAttempts = new Set<string>();
 let request: VerificationRequest | undefined;
 let sas: Sas | undefined;
-let startingSas = false;
+let qr: Qr | undefined;
+let qrCode: number[] | undefined;
+let qrTried = false;
+let scanError = false;
 let accepted = false;
+let attempt = 0;
 let lastStatus = "";
 let knownSince: number | undefined;
 const watched = new Set<string>();
@@ -195,7 +210,9 @@ function stamp(users: string[]) {
 function due(changed: string[]) {
   const now = Date.now();
   for (const id of changed) (querying(id) ? stale : outdated).add(id);
-  const ready = [...outdated].filter((id) => now - (refreshed.get(id) ?? 0) >= refreshCooldown);
+  const ready = [...outdated].filter(
+    (id) => id === session.userId || now - (refreshed.get(id) ?? 0) >= refreshCooldown,
+  );
   stamp(ready);
   return ready;
 }
@@ -238,6 +255,7 @@ export async function receiveSync(e2ee: E2ee = {}, toDevice: ToDevice = {}) {
       encrypted: type === ProcessedToDeviceEventType.Decrypted,
     }));
   for (const { event } of events) noticeRequest(event);
+  if (request && events.some(({ event }) => event.type.startsWith("m.key.verification."))) void update();
   if (toDevice.next_batch && toDevice.next_batch !== since) {
     since = toDevice.next_batch;
     void writeCache(sinceKey(), since).catch(() => {});
@@ -447,7 +465,7 @@ function deliver(outgoing: Outgoing) {
     return put(`/sendToDevice/${encode(outgoing.event_type)}/${encode(outgoing.txn_id)}`);
   }
   if (outgoing instanceof RoomMessageRequest) {
-    return put(`/rooms/${encode(outgoing.room_id)}/send/${encode(outgoing.event_type)}/${encode(outgoing.txn_id)}`);
+    return hooks.roomMessage(outgoing.room_id, outgoing.event_type, JSON.parse(outgoing.body), outgoing.txn_id);
   }
   return put(`/room_keys/keys?version=${encode(outgoing.version)}`);
 }
@@ -473,6 +491,7 @@ async function send(outgoing: Outgoing | undefined) {
   const sent = transmit(outgoing);
   if (outgoing instanceof KeysQueryRequest) query(Object.keys(JSON.parse(outgoing.body).device_keys), sent);
   await sent;
+  if (outgoing instanceof SignatureUploadRequest) await refresh(Object.keys(JSON.parse(outgoing.body)));
 }
 
 async function backupKeys(): Promise<void> {
@@ -563,7 +582,8 @@ async function trustOf(userId: string): Promise<Trust> {
   const user = new UserId(userId);
   const [identity, devices] = await Promise.all([machine.getIdentity(user), machine.getUserDevices(user)]);
   if (!identity) return "unverified";
-  if (identity instanceof OtherUserIdentity && identity.hasVerificationViolation()) return "warning";
+  if (identity instanceof OtherUserIdentity && identity.hasVerificationViolation()) return "changed";
+  if (identity instanceof OtherUserIdentity && identity.identityNeedsUserApproval()) return "reset";
   if (!identity.isVerified()) return "unverified";
   const unsigned = devices.devices().some((device) => !device.isDeleted() && !device.isCrossSignedByOwner());
   return unsigned ? "warning" : "verified";
@@ -728,18 +748,59 @@ export async function setupRecovery(password: string, reset = false) {
   return encodeRecoveryKey(key);
 }
 
+const busy = () => request && (accepted || request.weStarted()) && !request.isCancelled() && !request.isDone();
+
 function noticeRequest(event: RawEvent) {
   if (event.type !== "m.key.verification.request" || event.sender !== session.userId) return;
   if (event.content.from_device === session.deviceId) return;
-  if (request && (accepted || request.weStarted()) && !request.isCancelled() && !request.isDone()) return;
+  if (busy()) return;
   const incoming = machine.getVerificationRequest(me(), event.content.transaction_id);
   if (incoming) track(incoming);
 }
 
-function track(next: VerificationRequest) {
+const verificationEvent = (event: RawEvent) =>
+  event.type.startsWith("m.key.verification.") || event.content?.msgtype === "m.key.verification.request";
+
+export async function receiveRoomEvents(roomId: string, events: RawEvent[], initial = false) {
+  const flows = events.filter(verificationEvent);
+  const answered = new Set(flows.map((event) => event.content["m.relates_to"]?.event_id));
+  const relevant = initial
+    ? flows.filter((event) => event.content.msgtype === "m.key.verification.request" && !answered.has(event.event_id))
+    : flows;
+  if (!relevant.length) return;
+  for (const event of relevant) {
+    await machine.receiveVerificationEvent(JSON.stringify({ ...event, room_id: roomId }), new RoomId(roomId)).catch(() => {});
+  }
+  for (const event of relevant) {
+    if (event.content.msgtype !== "m.key.verification.request" || event.content.to !== session.userId || busy()) continue;
+    const incoming = machine.getVerificationRequest(new UserId(event.sender), event.event_id!);
+    if (incoming && !incoming.timedOut() && !incoming.isPassive() && !incoming.isCancelled() && !incoming.isDone())
+      track(incoming);
+  }
+  if (request) void update();
+  void flush();
+}
+
+function follow<T extends Sas | Qr>(flow: T) {
+  const owner = request;
+  flow.registerChangesCallback(async () => {
+    if (request === owner) await update();
+  });
+  return flow;
+}
+
+function reset(next?: VerificationRequest) {
   request = next;
   sas = undefined;
+  qr = undefined;
+  qrCode = undefined;
+  qrTried = false;
+  scanError = false;
   accepted = false;
+}
+
+function track(next: VerificationRequest) {
+  reset(next);
   next.registerChangesCallback(async () => {
     if (request === next) await update();
   });
@@ -747,21 +808,28 @@ function track(next: VerificationRequest) {
 }
 
 async function update() {
-  if (!request) return hooks.verification(undefined);
-  const current = request.getVerification();
-  if (!sas && current instanceof Sas) {
-    sas = current;
-    sas.registerChangesCallback(async () => update());
-    if (!sas.weStarted() && !sas.hasBeenAccepted()) await send(sas.accept());
+  const current = request;
+  if (!current) return hooks.verification(undefined);
+  const flow = current.getVerification();
+  if (!sas && flow instanceof Sas) {
+    sas = follow(flow);
+    if (!sas.hasBeenAccepted()) await send(sas.accept());
   }
-  if (!sas && !startingSas && request.weStarted() && request.isReady()) {
-    startingSas = true;
-    const started = await request.startSas().finally(() => (startingSas = false));
-    if (started) await send(started[1]);
-    return;
+  if (!qr && flow instanceof Qr) qr = follow(flow);
+  if (!qrTried && !sas && current.isReady()) {
+    qrTried = true;
+    const generated = await current.generateQrCode().catch(() => undefined);
+    if (generated && request === current && !qr) {
+      qr = follow(generated);
+      qrCode = [...generated.toQrCode().renderIntoBuffer()];
+    }
   }
-  const verification = describe(request);
-  if (verification.phase === "cancelled" && (verification.incoming ? !accepted : request.cancelInfo?.cancelCode() === "m.accepted")) {
+  if (request !== current) return;
+  const verification = describe(current);
+  const silent = verification.incoming
+    ? !accepted && verification.cancel?.code !== "m.accepted"
+    : current.cancelInfo?.cancelCode() === "m.accepted";
+  if (verification.phase === "cancelled" && silent) {
     request = undefined;
     return hooks.verification(undefined);
   }
@@ -776,12 +844,21 @@ function describe(current: VerificationRequest): Verification {
   const base = {
     flowId: current.flowId,
     incoming: !current.weStarted(),
+    user: current.otherUserId.toString(),
+    self: current.isSelfVerification(),
     device: current.otherDeviceId?.toString(),
     emoji: [],
   };
-  const cancel = sas?.cancelInfo() ?? current.cancelInfo;
-  if (cancel || current.isCancelled()) return { ...base, phase: "cancelled", reason: cancel?.reason() };
-  if (sas?.isDone() || current.isDone()) return { ...base, phase: "done" };
+  const cancel = sas?.cancelInfo() ?? qr?.cancelInfo() ?? current.cancelInfo;
+  if (cancel || current.isCancelled()) {
+    return {
+      ...base,
+      phase: "cancelled",
+      cancel: cancel && { code: cancel.cancelCode(), byUs: cancel.cancelledbyUs(), reason: cancel.reason() },
+    };
+  }
+  if (current.isPassive()) return { ...base, phase: "cancelled", cancel: { code: "m.accepted", byUs: false, reason: "" } };
+  if (sas?.isDone() || qr?.isDone() || current.isDone()) return { ...base, phase: "done" };
   if (sas?.canBePresented()) {
     return {
       ...base,
@@ -789,33 +866,114 @@ function describe(current: VerificationRequest): Verification {
       emoji: (sas.emoji() ?? []).map((emoji) => ({ symbol: emoji.symbol, description: emoji.description })),
     };
   }
-  return { ...base, phase: current.isReady() || sas ? "ready" : "requested" };
+  if (sas) return { ...base, phase: "starting" };
+  const scanned = qr?.state();
+  if (scanned === QrState.Scanned) return { ...base, phase: "scanned" };
+  if (scanned === QrState.Reciprocated || scanned === QrState.Confirmed) return { ...base, phase: "reciprocated" };
+  if (!current.isReady() && !qr) return { ...base, phase: "requested" };
+  return {
+    ...base,
+    phase: "ready",
+    qr: qrCode,
+    scan: current.theirSupportedMethods?.includes(VerificationMethod.QrCodeShowV1) ?? false,
+    scanError,
+  };
 }
 
 export async function verification(action: VerificationAction) {
   if (action === "start") {
     const identity = await machine.getIdentity(me());
     if (!(identity instanceof OwnUserIdentity)) return;
-    const [next, outgoing] = await identity.requestVerification([VerificationMethod.SasV1]);
+    const [next, outgoing] = await identity.requestVerification(methods);
     track(next);
     await send(outgoing);
     return;
   }
-  if (!request) return;
+  if (!request) {
+    attempt++;
+    return hooks.verification(undefined);
+  }
   if (action === "accept") {
     accepted = true;
-    await send(request.acceptWithMethods([VerificationMethod.SasV1]));
+    await send(request.acceptWithMethods(methods));
   }
-  if (action === "confirm" && sas) for (const outgoing of await sas.confirm()) await send(outgoing);
-  if (action === "mismatch") await send(sas?.cancelWithCode("m.mismatched_sas") ?? request.cancel());
+  if (action === "emoji") {
+    const started = await request.startSas();
+    if (started) {
+      sas = follow(started[0]);
+      await send(started[1]);
+    }
+  }
+  if (action === "confirm") {
+    if (sas) for (const outgoing of await sas.confirm()) await send(outgoing);
+    else await send(qr?.confirmScanning());
+  }
+  if (action === "mismatch") {
+    await send(sas?.cancelWithCode("m.mismatched_sas") ?? qr?.cancelWithCode("m.key_mismatch") ?? request.cancel());
+  }
   if (action === "cancel") await send(request.cancel());
   if (action === "close") {
     if (!request.isDone() && !request.isCancelled()) await send(request.cancel()).catch(() => {});
-    request = undefined;
-    sas = undefined;
+    reset();
   }
   await update();
   await refreshStatus();
+}
+
+export async function verifyDevice(deviceId: string) {
+  const lookup = () => machine.getDevice(me(), new DeviceId(deviceId));
+  if (!(await lookup())) await refresh([session.userId]);
+  const device = await lookup();
+  if (!device) return;
+  const [next, outgoing] = device.requestVerification(methods);
+  track(next);
+  await send(outgoing);
+}
+
+export async function verifyUser(
+  userId: string,
+  post: (content: Record<string, unknown>) => Promise<{ roomId: string; eventId: string }>,
+) {
+  const ticket = ++attempt;
+  const pending = { flowId: "", incoming: false, user: userId, self: false, emoji: [] };
+  const fail = (code: string) =>
+    ticket === attempt && hooks.verification({ ...pending, phase: "cancelled", cancel: { code, byUs: true, reason: "" } });
+  reset();
+  hooks.verification({ ...pending, phase: "requested" });
+  try {
+    if (!(await machine.crossSigningStatus()).hasUserSigning) return fail("unverified");
+    const user = () => new UserId(userId);
+    await machine.updateTrackedUsers([user()]);
+    if (!(await machine.getIdentity(user()))) await send(machine.queryKeysForUsers([user()]));
+    const identity = await machine.getIdentity(user());
+    if (!(identity instanceof OtherUserIdentity)) return fail("no_identity");
+    const { roomId, eventId } = await post(JSON.parse(identity.verificationRequestContent(methods)));
+    const next = identity.requestVerification(new RoomId(roomId), new EventId(eventId), methods);
+    if (ticket === attempt) track(next);
+    else await send(next.cancel());
+  } catch {
+    fail("failed");
+  }
+}
+
+export async function scanQr(data: Uint8Array) {
+  const current = request;
+  if (!current) return;
+  try {
+    const scanned = await current.scanQrCode(QrCodeScan.fromBytes(new Uint8ClampedArray(data)));
+    qr = follow(scanned);
+    scanError = false;
+    await send(scanned.reciprocate());
+  } catch {
+    scanError = true;
+  }
+  await update();
+}
+
+export async function settleIdentity(userId: string, withdraw: boolean) {
+  const identity = await machine.getIdentity(new UserId(userId));
+  if (identity instanceof OtherUserIdentity) await (withdraw ? identity.withdrawVerification() : identity.pinCurrentMasterKey());
+  await pushTrust([userId]);
 }
 
 export async function exportKeys(passphrase: string) {

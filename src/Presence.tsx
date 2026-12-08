@@ -1,5 +1,5 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
-import { ShieldAlert, ShieldCheck, ShieldQuestion, X } from "lucide-solid";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
+import { ShieldAlert, ShieldCheck, ShieldQuestion, X, type LucideProps } from "lucide-solid";
 import { call, joinedMembers, state, watchPresence } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { Presence, Trust } from "./matrix/types";
@@ -19,10 +19,20 @@ const choices: { value: Presence["presence"]; label: string }[] = [
   { value: "offline", label: "Invisible" },
 ];
 
-const trustLabels: Record<Trust, string> = {
+export const trustLabels: Record<Trust, string> = {
   verified: "Verified",
   unverified: "Not verified",
   warning: "Has sessions they did not verify",
+  changed: "Identity changed since you verified them",
+  reset: "Identity was reset",
+};
+
+const trustIcons: Record<Trust, (props: LucideProps) => JSX.Element> = {
+  verified: ShieldCheck,
+  unverified: ShieldQuestion,
+  warning: ShieldAlert,
+  changed: ShieldAlert,
+  reset: ShieldQuestion,
 };
 
 const me = () => session()?.userId ?? "";
@@ -69,15 +79,14 @@ export function PresenceDot(props: { userId: string }) {
   );
 }
 
-export function TrustShield(props: { roomId: string; userId: string }) {
-  const trust = () => (state.rooms[props.roomId]?.encrypted ? state.trust[props.userId] : undefined);
+export function TrustShield(props: { roomId?: string; userId: string; size?: number }) {
+  const trust = () =>
+    !props.roomId || state.rooms[props.roomId]?.encrypted ? state.trust[props.userId] : undefined;
   return (
     <Show when={trust()}>
       {(current) => (
         <span class={`trust-shield ${current()}`} title={trustLabels[current()]} aria-label={trustLabels[current()]}>
-          <Show when={current() === "verified"} fallback={current() === "warning" ? <ShieldAlert size={14} /> : <ShieldQuestion size={14} />}>
-            <ShieldCheck size={14} />
-          </Show>
+          {trustIcons[current()]({ size: props.size ?? 14 })}
         </span>
       )}
     </Show>

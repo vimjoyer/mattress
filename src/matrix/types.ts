@@ -146,20 +146,34 @@ export type CryptoStatus = {
   newDevices?: { id: string; name?: string }[];
 };
 
-export type Trust = "verified" | "unverified" | "warning";
+export type Trust = "verified" | "unverified" | "warning" | "changed" | "reset";
 
 export type Presence = { presence: "online" | "unavailable" | "offline"; status?: string; active?: boolean };
 
 export type Verification = {
   flowId: string;
   incoming: boolean;
+  user: string;
+  self: boolean;
   device?: string;
-  phase: "requested" | "ready" | "emoji" | "confirmed" | "done" | "cancelled";
+  phase:
+    | "requested"
+    | "ready"
+    | "starting"
+    | "emoji"
+    | "confirmed"
+    | "scanned"
+    | "reciprocated"
+    | "done"
+    | "cancelled";
   emoji: { symbol: string; description: string }[];
-  reason?: string;
+  qr?: number[];
+  scan?: boolean;
+  scanError?: boolean;
+  cancel?: { code: string; byUs: boolean; reason: string };
 };
 
-export type VerificationAction = "start" | "accept" | "confirm" | "mismatch" | "cancel" | "close";
+export type VerificationAction = "start" | "accept" | "emoji" | "confirm" | "mismatch" | "cancel" | "close";
 
 export type Device = {
   id: string;
@@ -298,6 +312,10 @@ export type WorkerCommand =
   | { type: "pin"; roomId: string; order?: number }
   | { type: "accountData"; roomId?: string }
   | { type: "verification"; action: VerificationAction }
+  | { type: "verifyUser"; userId: string }
+  | { type: "verifyDevice"; deviceId: string }
+  | { type: "scanQr"; data: Uint8Array }
+  | { type: "identity"; userId: string; withdraw: boolean }
   | { type: "trust"; userIds: string[] }
   | { type: "presence"; userIds: string[] }
   | { type: "call"; id: number; name: keyof Calls; args: unknown[] }

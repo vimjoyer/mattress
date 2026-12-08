@@ -736,6 +736,7 @@ async function decryptSync(response: SyncResponse) {
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
     if (data.limited || data.timeline?.some((event) => event.type === "m.room.member")) olm.membersChanged(id);
     if (data.timeline) data.timeline = await olm.decryptAll(id, data.timeline);
+    if (data.timeline) await olm.receiveRoomEvents(id, data.timeline, data.initial);
   }
 }
 
@@ -797,6 +798,13 @@ async function loadOlm() {
       status: (status) => post({ type: "crypto", status }),
       verification: (verification) => post({ type: "verification", verification }),
       trust: (trust) => post({ type: "trust", trust }),
+      roomMessage: async (roomId, type, content, txnId) => {
+        const [sentType, body] = await encryptFor(roomId, type, content);
+        return api(`/_matrix/client/v3/rooms/${encode(roomId)}/send/${encode(sentType)}/${encode(txnId)}`, {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
+      },
     });
     olm = module;
     for (const roomId of timelines.keys()) void retryDecryption(roomId);
@@ -1688,25 +1696,36 @@ async function addDirect(userId: string, roomId: string) {
   }).catch(() => {});
 }
 
-async function openDirect(userId: string) {
+async function directRoom(userId: string) {
   const existing = (direct[userId] ?? []).map((id) => successor(id)).findLast((id) => id !== undefined);
   if (existing) {
     const joined =
       (rooms.has(existing) && visible(existing)) ||
       (await membership(existing, "join").then(() => true, () => false));
-    if (joined) return post({ type: "dm", userId, roomId: existing });
+    if (joined) return existing;
   }
-  try {
-    const { room_id } = await api<{ room_id: string }>("/_matrix/client/v3/createRoom", {
-      method: "POST",
-      body: JSON.stringify({ preset: "trusted_private_chat", is_direct: true, invite: [userId] }),
-    });
-    await addDirect(userId, room_id);
-    post({ type: "dm", userId, roomId: room_id });
-    controller?.abort();
-  } catch {
-    post({ type: "dm", userId });
-  }
+  const { room_id } = await api<{ room_id: string }>("/_matrix/client/v3/createRoom", {
+    method: "POST",
+    body: JSON.stringify({ preset: "trusted_private_chat", is_direct: true, invite: [userId] }),
+  });
+  await addDirect(userId, room_id);
+  controller?.abort();
+  return room_id;
+}
+
+const openDirect = (userId: string) =>
+  directRoom(userId).then(
+    (roomId) => post({ type: "dm", userId, roomId }),
+    () => post({ type: "dm", userId }),
+  );
+
+async function requestVerification(userId: string, content: Record<string, unknown>) {
+  const roomId = await directRoom(userId);
+  const txnId = crypto.randomUUID();
+  await send(roomId, txnId, "m.room.message", content);
+  const eventId = await deliveredId(roomId, txnId);
+  if (eventId === txnId) throw new Error("The request was not sent");
+  return { roomId, eventId };
 }
 
 const roomEventLevels = {
@@ -2092,6 +2111,12 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
     );
   }
   if (command.type === "verification") void olm?.verification(command.action).catch((error) => console.error(error));
+  if (command.type === "verifyUser") {
+    void olm?.verifyUser(command.userId, (content) => requestVerification(command.userId, content));
+  }
+  if (command.type === "verifyDevice") void olm?.verifyDevice(command.deviceId).catch((error) => console.error(error));
+  if (command.type === "scanQr") void olm?.scanQr(command.data).catch((error) => console.error(error));
+  if (command.type === "identity") void olm?.settleIdentity(command.userId, command.withdraw).catch(() => {});
   if (command.type === "trust") void olmReady.then(() => olm?.trust(command.userIds)).catch(() => {});
   if (command.type === "presence") watchPresence(command.userIds);
   if (command.type === "call") void call(command.id, command.name, command.args);

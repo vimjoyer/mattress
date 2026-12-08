@@ -1,7 +1,7 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { LogOut, Monitor, ShieldAlert, ShieldCheck } from "lucide-solid";
 import { askPassword, cached, errorText, Field, Group } from "../controls";
-import { call } from "../matrix/client";
+import { call, state, verify, verifyDevice } from "../matrix/client";
 import { session } from "../matrix/session";
 import type { Device } from "../matrix/types";
 
@@ -16,7 +16,13 @@ function lastSeen(ts?: number) {
   return relative.format(Math.round(minutes / 1440), "day");
 }
 
-function DeviceRow(props: { device: Device; current?: boolean; onSignOut?: () => void; onRenamed: () => void }) {
+function DeviceRow(props: {
+  device: Device;
+  current?: boolean;
+  onVerify?: () => void;
+  onSignOut?: () => void;
+  onRenamed: () => void;
+}) {
   const details = () =>
     [props.device.id, props.current ? undefined : lastSeen(props.device.lastSeen), props.device.ip]
       .filter(Boolean)
@@ -42,6 +48,12 @@ function DeviceRow(props: { device: Device; current?: boolean; onSignOut?: () =>
         />
         <span class="device-details selectable">{details()}</span>
       </div>
+      <Show when={!props.device.verified && state.crypto.identity && props.onVerify}>
+        <button class="button" onClick={() => props.onVerify?.()}>
+          <ShieldCheck size={16} />
+          Verify
+        </button>
+      </Show>
       <Show when={props.onSignOut}>
         <button class="icon-button" onClick={() => props.onSignOut?.()} aria-label="Sign out" title="Sign out">
           <LogOut size={16} />
@@ -79,6 +91,13 @@ export function Sessions() {
       .sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0)),
   );
 
+  createEffect(
+    on(
+      () => state.verification?.phase === "done",
+      (done) => done && void refetch(),
+    ),
+  );
+
   const signOut = async (ids: string[]) => {
     const title = ids.length === 1 ? "Sign out this session" : `Sign out ${ids.length} sessions`;
     const password = await askPassword(title, "Sign out", LogOut);
@@ -98,13 +117,20 @@ export function Sessions() {
       <Show when={current()}>
         {(device) => (
           <Group title="This session" anchor="session">
-            <DeviceRow device={device()} current onRenamed={refetch} />
+            <DeviceRow device={device()} current onVerify={() => verify("start")} onRenamed={refetch} />
           </Group>
         )}
       </Show>
       <Group title="Other sessions" anchor="sessions">
         <For each={others()} fallback={<p class="hint">No other sessions.</p>}>
-          {(device) => <DeviceRow device={device} onSignOut={() => signOut([device.id])} onRenamed={refetch} />}
+          {(device) => (
+            <DeviceRow
+              device={device}
+              onVerify={() => verifyDevice(device.id)}
+              onSignOut={() => signOut([device.id])}
+              onRenamed={refetch}
+            />
+          )}
         </For>
         <Show when={others().length > 1}>
           <div class="form-actions">

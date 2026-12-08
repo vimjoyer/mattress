@@ -40,7 +40,8 @@
   color: var(--aqua);
 }
 
-.trust-shield.warning {
+.trust-shield.warning,
+.trust-shield.changed {
   color: var(--red);
 }
 

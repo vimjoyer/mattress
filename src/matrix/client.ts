@@ -397,6 +397,9 @@ export function markRead(roomId: string, eventId: string) {
 export const memberOf = (roomId: string, userId: string): Member =>
   state.members[roomId]?.[userId] ?? {};
 
+export const knownMember = (userId: string): Member =>
+  Object.values(state.members).find((members) => members[userId]?.name)?.[userId] ?? {};
+
 export const joinedMembers = (roomId: string) =>
   Object.entries(state.members[roomId] ?? {}).filter(([, member]) => member.membership === "join");
 
@@ -472,6 +475,14 @@ export function markAllMentionsRead() {
 }
 
 export const verify = (action: VerificationAction) => command({ type: "verification", action });
+
+export const verifyUser = (userId: string) => command({ type: "verifyUser", userId });
+
+export const verifyDevice = (deviceId: string) => command({ type: "verifyDevice", deviceId });
+
+export const scanQr = (data: Uint8Array) => command({ type: "scanQr", data });
+
+export const settleIdentity = (userId: string, withdraw: boolean) => command({ type: "identity", userId, withdraw });
 
 export const watchTrust = (userIds: string[]) => command({ type: "trust", userIds });
 

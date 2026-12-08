@@ -948,19 +948,84 @@
 }
 
 .verify-icon.good {
-  background: color-mix(in srgb, var(--aqua) 18%, transparent);
   color: var(--aqua);
 }
 
 .verify-icon.bad {
-  background: color-mix(in srgb, var(--red) 18%, transparent);
   color: var(--red);
+}
+
+.verify-icon.large {
+  width: 5.5rem;
+  height: 5.5rem;
 }
 
 .verify-wait {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.verify .mono {
+  overflow-wrap: anywhere;
+}
+
+.verify-qr {
+  width: min(13rem, 70vw);
+  height: auto;
+  border-radius: var(--corner-small);
+}
+
+.verify-camera {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(16rem, 75vw);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--corner);
+  background: var(--surface);
+}
+
+.verify-camera video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.verify-camera-note {
+  position: absolute;
+  color: var(--text-faint);
+  font-size: 0.88rem;
+}
+
+.verify .verify-error {
+  color: var(--red);
+}
+
+.verify-sheet .verify {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+  padding: 0.5rem 1.25rem 1.25rem;
+  text-align: center;
+}
+
+.verify-sheet h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.15rem;
+}
+
+.verify-sheet p {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 0.92rem;
+}
+
+.verify .ask-actions {
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .sas-grid {
