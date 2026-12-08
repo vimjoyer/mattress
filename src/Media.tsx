@@ -17,7 +17,7 @@ import {
 } from "lucide-solid";
 import { blurhashUrl } from "./blurhash";
 import { cancelUpload, previewFor, releasePreview } from "./matrix/client";
-import { mediaUrl, sourceOf, thumbnailSourceOf, type MediaSource } from "./matrix/media";
+import { mediaUrl, sourceOf, stillUrl, thumbnailSourceOf, type MediaSource } from "./matrix/media";
 import type { TimelineEvent } from "./matrix/types";
 import { autoplayMedia, imageSize } from "./settings";
 import { observeVisible } from "./visible";
@@ -147,11 +147,13 @@ export function Image(props: {
   const info = () => (props.content.info ?? {}) as Content;
   const animated = () =>
     info().mimetype === "image/gif" && autoplayMedia() && (info().size ?? 0) < autoplayLimit;
+  const still = () => info().mimetype === "image/gif" && !animated();
   const [broken, setBroken] = createSignal(false);
   const [remote] = createResource(
     () => (near() && !hidden() ? sourceOf(props.content) : undefined),
     async (source) => {
-      const url = (!animated() && (await thumbnailUrl(source))) || (await mediaUrl(source));
+      const url =
+        (!animated() && (await thumbnailUrl(source))) || (await (still() ? stillUrl(source) : mediaUrl(source)));
       if (!url) return null;
       const image = new window.Image();
       image.src = url;
@@ -200,7 +202,7 @@ export function Image(props: {
               />
             )}
           </Show>
-          <Show when={info().mimetype === "image/gif" && !animated()}>
+          <Show when={still()}>
             <span class="media-badge">GIF</span>
           </Show>
           <Show when={props.event.progress !== undefined}>

@@ -48,6 +48,20 @@ export const thumbnailSourceOf = (info: Record<string, any> = {}): MediaSource |
       ? info.thumbnail_url
       : undefined;
 
+function cached(key: string, load: () => Promise<Blob | undefined>) {
+  const known = cache.get(key);
+  if (known) {
+    touch(key);
+    return known;
+  }
+  const result = load()
+    .then((blob) => (blob ? remember(key, URL.createObjectURL(blob), blob.size) : undefined))
+    .catch(() => undefined);
+  cache.set(key, result);
+  void result.then((url) => url ?? cache.delete(key));
+  return result;
+}
+
 export function mediaUrl(
   source: MediaSource,
   size?: number,
@@ -57,34 +71,34 @@ export function mediaUrl(
   const encrypted = isFile(source);
   const mxc = encrypted ? source.url : source;
   const key = encrypted ? `${mxc}@decrypted` : `${mxc}@${size ?? "full"}${method}${animated ?? ""}`;
-  const cached = cache.get(key);
-  if (cached) {
-    touch(key);
-    return cached;
-  }
-  const current = session();
-  const parts = parse(mxc);
-  if (!current || !parts) return Promise.resolve(undefined);
-  const [, server, id] = parts;
-  const base = `${current.homeserver}/_matrix/client/v1/media`;
-  const flag = animated === undefined ? "" : `&animated=${animated}`;
-  const url =
-    size && !encrypted
-      ? `${base}/thumbnail/${server}/${id}?width=${size}&height=${size}&method=${method}${flag}`
-      : `${base}/download/${server}/${id}`;
-  const result = fetch(url, { headers: { Authorization: `Bearer ${current.accessToken}` } })
-    .then((response) => (response.ok ? response.blob() : undefined))
-    .then(async (blob) =>
-      blob && encrypted
-        ? new Blob([await decryptAttachment(await blob.arrayBuffer(), source)], { type: source.mimetype ?? "" })
-        : blob,
-    )
-    .then((blob) => (blob ? remember(key, URL.createObjectURL(blob), blob.size) : undefined))
-    .catch(() => undefined);
-  cache.set(key, result);
-  void result.then((url) => url ?? cache.delete(key));
-  return result;
+  return cached(key, async () => {
+    const current = session();
+    const parts = parse(mxc);
+    if (!current || !parts) return undefined;
+    const [, server, id] = parts;
+    const base = `${current.homeserver}/_matrix/client/v1/media`;
+    const flag = animated === undefined ? "" : `&animated=${animated}`;
+    const url =
+      size && !encrypted
+        ? `${base}/thumbnail/${server}/${id}?width=${size}&height=${size}&method=${method}${flag}`
+        : `${base}/download/${server}/${id}`;
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${current.accessToken}` } });
+    const blob = response.ok ? await response.blob() : undefined;
+    return blob && encrypted
+      ? new Blob([await decryptAttachment(await blob.arrayBuffer(), source)], { type: source.mimetype ?? "" })
+      : blob;
+  });
 }
+
+export const stillUrl = (source: MediaSource) =>
+  cached(`${isFile(source) ? source.url : source}@still`, async () => {
+    const url = await mediaUrl(source);
+    if (!url) return undefined;
+    const bitmap = await createImageBitmap(await fetch(url).then((response) => response.blob()));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+    return canvas.convertToBlob();
+  });
 
 export const emojiUrl = (mxc: string, animated: boolean) =>
   animated ? mediaUrl(mxc) : mediaUrl(mxc, 64, "scale", false);

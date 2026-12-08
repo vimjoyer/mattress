@@ -1,3 +1,4 @@
+import { parseAddress } from "./address";
 import { openDevtools } from "./Devtools";
 import { escapeHtml } from "./markdown";
 import { MatrixError } from "./matrix/api";
@@ -197,8 +198,8 @@ export const commands: Command[] = [
     args: [{ name: "room", kind: "room" }],
     description: "Join a room by alias or ID",
     run: required("a room", async (context) => {
-      const target = context.args.trim().replace(/^https:\/\/matrix\.to\/#\//, "");
-      goToRoom(await joinAddress(target));
+      const { target, via } = parseAddress(context.args) ?? { target: context.args.trim(), via: [] };
+      goToRoom(await joinAddress(target, via));
     }),
   },
   {

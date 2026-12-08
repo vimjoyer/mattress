@@ -75,6 +75,7 @@ type RoomState = {
   avatar?: string;
   dm: boolean;
   bump: number;
+  stamped: boolean;
   unread: number;
   highlights: number;
   joined: number;
@@ -382,7 +383,10 @@ function fillMembers(roomId: string, events: RawEvent[]) {
     const seen = latest.get(event.state_key);
     if (!seen || (event.origin_server_ts ?? 0) > (seen.origin_server_ts ?? 0)) latest.set(event.state_key, event);
   }
-  updateMembers(roomId, [...latest.values()]);
+  updateMembers(
+    roomId,
+    [...latest.values()].map((event) => ({ ...event, content: { ...event.content, membership: undefined } })),
+  );
 }
 
 const senderLookups = new Set<string>();
@@ -523,6 +527,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
     heroes: [],
     dm: false,
     bump: 0,
+    stamped: false,
     unread: 0,
     highlights: 0,
     joined: 0,
@@ -542,8 +547,8 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   if (data.name !== undefined) room.name = data.name;
   if (data.avatar !== undefined) room.avatar = data.avatar;
   if (data.is_dm !== undefined) room.dm = data.is_dm;
-  if (data.bump_stamp !== undefined) room.bump = data.bump_stamp;
-  else if (!room.bump) room.bump = Math.max(0, ...timeline.map((event) => event.origin_server_ts ?? 0));
+  if (data.bump_stamp !== undefined) Object.assign(room, { bump: data.bump_stamp, stamped: true });
+  else if (!room.stamped) room.bump = Math.max(room.bump, ...timeline.map((event) => event.origin_server_ts ?? 0));
   if (data.notification_count !== undefined) room.unread = data.notification_count;
   if (data.highlight_count !== undefined) room.highlights = data.highlight_count;
   if (data.joined_count !== undefined) room.joined = data.joined_count;
@@ -1454,6 +1459,12 @@ function mentionOf(roomId: string, event: RawEvent, senders: Map<string, string>
 }
 
 function keepMentions(roomId: string, events: RawEvent[]) {
+  const redacted = new Set(
+    events.filter((event) => event.type === "m.room.redaction").map((event) => event.redacts ?? event.content?.redacts),
+  );
+  for (const [index, item] of localMentions.entries())
+    if (redacted.has(item.event.id))
+      localMentions[index] = { ...item, event: { ...item.event, content: {}, redacted: true } };
   const senders = new Map(timelines.get(roomId)?.events.map((event) => [event.id, event.sender]));
   const found = events
     .map((event) => mentionOf(roomId, event, senders))
