@@ -174,6 +174,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     reactions: {},
     threads: {},
     polls: {},
+    verifications: {},
   });
   createComputed(() => setRelated(reconcile(relations(all(), session()?.userId ?? ""))));
   const [readers, setReaders] = createStore<Record<string, string[]>>({});

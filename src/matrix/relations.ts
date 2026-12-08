@@ -6,12 +6,15 @@ export type Edit = { id: string; ts: number; content: Record<string, any> };
 
 export type Poll = { votes: Record<string, string[]>; ended?: number };
 
+export type VerificationProgress = { ready?: boolean; done?: boolean; cancel?: { sender: string; code?: string } };
+
 export type Relations = {
   redacted: Record<string, true>;
   edits: Record<string, Edit>;
   reactions: Record<string, Reaction[]>;
   threads: Record<string, string[]>;
   polls: Record<string, Poll>;
+  verifications: Record<string, VerificationProgress>;
 };
 
 const pollEnds = new Set(["m.poll.end", "org.matrix.msc3381.poll.end"]);
@@ -101,7 +104,17 @@ export function relations(events: TimelineEvent[], me: string): Relations {
   }
   for (const [id, ts] of Object.entries(ends)) (polls[id] ??= { votes: {} }).ended = ts;
 
-  return { redacted, edits, reactions, threads, polls };
+  const verifications: Record<string, VerificationProgress> = {};
+  for (const event of kept) {
+    const target = relation(event);
+    if (!event.type.startsWith("m.key.verification.") || target?.rel_type !== "m.reference") continue;
+    const progress = (verifications[target.event_id] ??= {});
+    if (event.type === "m.key.verification.ready") progress.ready = true;
+    if (event.type === "m.key.verification.done") progress.done = true;
+    if (event.type === "m.key.verification.cancel") progress.cancel ??= { sender: event.sender, code: event.content.code };
+  }
+
+  return { redacted, edits, reactions, threads, polls, verifications };
 }
 
 export const latestContent = (event: TimelineEvent, related: Relations) =>

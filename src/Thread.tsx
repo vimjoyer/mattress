@@ -154,6 +154,7 @@ export function ThreadPanel(props: { roomId: string; rootId: string }) {
     reactions: {},
     threads: {},
     polls: {},
+    verifications: {},
   });
   createComputed(() => setRelated(reconcile(relations(all(), session()?.userId ?? ""))));
   const [hoveredId, setHoveredId] = createSignal<string>();

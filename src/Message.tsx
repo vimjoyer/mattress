@@ -92,6 +92,7 @@ import {
 } from "./settings";
 import { edge } from "./swipe";
 import { emojify, emojiOnly, EmojiText } from "./Twemoji";
+import { VerificationCard } from "./VerificationCard";
 import "./Message.css";
 
 const undecryptableText: Record<Undecryptable, string> = {
@@ -215,6 +216,7 @@ export function eventPreview(event: TimelineEvent, related?: Relations) {
   if (poll) return `Poll: ${pollText(poll.question)}`;
   if (event.type === "m.sticker" || content.msgtype === "m.image") return "Image";
   if (content.msgtype === "m.video") return "Video";
+  if (content.msgtype === "m.key.verification.request") return "Verification request";
   if (content.msgtype === "m.location") return "Location";
   if (content.msgtype === "m.audio" && content["org.matrix.msc3245.voice"] !== undefined)
     return "Voice message";
@@ -381,6 +383,9 @@ function Body(props: { event: TimelineEvent; name: string }) {
               {undecryptableText[props.event.undecryptable ?? "missing"]}
             </button>
           </Show>
+        </Match>
+        <Match when={content().msgtype === "m.key.verification.request"}>
+          <VerificationCard roomId={view.roomId} event={props.event} progress={view.related.verifications[props.event.id]} />
         </Match>
         <Match when={pollOf(content())}>
           <Poll roomId={view.roomId} event={props.event} content={content()} related={view.related} />

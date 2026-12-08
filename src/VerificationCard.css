@@ -1,0 +1,52 @@
+.verify-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(100%, 22rem);
+  margin: 0.3rem 0 0.1rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--surface-raised);
+  border-radius: var(--corner);
+  background: var(--bg-mid);
+}
+
+.verify-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--aqua);
+}
+
+.verify-card-text {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.verify-card-text strong {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.verify-card-status {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-faint);
+  font-size: 0.82rem;
+}
+
+.verify-card-status.good svg {
+  color: var(--aqua);
+}
+
+.verify-card-status.bad svg {
+  color: var(--red);
+}
