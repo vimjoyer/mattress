@@ -15,6 +15,7 @@ import type {
   Failure,
   HistoryOp,
   Member,
+  Mention,
   NewRoom,
   Pack,
   Presence,
@@ -1418,6 +1419,7 @@ function hiddenMentions(roomId: string, room: RoomState) {
 }
 
 function notify(roomId: string, events: RawEvent[]) {
+  keepMentions(roomId, events);
   const fresh = new Set(unread(roomId).map(({ id }) => id));
   const checked = events
     .filter((event) => fresh.has(event.event_id!))
@@ -1441,6 +1443,42 @@ function notify(roomId: string, events: RawEvent[]) {
   });
 }
 
+const localMentions: Mention[] = [];
+
+function mentionOf(roomId: string, event: RawEvent, senders: Map<string, string>): Mention | undefined {
+  if (event.type !== "m.room.message" || event.sender === session.userId) return undefined;
+  const normalized = normalize(event);
+  const highlight = actionsFor(roomId, event).highlight;
+  const replied = senders.get(replyId(normalized) ?? "") === session.userId;
+  return highlight || replied ? { roomId, event: normalized, read: false, highlight } : undefined;
+}
+
+function keepMentions(roomId: string, events: RawEvent[]) {
+  const senders = new Map(timelines.get(roomId)?.events.map((event) => [event.id, event.sender]));
+  const found = events
+    .map((event) => mentionOf(roomId, event, senders))
+    .filter((item) => item !== undefined)
+    .filter((item) => !localMentions.some((other) => other.event.id === item.event.id));
+  localMentions.unshift(...found.reverse());
+  localMentions.splice(200);
+}
+
+async function scanRoom(roomId: string) {
+  const events: RawEvent[] = [];
+  for (let page = 0, from: string | undefined; page < 3; page++) {
+    const query = new URLSearchParams({ dir: "b", limit: "100", filter: JSON.stringify({ lazy_load_members: true }) });
+    if (from) query.set("from", from);
+    const response = await api<{ chunk: RawEvent[]; state?: RawEvent[]; end?: string }>(
+      `/_matrix/client/v3/rooms/${encode(roomId)}/messages?${query}`,
+    );
+    fillMembers(roomId, response.state ?? []);
+    events.push(...(await decrypted(roomId, response.chunk)));
+    if (!response.end || response.end === from) break;
+    from = response.end;
+  }
+  return events;
+}
+
 async function scanMentions() {
   await firstSync;
   const candidates = [...rooms.values()]
@@ -1449,27 +1487,23 @@ async function scanMentions() {
     .slice(0, 25);
   const batches = await Promise.all(
     candidates.map(async (room) => {
-      const query = new URLSearchParams({ dir: "b", limit: "100" });
-      const { chunk } = await api<{ chunk: RawEvent[] }>(
-        `/_matrix/client/v3/rooms/${encode(room.id)}/messages?${query}`,
-      ).catch(() => ({ chunk: [] as RawEvent[] }));
-      return chunk
-        .filter((event) => event.type === "m.room.message" && actionsFor(room.id, event).highlight)
-        .map((event, index) => ({
-          roomId: room.id,
-          event: normalize(event),
-          read: index >= room.highlights,
-          highlight: true,
-        }));
+      const events = await scanRoom(room.id).catch(() => [] as RawEvent[]);
+      const senders = new Map(events.map((event) => [event.event_id ?? "", event.sender]));
+      return events
+        .map((event) => mentionOf(room.id, event, senders))
+        .filter((item) => item !== undefined)
+        .map((item, index) => ({ ...item, read: index >= room.highlights }));
     }),
   );
+  const local = localMentions.map((item) => ({
+    ...item,
+    read: !unread(item.roomId).some((event) => event.id === item.event.id),
+  }));
+  const scanned = batches.flat().filter((item) => !local.some((other) => other.event.id === item.event.id));
   post({
     type: "mentions",
     reset: true,
-    items: batches
-      .flat()
-      .sort((a, b) => b.event.ts - a.event.ts)
-      .slice(0, 50),
+    items: [...local, ...scanned].sort((a, b) => b.event.ts - a.event.ts).slice(0, 100),
   });
 }
 
