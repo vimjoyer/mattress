@@ -120,6 +120,8 @@ const refreshed = new Map<string, number>();
 const outdated = new Set<string>();
 const looked = new Set<string>();
 const lookups = new Map<string, Promise<unknown>>();
+const queries = new Set<{ users: Set<string>; done: Promise<void> }>();
+const stale = new Set<string>();
 const accountData = new Map<string, Record<string, any>>();
 
 const me = () => new UserId(session.userId);
@@ -180,15 +182,40 @@ export const extensions = () => ({
   to_device: since ? { enabled: true, since } : { enabled: true },
 });
 
-function due(changed: string[]) {
+const querying = (id: string) => [...queries].some((query) => query.users.has(id));
+
+function stamp(users: string[]) {
   const now = Date.now();
-  for (const id of changed) outdated.add(id);
-  const ready = [...outdated].filter((id) => now - (refreshed.get(id) ?? 0) >= refreshCooldown);
-  for (const id of ready) {
+  for (const id of users) {
     outdated.delete(id);
     refreshed.set(id, now);
   }
+}
+
+function due(changed: string[]) {
+  const now = Date.now();
+  for (const id of changed) (querying(id) ? stale : outdated).add(id);
+  const ready = [...outdated].filter((id) => now - (refreshed.get(id) ?? 0) >= refreshCooldown);
+  stamp(ready);
   return ready;
+}
+
+function refresh(users: string[]) {
+  stamp(users);
+  return send(machine.queryKeysForUsers(users.map((id) => new UserId(id))));
+}
+
+async function settled(users: string[]): Promise<void> {
+  const pending = [...queries].filter((query) => users.some((id) => query.users.has(id)));
+  if (!pending.length) return;
+  await Promise.all(pending.map((query) => query.done));
+  await settled(users);
+}
+
+function catchUp(users: string[]) {
+  const idle = users.filter((id) => outdated.has(id) && !querying(id));
+  if (idle.length) void refresh(idle).catch(() => {});
+  return within(settled(users), sessionsTimeout);
 }
 
 export async function receiveSync(e2ee: E2ee = {}, toDevice: ToDevice = {}) {
@@ -347,7 +374,7 @@ async function deviceless(users: string[]) {
   const counts = await Promise.all(
     users.map(async (id) => {
       const devices = (await machine.getUserDevices(new UserId(id))).devices();
-      return devices.filter((device) => device.deviceId.toString() !== session.deviceId).length;
+      return devices.filter((device) => id !== session.userId || device.deviceId.toString() !== session.deviceId).length;
     }),
   );
   return users.filter((_, index) => !counts[index]);
@@ -385,7 +412,9 @@ async function shareRoomKey(roomId: string, room: RoomEncryption) {
 }
 
 export async function encryptToDevice(type: string, messages: Record<string, Record<string, object>>) {
-  await ensureSessions(Object.keys(messages));
+  const recipients = Object.keys(messages);
+  await catchUp(recipients);
+  await ensureSessions(recipients);
   const encryptFor = async (userId: string, deviceId: string, content: object) => {
     const device = await machine.getDevice(new UserId(userId), new DeviceId(deviceId));
     return device ? [[deviceId, JSON.parse(await device.encryptToDeviceEvent(type, content))]] : [];
@@ -423,26 +452,27 @@ function deliver(outgoing: Outgoing) {
   return put(`/room_keys/keys?version=${encode(outgoing.version)}`);
 }
 
-const requested = (outgoing: KeysQueryRequest | KeysClaimRequest) =>
-  Object.keys(JSON.parse(outgoing.body)[outgoing instanceof KeysQueryRequest ? "device_keys" : "one_time_keys"]);
+async function transmit(outgoing: Outgoing) {
+  const response = await deliver(outgoing);
+  if (outgoing.id) await machine.markRequestAsSent(outgoing.id, outgoing.type, JSON.stringify(response));
+}
 
-function unreachable(outgoing: KeysQueryRequest | KeysClaimRequest) {
-  const failures = Object.fromEntries(requested(outgoing).map((id) => [id.slice(id.indexOf(":") + 1), {}]));
-  return outgoing instanceof KeysQueryRequest ? { device_keys: {}, failures } : { one_time_keys: {}, failures };
+function query(users: string[], sent: Promise<void>) {
+  const pending = { users: new Set(users), done: sent.catch(() => {}) };
+  queries.add(pending);
+  void pending.done.then(() => {
+    queries.delete(pending);
+    for (const id of users) looked.add(id);
+    const again = users.filter((id) => !querying(id) && stale.delete(id));
+    if (again.length) void refresh(again).catch(() => {});
+  });
 }
 
 async function send(outgoing: Outgoing | undefined) {
   if (!outgoing) return;
-  try {
-    const response = await deliver(outgoing).catch(async (error) => {
-      if (outgoing.id && (outgoing instanceof KeysQueryRequest || outgoing instanceof KeysClaimRequest))
-        await machine.markRequestAsSent(outgoing.id, outgoing.type, JSON.stringify(unreachable(outgoing)));
-      throw error;
-    });
-    if (outgoing.id) await machine.markRequestAsSent(outgoing.id, outgoing.type, JSON.stringify(response));
-  } finally {
-    if (outgoing instanceof KeysQueryRequest) for (const id of requested(outgoing)) looked.add(id);
-  }
+  const sent = transmit(outgoing);
+  if (outgoing instanceof KeysQueryRequest) query(Object.keys(JSON.parse(outgoing.body).device_keys), sent);
+  await sent;
 }
 
 async function backupKeys(): Promise<void> {
