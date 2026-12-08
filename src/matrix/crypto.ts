@@ -84,6 +84,7 @@ const secretNames = {
 };
 
 const encode = encodeURIComponent;
+const keysTimeout = 10000;
 const visibilities: Record<string, HistoryVisibility> = {
   invited: HistoryVisibility.Invited,
   joined: HistoryVisibility.Joined,
@@ -97,6 +98,7 @@ let session: Session;
 let hooks: Hooks;
 let since: string | undefined;
 let queue = Promise.resolve();
+let waiting: Promise<void> | undefined;
 let backupQueue = Promise.resolve();
 let backupScheduled = false;
 let backupDownloads = Promise.resolve();
@@ -300,19 +302,16 @@ export function membersChanged(roomId: string) {
 }
 
 async function roomMembers(roomId: string, visibility?: string) {
-  for (;;) {
-    const generation = memberGenerations.get(roomId) ?? 0;
-    const memberships: Map<string, string> =
-      roomUsers.get(roomId) ??
-      (await api<{ chunk: RawEvent[] }>(`/_matrix/client/v3/rooms/${encode(roomId)}/members?not_membership=leave`).then(
-        ({ chunk }) =>
-          new Map(chunk.filter((event) => event.state_key).map((event) => [event.state_key!, String(event.content?.membership)])),
-      ));
-    if ((memberGenerations.get(roomId) ?? 0) !== generation) continue;
-    roomUsers.set(roomId, memberships);
-    const allowed = visibility === "joined" ? ["join"] : ["join", "invite"];
-    return [...memberships].filter(([, membership]) => allowed.includes(membership)).map(([userId]) => userId);
-  }
+  const generation = memberGenerations.get(roomId) ?? 0;
+  const memberships: Map<string, string> =
+    roomUsers.get(roomId) ??
+    (await api<{ chunk: RawEvent[] }>(`/_matrix/client/v3/rooms/${encode(roomId)}/members?not_membership=leave`).then(
+      ({ chunk }) =>
+        new Map(chunk.filter((event) => event.state_key).map((event) => [event.state_key!, String(event.content?.membership)])),
+    ));
+  if ((memberGenerations.get(roomId) ?? 0) === generation) roomUsers.set(roomId, memberships);
+  const allowed = visibility === "joined" ? ["join"] : ["join", "invite"];
+  return [...memberships].filter(([, membership]) => allowed.includes(membership)).map(([userId]) => userId);
 }
 
 function claimSessions(ids: UserId[]) {
@@ -360,9 +359,15 @@ export async function encryptToDevice(type: string, messages: Record<string, Rec
 function deliver(outgoing: Outgoing) {
   const post = (path: string) => api(`/_matrix/client/v3${path}`, { method: "POST", body: outgoing.body });
   const put = (path: string) => api(`/_matrix/client/v3${path}`, { method: "PUT", body: outgoing.body });
+  const federated = (path: string) =>
+    api(`/_matrix/client/v3${path}`, {
+      method: "POST",
+      body: JSON.stringify({ timeout: keysTimeout, ...JSON.parse(outgoing.body) }),
+      signal: AbortSignal.timeout(keysTimeout + 5000),
+    });
   if (outgoing instanceof KeysUploadRequest) return post("/keys/upload");
-  if (outgoing instanceof KeysQueryRequest) return post("/keys/query");
-  if (outgoing instanceof KeysClaimRequest) return post("/keys/claim");
+  if (outgoing instanceof KeysQueryRequest) return federated("/keys/query");
+  if (outgoing instanceof KeysClaimRequest) return federated("/keys/claim");
   if (outgoing instanceof SignatureUploadRequest) return post("/keys/signatures/upload");
   if (outgoing instanceof ToDeviceRequest) {
     return put(`/sendToDevice/${encode(outgoing.event_type)}/${encode(outgoing.txn_id)}`);
@@ -411,10 +416,15 @@ function backupLater() {
 }
 
 export function flush(strict = false) {
-  const run = queue.then(sendOutgoing);
-  queue = run.catch(() => {});
-  void queue.then(backupLater);
-  return strict ? run : queue;
+  if (!waiting) {
+    waiting = queue.then(() => {
+      waiting = undefined;
+      return sendOutgoing();
+    });
+    queue = waiting.catch(() => {});
+    void queue.then(backupLater);
+  }
+  return strict ? waiting : queue;
 }
 
 export async function resync() {

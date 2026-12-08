@@ -731,8 +731,7 @@ async function decryptSync(response: SyncResponse) {
   if (callRoom && toDevice.length) post({ type: "toDevice", events: toDevice });
   olm.receiveAccountData(response.extensions?.account_data?.global ?? []);
   for (const [id, data] of Object.entries(response.rooms ?? {})) {
-    const events = [...(data.required_state ?? []), ...(data.timeline ?? [])];
-    if (data.limited || events.some((event) => event.type === "m.room.member")) olm.membersChanged(id);
+    if (data.limited || data.timeline?.some((event) => event.type === "m.room.member")) olm.membersChanged(id);
     if (data.timeline) data.timeline = await olm.decryptAll(id, data.timeline);
   }
 }
