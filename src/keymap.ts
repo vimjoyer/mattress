@@ -1,6 +1,6 @@
 import { keyOverrides, sendKey, setSetting } from "./settings";
 
-export const isMac = navigator.platform.startsWith("Mac");
+export const isMac = String(navigator.platform ?? "").startsWith("Mac");
 
 export type KeyGroup = "Navigation" | "Room" | "Composer" | "Selected message";
 
