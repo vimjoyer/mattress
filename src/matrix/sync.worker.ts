@@ -542,6 +542,7 @@ function applyRoom(id: string, data: SyncRoom): Room | undefined {
   if (data.avatar !== undefined) room.avatar = data.avatar;
   if (data.is_dm !== undefined) room.dm = data.is_dm;
   if (data.bump_stamp !== undefined) room.bump = data.bump_stamp;
+  else if (!room.bump) room.bump = Math.max(0, ...timeline.map((event) => event.origin_server_ts ?? 0));
   if (data.notification_count !== undefined) room.unread = data.notification_count;
   if (data.highlight_count !== undefined) room.highlights = data.highlight_count;
   if (data.joined_count !== undefined) room.joined = data.joined_count;
@@ -1609,6 +1610,17 @@ function successor(roomId: string, seen = new Set<string>()): string | undefined
   return room.replacement ? successor(room.replacement, seen) : roomId;
 }
 
+async function addDirect(userId: string, roomId: string) {
+  if (direct[userId]?.includes(roomId)) return;
+  direct = { ...direct, [userId]: [...(direct[userId] ?? []), roomId] };
+  directRooms.add(roomId);
+  refresh(roomId);
+  await api(`/_matrix/client/v3/user/${encode(session.userId)}/account_data/m.direct`, {
+    method: "PUT",
+    body: JSON.stringify(direct),
+  }).catch(() => {});
+}
+
 async function openDirect(userId: string) {
   const existing = (direct[userId] ?? []).map((id) => successor(id)).findLast((id) => id !== undefined);
   if (existing) {
@@ -1622,12 +1634,7 @@ async function openDirect(userId: string) {
       method: "POST",
       body: JSON.stringify({ preset: "trusted_private_chat", is_direct: true, invite: [userId] }),
     });
-    direct = { ...direct, [userId]: [...(direct[userId] ?? []), room_id] };
-    directRooms.add(room_id);
-    await api(`/_matrix/client/v3/user/${encode(session.userId)}/account_data/m.direct`, {
-      method: "PUT",
-      body: JSON.stringify(direct),
-    }).catch(() => {});
+    await addDirect(userId, room_id);
     post({ type: "dm", userId, roomId: room_id });
     controller?.abort();
   } catch {
@@ -1717,11 +1724,16 @@ async function fetchJson(id: number, url: string) {
 }
 
 async function membership(roomId: string, intent: Intent) {
+  const invite =
+    intent === "join" && view(memberships.get(roomId)) === "invite"
+      ? roomStates.get(roomId)?.state.get(stateKey("m.room.member", session.userId))
+      : undefined;
   const id = ++clock;
   update(roomId, { type: "request", id, intent });
   try {
     await api(`/_matrix/client/v3/rooms/${encode(roomId)}/${intent}`, { method: "POST", body: "{}" });
     update(roomId, { type: "succeeded", id, at: ++clock });
+    if (invite?.content?.is_direct) void addDirect(invite.sender, roomId);
   } catch (error) {
     update(roomId, { type: "failed", id });
     throw error;
