@@ -85,6 +85,8 @@ const secretNames = {
 
 const encode = encodeURIComponent;
 const keysTimeout = 10000;
+const sessionsTimeout = 5000;
+const refreshCooldown = 60000;
 const visibilities: Record<string, HistoryVisibility> = {
   invited: HistoryVisibility.Invited,
   joined: HistoryVisibility.Joined,
@@ -114,6 +116,10 @@ const roomQueues = new Map<string, Promise<unknown>>();
 const roomUsers = new Map<string, Map<string, string>>();
 const memberGenerations = new Map<string, number>();
 let claims = Promise.resolve();
+const refreshed = new Map<string, number>();
+const outdated = new Set<string>();
+const looked = new Set<string>();
+const lookups = new Map<string, Promise<unknown>>();
 const accountData = new Map<string, Record<string, any>>();
 
 const me = () => new UserId(session.userId);
@@ -121,6 +127,8 @@ const sinceKey = () => `todevice:${session.userId}:${session.deviceId}`;
 const knownKey = () => `devices:${session.userId}:${session.deviceId}`;
 const decryption = () => new DecryptionSettings(TrustRequirement.Untrusted);
 const accountPath = (type: string) => `/_matrix/client/v3/user/${encode(session.userId)}/account_data/${encode(type)}`;
+const within = (promise: Promise<unknown>, ms: number) =>
+  Promise.race([promise.catch(() => {}), new Promise((resolve) => setTimeout(resolve, ms))]);
 
 async function keysChanged(infos: { roomId: RoomId; sessionId: string }[]) {
   const rooms = new Map<string, Set<string>>();
@@ -158,12 +166,13 @@ export async function start(next: Session, nextApi: Api, nextHooks: Hooks) {
     }
     const changed = userIds.filter((id) => watched.has(id));
     if (changed.length) void pushTrust(changed);
+    const recipients = userIds.filter((id) => [...roomUsers.values()].some((members) => members.has(id)));
+    if (recipients.length) void claimSessions(recipients.map((id) => new UserId(id))).catch(() => {});
   });
   machine.registerReceiveSecretCallback(async (name, value) => {
     if (name === secretNames.backup) await useBackupKey(value).catch(() => {});
   });
   await machine.updateTrackedUsers([me()]);
-  void flush();
 }
 
 export const extensions = () => ({
@@ -171,9 +180,20 @@ export const extensions = () => ({
   to_device: since ? { enabled: true, since } : { enabled: true },
 });
 
+function due(changed: string[]) {
+  const now = Date.now();
+  for (const id of changed) outdated.add(id);
+  const ready = [...outdated].filter((id) => now - (refreshed.get(id) ?? 0) >= refreshCooldown);
+  for (const id of ready) {
+    outdated.delete(id);
+    refreshed.set(id, now);
+  }
+  return ready;
+}
+
 export async function receiveSync(e2ee: E2ee = {}, toDevice: ToDevice = {}) {
   const lists = new DeviceLists(
-    e2ee.device_lists?.changed?.map((id) => new UserId(id)),
+    due(e2ee.device_lists?.changed ?? []).map((id) => new UserId(id)),
     e2ee.device_lists?.left?.map((id) => new UserId(id)),
   );
   const fallback = e2ee.device_unused_fallback_key_types;
@@ -323,12 +343,40 @@ function claimSessions(ids: UserId[]) {
   return run;
 }
 
+async function deviceless(users: string[]) {
+  const counts = await Promise.all(
+    users.map(async (id) => {
+      const devices = (await machine.getUserDevices(new UserId(id))).devices();
+      return devices.filter((device) => device.deviceId.toString() !== session.deviceId).length;
+    }),
+  );
+  return users.filter((_, index) => !counts[index]);
+}
+
+async function withDevices(users: string[]) {
+  const empty = await deviceless(users);
+  const unknown = empty.filter((id) => id !== session.userId && !looked.has(id));
+  const fresh = unknown.filter((id) => !lookups.has(id));
+  if (fresh.length) {
+    const lookup = within(send(machine.queryKeysForUsers(fresh.map((id) => new UserId(id)))), sessionsTimeout);
+    for (const id of fresh) lookups.set(id, lookup);
+  }
+  await Promise.all(unknown.map((id) => lookups.get(id)));
+  const missing = new Set(unknown.length ? await deviceless(empty) : empty);
+  return users.filter((id) => !missing.has(id));
+}
+
+async function ensureSessions(users: string[]) {
+  await machine.updateTrackedUsers(users.map((id) => new UserId(id)));
+  void flush();
+  const known = await withDevices(users);
+  await within(claimSessions(known.map((id) => new UserId(id))), sessionsTimeout);
+}
+
 async function shareRoomKey(roomId: string, room: RoomEncryption) {
   const users = await roomMembers(roomId, room.visibility);
   const ids = () => users.map((id) => new UserId(id));
-  await machine.updateTrackedUsers(ids());
-  await flush(true);
-  await claimSessions(ids());
+  await ensureSessions(users);
   const settings = new EncryptionSettings();
   settings.historyVisibility = visibilities[room.visibility ?? "shared"] ?? HistoryVisibility.Shared;
   if (room.encryption.rotation_period_ms) settings.rotationPeriod = BigInt(room.encryption.rotation_period_ms * 1000);
@@ -337,10 +385,7 @@ async function shareRoomKey(roomId: string, room: RoomEncryption) {
 }
 
 export async function encryptToDevice(type: string, messages: Record<string, Record<string, object>>) {
-  const ids = () => Object.keys(messages).map((id) => new UserId(id));
-  await machine.updateTrackedUsers(ids());
-  await flush(true);
-  await claimSessions(ids());
+  await ensureSessions(Object.keys(messages));
   const encryptFor = async (userId: string, deviceId: string, content: object) => {
     const device = await machine.getDevice(new UserId(userId), new DeviceId(deviceId));
     return device ? [[deviceId, JSON.parse(await device.encryptToDeviceEvent(type, content))]] : [];
@@ -378,10 +423,26 @@ function deliver(outgoing: Outgoing) {
   return put(`/room_keys/keys?version=${encode(outgoing.version)}`);
 }
 
+const requested = (outgoing: KeysQueryRequest | KeysClaimRequest) =>
+  Object.keys(JSON.parse(outgoing.body)[outgoing instanceof KeysQueryRequest ? "device_keys" : "one_time_keys"]);
+
+function unreachable(outgoing: KeysQueryRequest | KeysClaimRequest) {
+  const failures = Object.fromEntries(requested(outgoing).map((id) => [id.slice(id.indexOf(":") + 1), {}]));
+  return outgoing instanceof KeysQueryRequest ? { device_keys: {}, failures } : { one_time_keys: {}, failures };
+}
+
 async function send(outgoing: Outgoing | undefined) {
   if (!outgoing) return;
-  const response = await deliver(outgoing);
-  if (outgoing.id) await machine.markRequestAsSent(outgoing.id, outgoing.type, JSON.stringify(response));
+  try {
+    const response = await deliver(outgoing).catch(async (error) => {
+      if (outgoing.id && (outgoing instanceof KeysQueryRequest || outgoing instanceof KeysClaimRequest))
+        await machine.markRequestAsSent(outgoing.id, outgoing.type, JSON.stringify(unreachable(outgoing)));
+      throw error;
+    });
+    if (outgoing.id) await machine.markRequestAsSent(outgoing.id, outgoing.type, JSON.stringify(response));
+  } finally {
+    if (outgoing instanceof KeysQueryRequest) for (const id of requested(outgoing)) looked.add(id);
+  }
 }
 
 async function backupKeys(): Promise<void> {
@@ -393,11 +454,7 @@ async function backupKeys(): Promise<void> {
 
 async function sendOutgoing() {
   const requests = (await machine.outgoingRequests()) as Outgoing[];
-  const results = await Promise.allSettled(requests.map(send));
-  const failed = results.find(
-    (result, index) => result.status === "rejected" && requests[index] instanceof KeysQueryRequest,
-  );
-  if (failed) throw (failed as PromiseRejectedResult).reason;
+  await Promise.allSettled(requests.map(send));
 }
 
 function backupLater() {
@@ -415,7 +472,7 @@ function backupLater() {
   return backupQueue;
 }
 
-export function flush(strict = false) {
+export function flush() {
   if (!waiting) {
     waiting = queue.then(() => {
       waiting = undefined;
@@ -424,7 +481,7 @@ export function flush(strict = false) {
     queue = waiting.catch(() => {});
     void queue.then(backupLater);
   }
-  return strict ? waiting : queue;
+  return queue;
 }
 
 export async function resync() {
