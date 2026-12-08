@@ -28,8 +28,11 @@ import { sortable } from "./sortable";
 import { ThemePicker } from "./ThemePicker";
 import { EmojiText } from "./Twemoji";
 
+const pressed = (event: PointerEvent) =>
+  openOnPress() && event.pointerType !== "touch" && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+
 const pressOpen = (id: string) => (event: PointerEvent) => {
-  if (!openOnPress() || event.pointerType === "touch" || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!pressed(event)) return;
   event.preventDefault();
   goToRoom(id);
 };
@@ -137,7 +140,7 @@ export function topSpaces() {
       (space) =>
         !all.some((parent) => contents.get(parent.id)!.has(space.id) && !contents.get(space.id)!.has(parent.id)),
     )
-    .toSorted((a, b) => byOrder(a.spaceOrder, b.spaceOrder));
+    .toSorted((a, b) => byOrder(a.spaceOrder, b.spaceOrder) || byOrder(a.id, b.id));
 }
 
 const moveSpace = (spaces: Room[], from: number, to: number) => {
@@ -361,6 +364,7 @@ function Section(props: {
           onCleanup(
             sortable(element, {
               item: ".room-item",
+              hold: true,
               onDrop: (from, to) => {
                 props.onSort!(from, to);
               },
@@ -425,7 +429,8 @@ export function SpaceRail() {
       <button
         class="rail-item home"
         classList={{ active: !spaceId() }}
-        onPointerDown={() => setSpaceId(undefined)}
+        onPointerDown={(event) => pressed(event) && setSpaceId(undefined)}
+        onClick={() => setSpaceId(undefined)}
         aria-label="Home"
         onPointerEnter={showTip("Home")}
         onPointerLeave={hideTip}
@@ -440,7 +445,8 @@ export function SpaceRail() {
           <button
             class="rail-item space"
             classList={{ active: spaceId() === space.id, unread: hasUnread(space) }}
-            onPointerDown={() => setSpaceId(space.id)}
+            onPointerDown={(event) => pressed(event) && setSpaceId(space.id)}
+            onClick={() => setSpaceId(space.id)}
             onKeyDown={onSpaceKey(space)}
             aria-label={space.name}
             onPointerEnter={showTip(space.name)}
@@ -614,6 +620,7 @@ export function Sidebar() {
             sortable(element, {
               item: ".room-section.movable",
               handle: ".section-toggle",
+              hold: true,
               onDrop: (from, to) => moveSection(visibleSections(), from, to),
             }),
           )
