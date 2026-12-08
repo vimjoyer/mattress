@@ -215,3 +215,21 @@ export const resolveAlias = (alias: string) =>
   v3<{ room_id: string; servers: string[] }>(`/directory/room/${encode(alias)}`);
 
 export const invite = (roomId: string, userId: string) => v3(`${roomPath(roomId)}/invite`, "POST", { user_id: userId });
+
+export type HierarchyRoom = {
+  room_id: string;
+  name?: string;
+  canonical_alias?: string;
+  avatar_url?: string;
+  room_type?: string;
+  children_state: { state_key: string; content: { via?: string[] } }[];
+};
+
+export async function spaceHierarchy(spaceId: string, from?: string): Promise<HierarchyRoom[]> {
+  const query = new URLSearchParams({ limit: "100", ...(from && { from }) });
+  const page = (await call("api", `/_matrix/client/v1${roomPath(spaceId)}/hierarchy?${query}`, "GET")) as {
+    rooms: HierarchyRoom[];
+    next_batch?: string;
+  };
+  return page.next_batch ? [...page.rooms, ...(await spaceHierarchy(spaceId, page.next_batch))] : page.rooms;
+}

@@ -97,7 +97,7 @@ function Sheet() {
   );
 }
 
-const roomItems = () => [...document.querySelectorAll<HTMLAnchorElement>(".room-list .room-item")];
+const roomItems = () => [...document.querySelectorAll<HTMLAnchorElement>(".room-list a.room-item")];
 
 function step(direction: 1 | -1, unread: boolean) {
   const items = roomItems();

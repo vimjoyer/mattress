@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createStore } from "solid-js/store";
 import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, ListPlus, LoaderCircle, Palette, Phone, Pin, PinOff, Plus, Search, Settings, UserPlus, Volume2, WifiOff } from "lucide-solid";
 import { openAddRooms } from "./AddRooms";
 import { Avatar } from "./Avatar";
@@ -9,7 +10,8 @@ import { openDevtools } from "./Devtools";
 import { openCreateRoom } from "./CreateRoom";
 import { EncryptionBanner } from "./EncryptionBanner";
 import { openExplore } from "./Explore";
-import { leaveRoom, markRead, markUnread, pinRoom, sortedRooms, state } from "./matrix/client";
+import { spaceHierarchy } from "./matrix/actions";
+import { joinAddress, leaveRoom, markRead, markUnread, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { dismissable, openMenu } from "./menu";
@@ -76,6 +78,46 @@ async function leave(room: Room) {
   leaveRoom(room.id).catch(failed(room.invite ? "Couldn't decline the invite" : "Couldn't leave the room"));
 }
 
+type SpaceChild = { id: string; via: string[] };
+
+type KnownRoom = { name: string; avatar?: string; space: boolean; children: SpaceChild[] };
+
+type PreviewRoom = { id: string; name: string; avatar?: string; via: string[] };
+
+const [known, setKnown] = createStore<Record<string, KnownRoom>>({});
+const loadedTrees = new Map<string, string>();
+
+function loadHierarchy(spaceId: string, signature: string) {
+  if (loadedTrees.get(spaceId) === signature) return;
+  loadedTrees.set(spaceId, signature);
+  spaceHierarchy(spaceId).then(
+    (rooms) =>
+      setKnown(
+        Object.fromEntries(
+          rooms.map((room) => [
+            room.room_id,
+            {
+              name: room.name || room.canonical_alias || room.room_id,
+              avatar: room.avatar_url,
+              space: room.room_type === "m.space",
+              children: room.children_state
+                .filter((child) => child.content.via?.length)
+                .map((child) => ({ id: child.state_key, via: child.content.via! })),
+            },
+          ]),
+        ),
+      ),
+    () => loadedTrees.delete(spaceId),
+  );
+}
+
+const childIds = (id: string) => {
+  const room = state.rooms[id];
+  return room && !room.invite ? room.children : (known[id]?.children.map((child) => child.id) ?? []);
+};
+
+const isSpace = (id: string) => state.rooms[id]?.space ?? known[id]?.space ?? false;
+
 export function topSpaces() {
   const all = sortedRooms().filter((room) => room.space && !room.invite);
   const contents = new Map(all.map((space) => [space.id, spaceContents(space.id)]));
@@ -86,7 +128,7 @@ export function topSpaces() {
 }
 
 function spaceContents(id: string, found = new Set<string>()) {
-  for (const child of state.rooms[id]?.children ?? []) {
+  for (const child of childIds(id)) {
     if (found.has(child)) continue;
     found.add(child);
     spaceContents(child, found);
@@ -168,6 +210,36 @@ function RoomItem(props: { room: Room }) {
   );
 }
 
+function PreviewItem(props: { room: PreviewRoom }) {
+  const [joining, setJoining] = createSignal(false);
+  const join = () => {
+    setJoining(true);
+    joinAddress(props.room.id, props.room.via)
+      .then(goToRoom, failed("Couldn't join the room"))
+      .finally(() => setJoining(false));
+  };
+  return (
+    <button type="button" class="room-item preview" disabled={joining()} onClick={join}>
+      <Show
+        when={roomAvatars()}
+        fallback={
+          <span class="room-item-icon">
+            <Hash size={compactRoomList() ? 18 : 20} />
+          </span>
+        }
+      >
+        <Avatar id={props.room.id} name={props.room.name} mxc={props.room.avatar} size={compactRoomList() ? 24 : 32} square />
+      </Show>
+      <span class="room-item-name">
+        <EmojiText text={props.room.name} />
+      </span>
+      <Show when={joining()}>
+        <LoaderCircle size={16} class="spin" />
+      </Show>
+    </button>
+  );
+}
+
 type SectionId = "invites" | "pinned" | "dms" | "rooms";
 
 type SectionAction = { label: string; run: (anchor: HTMLElement) => void };
@@ -222,6 +294,7 @@ function Section(props: {
   id: string;
   title: string;
   rooms: Room[];
+  previews?: PreviewRoom[];
   movable?: boolean;
   onSort?: (from: number, to: number) => void;
   action?: SectionAction;
@@ -240,7 +313,7 @@ function Section(props: {
           aria-expanded={!isCollapsed()}
         >
           <ChevronDown size={14} />
-          {props.title}
+          <EmojiText text={props.title} />
           <Show when={isCollapsed() && unread() > 0}>
             <span class="badge" classList={{ mention: mentioned() }}>
               {unread() > 99 ? "99+" : unread()}
@@ -277,6 +350,7 @@ function Section(props: {
       >
         <Show when={!isCollapsed()}>
           <For each={props.rooms}>{(room) => <RoomItem room={room} />}</For>
+          <For each={props.previews}>{(room) => <PreviewItem room={room} />}</For>
         </Show>
       </div>
     </section>
@@ -364,6 +438,11 @@ export function Sidebar() {
 
   const rooms = createMemo(() => roomsInSpace(spaceId()));
 
+  createEffect(() => {
+    const current = space();
+    if (current) loadHierarchy(current.id, current.children.join());
+  });
+
   const mentionCount = createMemo(mentionTotal);
   const [themesOpen, setThemesOpen] = createSignal(false);
   let themeButton!: HTMLButtonElement;
@@ -374,7 +453,35 @@ export function Sidebar() {
       .filter((room) => room.pinned !== undefined && !room.invite)
       .sort((a, b) => a.pinned! - b.pinned!),
   );
+  const vias = createMemo(
+    () => new Map(Object.values(known).flatMap((room) => room.children.map((child): [string, string[]] => [child.id, [...child.via]]))),
+  );
+  const previews = (ids: string[]): PreviewRoom[] =>
+    ids
+      .filter((id) => !state.rooms[id] && known[id] && !known[id].space)
+      .map((id) => ({ id, name: known[id]!.name, avatar: known[id]!.avatar, via: vias().get(id) ?? [] }));
+  const tree = createMemo(() => {
+    const top = spaceId() ? childIds(spaceId()!) : [];
+    const placed = new Set(top);
+    return top.filter(isSpace).map((id) => {
+      const ids = [...spaceContents(id)].filter((child) => !placed.has(child) && !isSpace(child));
+      ids.forEach((child) => placed.add(child));
+      return { id, name: state.rooms[id]?.name ?? known[id]?.name ?? id, ids };
+    });
+  });
+  const categorized = createMemo(() => new Set(tree().flatMap((category) => category.ids)));
+  const topPreviews = createMemo(() => previews(spaceId() ? childIds(spaceId()!) : []));
   const unpinned = createMemo(() => rooms().filter((room) => room.pinned === undefined && !room.invite));
+  const categories = createMemo(() =>
+    tree()
+      .map((category) => ({
+        id: category.id,
+        name: category.name,
+        rooms: unpinned().filter((room) => !room.dm && category.ids.includes(room.id)),
+        previews: previews(category.ids),
+      }))
+      .filter((category) => category.rooms.length || category.previews.length),
+  );
   const invites = createMemo(() => rooms().filter((room) => room.invite));
   const sectionRooms: Record<SectionId, () => Room[]> = {
     invites,
@@ -383,7 +490,7 @@ export function Sidebar() {
       const dms = unpinned().filter((room) => room.dm);
       return dmSort() === "name" ? dms.toSorted((a, b) => a.name.localeCompare(b.name)) : dms;
     }),
-    rooms: createMemo(() => unpinned().filter((room) => !room.dm)),
+    rooms: createMemo(() => unpinned().filter((room) => !room.dm && !categorized().has(room.id))),
   };
   const createRoom = () => openCreateRoom({ space: false, parent: spaceId() });
   const addRooms = (anchor: HTMLElement) => {
@@ -477,14 +584,24 @@ export function Sidebar() {
         </Show>
         <For each={visibleSections()}>
           {(id) => (
-            <Section
-              id={id}
-              title={sectionTitles[id]}
-              rooms={sectionRooms[id]()}
-              movable
-              onSort={id === "pinned" ? (from, to) => movePin(pinned(), from, to) : undefined}
-              action={sectionActions()[id]}
-            />
+            <>
+              <Section
+                id={id}
+                title={sectionTitles[id]}
+                rooms={sectionRooms[id]()}
+                previews={id === "rooms" ? topPreviews() : undefined}
+                movable
+                onSort={id === "pinned" ? (from, to) => movePin(pinned(), from, to) : undefined}
+                action={sectionActions()[id]}
+              />
+              <Show when={id === "rooms"}>
+                <For each={categories()}>
+                  {(category) => (
+                    <Section id={category.id} title={category.name} rooms={category.rooms} previews={category.previews} />
+                  )}
+                </For>
+              </Show>
+            </>
           )}
         </For>
       </div>

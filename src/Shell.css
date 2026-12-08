@@ -263,6 +263,22 @@
   color: var(--text);
 }
 
+.room-item.preview {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity var(--quick) var(--ease);
+}
+
+.room-item.preview:hover {
+  background: var(--hover);
+  opacity: 0.85;
+}
+
 .room-item-name {
   flex: 1;
   min-width: 0;
