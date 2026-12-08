@@ -74,6 +74,24 @@ function roomMenu(room: Room, x: number, y: number) {
   });
 }
 
+function spaceMenu(space: Room, x: number, y: number) {
+  openMenu({
+    x,
+    y,
+    items: [
+      { label: "Invite people", icon: UserPlus, action: () => openInvite(space.id) },
+      {
+        label: "Copy link",
+        icon: Link,
+        action: () => void navigator.clipboard.writeText(roomLink(space.id)),
+      },
+      { label: "Settings", icon: Settings, action: () => openRoomSettings(space.id) },
+      ...(developerMode() ? [{ label: "Devtools", icon: Code, action: () => openDevtools(space.id) }] : []),
+      { label: "Leave", icon: DoorOpen, danger: true, action: () => void leave(space) },
+    ],
+  });
+}
+
 async function leave(room: Room) {
   if (!room.invite && confirmLeave()) {
     const answer = await ask({ title: `Leave ${room.name}?`, confirm: "Leave", icon: DoorOpen, danger: true });
@@ -448,6 +466,11 @@ export function SpaceRail() {
             onPointerDown={(event) => pressed(event) && setSpaceId(space.id)}
             onClick={() => setSpaceId(space.id)}
             onKeyDown={onSpaceKey(space)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              hideTip();
+              spaceMenu(space, event.clientX, event.clientY);
+            }}
             aria-label={space.name}
             onPointerEnter={showTip(space.name)}
             onPointerLeave={hideTip}
