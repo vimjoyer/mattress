@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit",
-    "test": "node src/matrix/membership.test.ts && node src/matrix/rtc.test.ts"
+    "test": "node src/matrix/membership.test.ts && node src/matrix/rtc.test.ts && node src/matrix/register.test.ts"
   },
   "dependencies": {
     "@element-hq/element-call-embedded": "^0.29.0",

@@ -83,7 +83,8 @@
 }
 
 .server[data-status="unreachable"],
-.server[data-status="unsupported"] {
+.server[data-status="unsupported"],
+.server[data-status="closed"] {
   --status: var(--red);
 }
 
@@ -142,9 +143,8 @@
   text-align: center;
 }
 
-.login-resume button {
-  display: block;
-  margin: 0.35rem auto 0;
+.login-resume button,
+.login-switch button {
   padding: 0;
   border: 0;
   background: none;
@@ -154,8 +154,21 @@
   cursor: pointer;
 }
 
-.login-resume button:hover {
+.login-resume button {
+  display: block;
+  margin: 0.35rem auto 0;
+}
+
+.login-resume button:hover,
+.login-switch button:hover {
   text-decoration: underline;
+}
+
+.login-switch {
+  margin: -0.2rem 0 0;
+  color: var(--text-faint);
+  font-size: 0.875rem;
+  text-align: center;
 }
 
 .login-label {
@@ -165,13 +178,65 @@
   padding-left: 0.15rem;
 }
 
-.caps-hint {
+.caps-hint,
+.check-hint {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   color: var(--yellow);
   font-size: 0.78rem;
   animation: rise 0.2s var(--ease) both;
+}
+
+.check-hint {
+  color: var(--red);
+}
+
+.check-hint.good {
+  color: var(--green);
+}
+
+.signup-terms {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding-left: 0.15rem;
+  color: var(--text-soft);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.signup-terms input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+}
+
+.signup-terms a {
+  color: var(--blue);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.signup-terms a:hover {
+  text-decoration: underline;
+}
+
+.signup-step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding-left: 0.15rem;
+  color: var(--text-faint);
+  font-size: 0.875rem;
+}
+
+.signup-step svg {
+  flex: none;
 }
 
 .login-input {
@@ -255,7 +320,8 @@
 @media (prefers-reduced-motion: reduce) {
   .login-card,
   .login-card > *,
-  .caps-hint {
+  .caps-hint,
+  .check-hint {
     animation: none;
   }
 }

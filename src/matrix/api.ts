@@ -26,21 +26,40 @@ export class MatrixError extends Error {
   }
 }
 
+export type RegistrationFlow = { stages: string[] };
+
+export type Registration = {
+  session?: string;
+  flows: RegistrationFlow[];
+  params: Record<string, unknown>;
+  completed: string[];
+  errcode?: string;
+  error?: string;
+};
+
+type LoginResult = {
+  user_id: string;
+  device_id: string;
+  access_token: string;
+  refresh_token?: string;
+};
+
+const matrixError = (response: Response, body: Record<string, unknown>) =>
+  new MatrixError(
+    response.status,
+    typeof body.errcode === "string" ? body.errcode : "M_UNKNOWN",
+    typeof body.error === "string" ? body.error : response.statusText,
+    typeof body.retry_after_ms === "number" ? body.retry_after_ms : undefined,
+    body.soft_logout === true,
+  );
+
 export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(url, {
     ...init,
     headers: { "Content-Type": "application/json", ...init.headers },
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new MatrixError(
-      response.status,
-      body.errcode ?? "M_UNKNOWN",
-      body.error ?? response.statusText,
-      body.retry_after_ms,
-      body.soft_logout === true,
-    );
-  }
+  if (!response.ok) throw matrixError(response, body);
   return body as T;
 }
 
@@ -77,12 +96,7 @@ export async function login(
   password: string,
   deviceId?: string,
 ): Promise<Session> {
-  const result = await request<{
-    user_id: string;
-    device_id: string;
-    access_token: string;
-    refresh_token?: string;
-  }>(`${homeserver}/_matrix/client/v3/login`, {
+  const result = await request<LoginResult>(`${homeserver}/_matrix/client/v3/login`, {
     method: "POST",
     body: JSON.stringify({
       type: "m.login.password",
@@ -93,14 +107,41 @@ export async function login(
       refresh_token: true,
     }),
   });
-  return {
-    homeserver,
-    userId: result.user_id,
-    deviceId: result.device_id,
-    accessToken: result.access_token,
-    refreshToken: result.refresh_token,
-  };
+  return toSession(homeserver, result);
 }
+
+const toSession = (homeserver: string, result: LoginResult): Session => ({
+  homeserver,
+  userId: result.user_id,
+  deviceId: result.device_id,
+  accessToken: result.access_token,
+  refreshToken: result.refresh_token,
+});
+
+export async function register(homeserver: string, body: Record<string, unknown>): Promise<Session | Registration> {
+  const response = await fetch(`${homeserver}/_matrix/client/v3/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (response.status === 401 && Array.isArray(result.flows)) return { params: {}, completed: [], ...result };
+  if (!response.ok) throw matrixError(response, result);
+  return toSession(homeserver, result);
+}
+
+export const usernameAvailable = (homeserver: string, username: string) =>
+  request<{ available: boolean }>(
+    `${homeserver}/_matrix/client/v3/register/available?username=${encodeURIComponent(username)}`,
+  ).then((result) => result.available);
+
+export const registrationTokenValid = (homeserver: string, token: string) =>
+  request<{ valid: boolean }>(
+    `${homeserver}/_matrix/client/v1/register/m.login.registration_token/validity?token=${encodeURIComponent(token)}`,
+  ).then((result) => result.valid);
+
+export const authFallback = (homeserver: string, stage: string, session: string) =>
+  `${homeserver}/_matrix/client/v3/auth/${encodeURIComponent(stage)}/fallback/web?session=${encodeURIComponent(session)}`;
 
 export async function refreshSession(session: Session): Promise<Session> {
   const result = await request<{ access_token: string; refresh_token?: string }>(
