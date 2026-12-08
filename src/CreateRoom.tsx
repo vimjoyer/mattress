@@ -5,7 +5,7 @@ import { errorText } from "./controls";
 import { showDialog } from "./dialog";
 import { createRoom } from "./matrix/client";
 import { session } from "./matrix/session";
-import { goToRoom, setSpaceId } from "./nav";
+import { goToRoom } from "./nav";
 import "./Rooms.css";
 
 const slug = (name: string) =>
@@ -52,8 +52,7 @@ function CreateForm(props: { space: boolean; parent?: string; close: () => void 
         parent: props.parent,
       });
       props.close();
-      if (props.space) setSpaceId(roomId);
-      else goToRoom(roomId);
+      goToRoom(roomId);
     } catch (failure) {
       setError(errorText(failure));
       setBusy(false);

@@ -7,7 +7,7 @@ import { publicRooms, type PublicRoom } from "./matrix/actions";
 import { joinAddress, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import { Modal } from "./Modal";
-import { goToRoom, setSpaceId } from "./nav";
+import { goToRoom } from "./nav";
 import { EmojiText } from "./Twemoji";
 import "./Rooms.css";
 
@@ -19,14 +19,13 @@ const nameOf = (room: PublicRoom) => room.name || room.canonical_alias || room.r
 
 const count = new Intl.NumberFormat(undefined, { notation: "compact" });
 
-function JoinButton(props: { target: string; via: string[]; roomId?: string; space?: boolean; onDone: () => void }) {
+function JoinButton(props: { target: string; via: string[]; roomId?: string; onDone: () => void }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string>();
   const joined = () => !!props.roomId && !!state.rooms[props.roomId] && !state.rooms[props.roomId]!.invite;
   const open = (roomId: string) => {
     props.onDone();
-    if (props.space) setSpaceId(roomId);
-    else goToRoom(roomId);
+    goToRoom(roomId);
   };
   const join = () => {
     if (joined()) return open(props.roomId!);
@@ -166,7 +165,6 @@ function Explorer(props: { close: () => void }) {
                   target={room.canonical_alias ?? room.room_id}
                   via={target() ? [target()!] : []}
                   roomId={room.room_id}
-                  space={room.room_type === "m.space"}
                   onDone={props.close}
                 />
               </div>

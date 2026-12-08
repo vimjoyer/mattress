@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { state } from "./matrix/client";
 
 const lastRoomKey = "mattress.room";
 
@@ -99,6 +100,7 @@ export { roomId, setSpaceId, spaceId };
 export const roomHref = (id: string) => `#${encodeURIComponent(id)}`;
 
 export function goToRoom(id: string | undefined) {
+  if (id && state.rooms[id]?.space) return setSpaceId(id);
   if (id === roomId()) return;
   closeTransients();
   afterHistory(() => {
