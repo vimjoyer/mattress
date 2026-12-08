@@ -41,9 +41,11 @@ import {
   resolveServer,
   usernameAvailable,
   type Registration,
+  type Server,
   type Session,
 } from "./matrix/api";
 import { clearCryptoStore } from "./matrix/cache";
+import { finishOAuth, startOAuth, takeCallback } from "./matrix/oauth";
 import {
   dummyStage,
   emailStage,
@@ -175,6 +177,8 @@ type Inbox = { address: string; resend: () => Promise<void>; back: () => void };
 
 const Optional = () => <span class="optional-hint">Optional</span>;
 
+const creates = (info: Server) => !!info.oauth?.prompt_values_supported?.includes("create");
+
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function Login() {
@@ -185,7 +189,7 @@ export function Login() {
   const [passwordVisible, setPasswordVisible] = createSignal(false);
   const [capsLock, setCapsLock] = createSignal(false);
   const [error, setError] = createSignal<string>();
-  const [busy, setBusy] = createSignal(false);
+  const [busy, setBusy] = createSignal<"form" | "oauth">();
   const [signingUp, setSigningUp] = createSignal(false);
   const [usernameInput, setUsernameInput] = createSignal("");
   const [confirm, setConfirm] = createSignal("");
@@ -211,9 +215,10 @@ export function Login() {
     signingUp() ? chosenServer() : (resuming()?.homeserver ?? identity().server ?? chosenServer());
   const settledServer = debounced(server, 350);
   const [serverInfo] = createResource(settledServer, resolveServer);
+  const ready = () => (serverInfo.state === "ready" && settledServer() === server() ? serverInfo() : undefined);
   const homeserver = () => {
-    const info = serverInfo.state === "ready" && settledServer() === server() ? serverInfo() : undefined;
-    return info?.password && info.slidingSync ? info.homeserver : undefined;
+    const info = ready();
+    return info && (info.password || info.oauth) && info.slidingSync ? info.homeserver : undefined;
   };
 
   const [registration] = createResource(
@@ -221,6 +226,12 @@ export function Login() {
     (base) => register(base, {}).then((step) => ("flows" in step ? step : undefined)),
   );
   const flows = () => (registration.state === "ready" ? usableFlows(registration()?.flows ?? []) : []);
+  const viaOAuth = (info = ready()) =>
+    !!info?.oauth && (signingUp() ? creates(info) && !(registration.state === "ready" && flows().length) : !info.password);
+  const alsoOAuth = () => {
+    const info = ready();
+    return !!info?.oauth && !viaOAuth() && (!signingUp() || creates(info));
+  };
   const filled = () => ({ token: !!token().trim(), email: !!email().trim() });
   const flow = () => pickFlow(flows(), filled());
   const needs = (stage: string) => !!flow()?.stages.includes(stage);
@@ -241,9 +252,10 @@ export function Login() {
   const status = () => {
     if (server() !== settledServer() || serverInfo.loading) return "checking";
     if (serverInfo.state === "errored") return "unreachable";
-    if (serverInfo.state === "ready" && !serverInfo().password) return "unsupported";
+    if (serverInfo.state === "ready" && !serverInfo().password && !serverInfo().oauth) return "unsupported";
     if (serverInfo.state === "ready" && !serverInfo().slidingSync) return "outdated";
     if (signingUp() && registration.loading) return "checking";
+    if (viaOAuth()) return "ready";
     if (signingUp() && !flow()) return "closed";
     return "ready";
   };
@@ -287,30 +299,59 @@ export function Login() {
     );
   };
 
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
+  const attempt = async (kind: "form" | "oauth", action: () => Promise<void>) => {
     if (busy()) return;
-    setBusy(true);
+    setBusy(kind);
     setError();
     try {
-      const info =
-        serverInfo.state === "ready" && settledServer() === server()
-          ? serverInfo()
-          : await resolveServer(server());
-      if (!info.password) throw new Error(`${server()} needs browser sign-in`);
-      if (!info.slidingSync) throw new Error(`${server()} doesn't support Sliding Sync`);
+      await action();
+    } catch (failure) {
+      setBusy();
+      if (failure instanceof DOMException && failure.name === "AbortError") return;
+      fail(signingUp() ? describeSignupFailure(failure) : describeFailure(failure));
+    }
+  };
+
+  const usable = async () => {
+    const info = ready() ?? (await resolveServer(server()));
+    if (!info.password && !info.oauth) throw new Error(`${server()} needs browser sign-in`);
+    if (!info.slidingSync) throw new Error(`${server()} doesn't support Sliding Sync`);
+    return info;
+  };
+
+  const redirect = (info: Server) =>
+    startOAuth({
+      server: server(),
+      homeserver: info.homeserver,
+      metadata: info.oauth!,
+      create: signingUp() && creates(info),
+      deviceId: resuming()?.deviceId,
+    });
+
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    void attempt(viaOAuth() ? "oauth" : "form", async () => {
+      const info = await usable();
+      if (viaOAuth(info)) return redirect(info);
       saveSession(
         signingUp()
           ? await createAccount(info.homeserver)
           : await login(info.homeserver, identity().user, password(), resuming()?.deviceId),
       );
-    } catch (failure) {
-      if (failure instanceof DOMException && failure.name === "AbortError") return;
-      fail(signingUp() ? describeSignupFailure(failure) : describeFailure(failure));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
+
+  const continueOAuth = () => attempt("oauth", async () => redirect(await usable()));
+
+  onMount(() => {
+    const returned = takeCallback();
+    if (!returned) return;
+    if (returned.pending) {
+      setChosenServer(returned.pending.server);
+      setSigningUp(returned.pending.create);
+    }
+    void attempt("oauth", async () => saveSession(await finishOAuth(returned)));
+  });
 
   const stageAuth = async (base: string, stage: string, session: string) => {
     if (stage === tokenStage) return { type: stage, token: token().trim(), session };
@@ -418,6 +459,7 @@ export function Login() {
   const commitServer = (value: string) => {
     const next = value.trim();
     if (next) setChosenServer(next);
+    if (next && identity().server) setIdentityInput(identity().user);
     setEditingServer(false);
   };
 
@@ -495,7 +537,7 @@ export function Login() {
                 }}
               />
             </Show>
-            <Show when={(signingUp() || !identity().server) && !editingServer()}>
+            <Show when={(signingUp() || !identity().server || viaOAuth()) && !editingServer()}>
               <button
                 class="server-change"
                 type="button"
@@ -522,110 +564,71 @@ export function Login() {
             </Match>
           </Switch>
 
-          <Show
-            when={signingUp()}
-            fallback={
+          <Show when={!viaOAuth()}>
+            <Show
+              when={signingUp()}
+              fallback={
+                <label class="field">
+                  <span class="login-label">Username</span>
+                  <div class="login-input">
+                    <AtSign size={18} class="input-icon" />
+                    <input
+                      value={identityInput()}
+                      onInput={(event) => {
+                        setIdentityInput(event.currentTarget.value);
+                        backdrop?.ping();
+                      }}
+                      placeholder="alice or @alice:example.org"
+                      autocomplete="username"
+                      autocapitalize="off"
+                      spellcheck={false}
+                      autofocus
+                      required
+                    />
+                  </div>
+                </label>
+              }
+            >
               <label class="field">
-                <span class="login-label">Username</span>
+                <span class="login-label">
+                  Username
+                  <Show when={usernameCheck()}>
+                    {(check) => (
+                      <span class="check-hint" classList={{ good: check() === "available" }}>
+                        <Show when={check() === "available"} fallback={<CircleAlert size={14} />}>
+                          <Check size={14} />
+                        </Show>
+                        {usernameHints[check()]}
+                      </span>
+                    )}
+                  </Show>
+                </span>
                 <div class="login-input">
                   <AtSign size={18} class="input-icon" />
                   <input
-                    value={identityInput()}
+                    value={usernameInput()}
                     onInput={(event) => {
-                      setIdentityInput(event.currentTarget.value);
+                      setUsernameInput(event.currentTarget.value);
                       backdrop?.ping();
                     }}
-                    placeholder="alice or @alice:example.org"
+                    placeholder="alice"
                     autocomplete="username"
                     autocapitalize="off"
                     spellcheck={false}
-                    autofocus
+                    ref={(input) => queueMicrotask(() => input.focus())}
                     required
                   />
                 </div>
               </label>
-            }
-          >
+            </Show>
+
             <label class="field">
               <span class="login-label">
-                Username
-                <Show when={usernameCheck()}>
-                  {(check) => (
-                    <span class="check-hint" classList={{ good: check() === "available" }}>
-                      <Show when={check() === "available"} fallback={<CircleAlert size={14} />}>
-                        <Check size={14} />
-                      </Show>
-                      {usernameHints[check()]}
-                    </span>
-                  )}
-                </Show>
-              </span>
-              <div class="login-input">
-                <AtSign size={18} class="input-icon" />
-                <input
-                  value={usernameInput()}
-                  onInput={(event) => {
-                    setUsernameInput(event.currentTarget.value);
-                    backdrop?.ping();
-                  }}
-                  placeholder="alice"
-                  autocomplete="username"
-                  autocapitalize="off"
-                  spellcheck={false}
-                  ref={(input) => queueMicrotask(() => input.focus())}
-                  required
-                />
-              </div>
-            </label>
-          </Show>
-
-          <label class="field">
-            <span class="login-label">
-              Password
-              <Show when={capsLock()}>
-                <span class="caps-hint">
-                  <ArrowBigUp size={14} />
-                  Caps Lock is on
-                </span>
-              </Show>
-            </span>
-            <div class="login-input">
-              <KeyRound size={18} class="input-icon" />
-              <input
-                type={passwordVisible() ? "text" : "password"}
-                value={password()}
-                onInput={(event) => {
-                  setPassword(event.currentTarget.value);
-                  backdrop?.ping();
-                }}
-                onKeyDown={(event) => setCapsLock(event.getModifierState("CapsLock"))}
-                onKeyUp={(event) => setCapsLock(event.getModifierState("CapsLock"))}
-                onBlur={() => setCapsLock(false)}
-                autocomplete={signingUp() ? "new-password" : "current-password"}
-                required
-              />
-              <button
-                class="input-action"
-                type="button"
-                aria-label={passwordVisible() ? "Hide password" : "Show password"}
-                aria-pressed={passwordVisible()}
-                onClick={() => setPasswordVisible((visible) => !visible)}
-              >
-                <Show when={passwordVisible()} fallback={<Eye size={18} />}>
-                  <EyeOff size={18} />
-                </Show>
-              </button>
-            </div>
-          </label>
-
-          <Show when={signingUp()}>
-            <label class="field">
-              <span class="login-label">
-                Confirm password
-                <Show when={mismatch()}>
-                  <span class="check-hint">
-                    <CircleAlert size={14} />
-                    Doesn't match
+                Password
+                <Show when={capsLock()}>
+                  <span class="caps-hint">
+                    <ArrowBigUp size={14} />
+                    Caps Lock is on
                   </span>
                 </Show>
               </span>
@@ -633,112 +636,153 @@ export function Login() {
                 <KeyRound size={18} class="input-icon" />
                 <input
                   type={passwordVisible() ? "text" : "password"}
-                  value={confirm()}
+                  value={password()}
                   onInput={(event) => {
-                    setConfirm(event.currentTarget.value);
+                    setPassword(event.currentTarget.value);
                     backdrop?.ping();
                   }}
-                  autocomplete="new-password"
+                  onKeyDown={(event) => setCapsLock(event.getModifierState("CapsLock"))}
+                  onKeyUp={(event) => setCapsLock(event.getModifierState("CapsLock"))}
+                  onBlur={() => setCapsLock(false)}
+                  autocomplete={signingUp() ? "new-password" : "current-password"}
                   required
                 />
+                <button
+                  class="input-action"
+                  type="button"
+                  aria-label={passwordVisible() ? "Hide password" : "Show password"}
+                  aria-pressed={passwordVisible()}
+                  onClick={() => setPasswordVisible((visible) => !visible)}
+                >
+                  <Show when={passwordVisible()} fallback={<Eye size={18} />}>
+                    <EyeOff size={18} />
+                  </Show>
+                </button>
               </div>
             </label>
 
-            <Show when={offers(tokenStage)}>
+            <Show when={signingUp()}>
               <label class="field">
                 <span class="login-label">
-                  Registration token
-                  <Show
-                    when={tokenCheck() !== undefined}
-                    fallback={
-                      <Show when={!eitherOr() && !tokenRequired()}>
-                        <Optional />
-                      </Show>
-                    }
-                  >
-                    <span class="check-hint" classList={{ good: tokenCheck() }}>
-                      <Show when={tokenCheck()} fallback={<CircleAlert size={14} />}>
-                        <Check size={14} />
-                      </Show>
-                      {tokenCheck() ? "Valid" : "Invalid"}
+                  Confirm password
+                  <Show when={mismatch()}>
+                    <span class="check-hint">
+                      <CircleAlert size={14} />
+                      Doesn't match
                     </span>
                   </Show>
                 </span>
                 <div class="login-input">
-                  <Ticket size={18} class="input-icon" />
+                  <KeyRound size={18} class="input-icon" />
                   <input
-                    value={token()}
+                    type={passwordVisible() ? "text" : "password"}
+                    value={confirm()}
                     onInput={(event) => {
-                      setToken(event.currentTarget.value);
+                      setConfirm(event.currentTarget.value);
                       backdrop?.ping();
                     }}
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck={false}
-                    required={tokenRequired()}
+                    autocomplete="new-password"
+                    required
                   />
                 </div>
               </label>
-            </Show>
 
-            <Show when={eitherOr()}>
-              <p class="signup-or">or</p>
-            </Show>
+              <Show when={offers(tokenStage)}>
+                <label class="field">
+                  <span class="login-label">
+                    Registration token
+                    <Show
+                      when={tokenCheck() !== undefined}
+                      fallback={
+                        <Show when={!eitherOr() && !tokenRequired()}>
+                          <Optional />
+                        </Show>
+                      }
+                    >
+                      <span class="check-hint" classList={{ good: tokenCheck() }}>
+                        <Show when={tokenCheck()} fallback={<CircleAlert size={14} />}>
+                          <Check size={14} />
+                        </Show>
+                        {tokenCheck() ? "Valid" : "Invalid"}
+                      </span>
+                    </Show>
+                  </span>
+                  <div class="login-input">
+                    <Ticket size={18} class="input-icon" />
+                    <input
+                      value={token()}
+                      onInput={(event) => {
+                        setToken(event.currentTarget.value);
+                        backdrop?.ping();
+                      }}
+                      autocomplete="off"
+                      autocapitalize="off"
+                      spellcheck={false}
+                      required={tokenRequired()}
+                    />
+                  </div>
+                </label>
+              </Show>
 
-            <Show when={offers(emailStage)}>
-              <label class="field">
-                <span class="login-label">
-                  Email
-                  <Show when={!eitherOr() && !emailRequired()}>
-                    <Optional />
-                  </Show>
-                </span>
-                <div class="login-input">
-                  <Mail size={18} class="input-icon" />
-                  <input
-                    type="email"
-                    value={email()}
-                    onInput={(event) => {
-                      setEmail(event.currentTarget.value);
-                      backdrop?.ping();
-                    }}
-                    placeholder="alice@example.org"
-                    autocomplete="email"
-                    autocapitalize="off"
-                    spellcheck={false}
-                    required={emailRequired()}
-                  />
-                </div>
-              </label>
-            </Show>
+              <Show when={eitherOr()}>
+                <p class="signup-or">or</p>
+              </Show>
 
-            <Show when={needs(termsStage)}>
-              <label class="signup-terms">
-                <input type="checkbox" required />
-                <span>
-                  I accept the{" "}
-                  <For each={policies()} fallback="server's terms">
-                    {(policy, index) => (
-                      <>
-                        {index() === 0 ? "" : index() === policies().length - 1 ? " and " : ", "}
-                        <a href={policy.url} target="_blank" rel="noreferrer">
-                          {policy.name}
-                        </a>
-                      </>
-                    )}
-                  </For>
-                </span>
-              </label>
-            </Show>
+              <Show when={offers(emailStage)}>
+                <label class="field">
+                  <span class="login-label">
+                    Email
+                    <Show when={!eitherOr() && !emailRequired()}>
+                      <Optional />
+                    </Show>
+                  </span>
+                  <div class="login-input">
+                    <Mail size={18} class="input-icon" />
+                    <input
+                      type="email"
+                      value={email()}
+                      onInput={(event) => {
+                        setEmail(event.currentTarget.value);
+                        backdrop?.ping();
+                      }}
+                      placeholder="alice@example.org"
+                      autocomplete="email"
+                      autocapitalize="off"
+                      spellcheck={false}
+                      required={emailRequired()}
+                    />
+                  </div>
+                </label>
+              </Show>
 
-            <For each={extraStages()}>
-              {(stage) => (
-                <p class="signup-step">
-                  <ExternalLink size={16} />
-                  {stageName(stage)} opens in a new window
-                </p>
-              )}
-            </For>
+              <Show when={needs(termsStage)}>
+                <label class="signup-terms">
+                  <input type="checkbox" required />
+                  <span>
+                    I accept the{" "}
+                    <For each={policies()} fallback="server's terms">
+                      {(policy, index) => (
+                        <>
+                          {index() === 0 ? "" : index() === policies().length - 1 ? " and " : ", "}
+                          <a href={policy.url} target="_blank" rel="noreferrer">
+                            {policy.name}
+                          </a>
+                        </>
+                      )}
+                    </For>
+                  </span>
+                </label>
+              </Show>
+
+              <For each={extraStages()}>
+                {(stage) => (
+                  <p class="signup-step">
+                    <ExternalLink size={16} />
+                    {stageName(stage)} opens in a new window
+                  </p>
+                )}
+              </For>
+            </Show>
           </Show>
         </Show>
 
@@ -777,13 +821,34 @@ export function Login() {
           <button
             class="button primary login-submit"
             type="submit"
-            disabled={busy() || ["unreachable", "unsupported", "outdated", "closed"].includes(status())}
+            disabled={!!busy() || ["unreachable", "unsupported", "outdated", "closed"].includes(status())}
           >
-            <Show when={busy()} fallback={signingUp() ? <UserPlus size={18} /> : <LogIn size={18} />}>
+            <Show
+              when={busy() === (viaOAuth() ? "oauth" : "form")}
+              fallback={signingUp() ? <UserPlus size={18} /> : viaOAuth() ? <Globe size={18} /> : <LogIn size={18} />}
+            >
               <LoaderCircle size={18} class="spin" />
             </Show>
-            {signingUp() ? (busy() ? "Creating account" : "Create account") : busy() ? "Signing in" : "Sign in"}
+            {viaOAuth()
+              ? `Continue ${signingUp() ? "to" : "with"} ${server()}`
+              : signingUp()
+                ? busy() === "form"
+                  ? "Creating account"
+                  : "Create account"
+                : busy() === "form"
+                  ? "Signing in"
+                  : "Sign in"}
           </button>
+
+          <Show when={alsoOAuth()}>
+            <p class="signup-or">or</p>
+            <button class="button login-submit" type="button" disabled={!!busy()} onClick={continueOAuth}>
+              <Show when={busy() === "oauth"} fallback={<Globe size={18} />}>
+                <LoaderCircle size={18} class="spin" />
+              </Show>
+              Continue {signingUp() ? "to" : "with"} {server()}
+            </button>
+          </Show>
 
           <p class="login-switch">
             <Show
