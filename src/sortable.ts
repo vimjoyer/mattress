@@ -1,10 +1,13 @@
 type Options = {
   item: string;
   handle?: string;
+  hold?: boolean;
   onDrop: (from: number, to: number) => void;
 };
 
 const threshold = 5;
+const slop = 10;
+const holdDelay = 400;
 
 export function sortable(container: HTMLElement, options: Options) {
   const onPointerDown = (start: PointerEvent) => {
@@ -24,16 +27,25 @@ export function sortable(container: HTMLElement, options: Options) {
     const middle = (index: number) => rects[index]!.top + rects[index]!.height / 2;
     const minimum = rects[0]!.top - rects[from]!.top;
     const maximum = rects.at(-1)!.bottom - rects[from]!.bottom;
+    const held = options.hold && start.pointerType === "touch";
     let to = from;
     let dragging = false;
+
+    const begin = () => {
+      dragging = true;
+      container.classList.add("sorting");
+      item.classList.add("dragging");
+      if (held) navigator.vibrate?.(10);
+    };
+
+    const timer = held ? setTimeout(begin, holdDelay) : undefined;
 
     const onMove = (event: PointerEvent) => {
       const offset = Math.min(maximum, Math.max(minimum, event.clientY - start.clientY));
       if (!dragging) {
-        if (Math.abs(event.clientY - start.clientY) < threshold) return;
-        dragging = true;
-        container.classList.add("sorting");
-        item.classList.add("dragging");
+        if (held && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > slop) return onUp();
+        if (held || Math.abs(event.clientY - start.clientY) < threshold) return;
+        begin();
       }
       const top = rects[from]!.top + offset;
       const bottom = rects[from]!.bottom + offset;
@@ -46,10 +58,19 @@ export function sortable(container: HTMLElement, options: Options) {
       });
     };
 
+    const onTouch = (event: Event) => {
+      if (!dragging) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
     const onUp = () => {
+      clearTimeout(timer);
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
       removeEventListener("pointercancel", onUp);
+      container.removeEventListener("touchmove", onTouch);
+      container.removeEventListener("contextmenu", onTouch);
       if (!dragging) return;
       const swallow = (event: MouseEvent) => event.preventDefault();
       addEventListener("click", swallow, { capture: true, once: true });
@@ -63,6 +84,9 @@ export function sortable(container: HTMLElement, options: Options) {
     addEventListener("pointermove", onMove);
     addEventListener("pointerup", onUp);
     addEventListener("pointercancel", onUp);
+    if (!held) return;
+    container.addEventListener("touchmove", onTouch, { passive: false });
+    container.addEventListener("contextmenu", onTouch);
   };
 
   container.addEventListener("pointerdown", onPointerDown);

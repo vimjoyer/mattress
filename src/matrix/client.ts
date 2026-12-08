@@ -430,6 +430,11 @@ export function pinRoom(roomId: string, order: number | undefined) {
   command({ type: "pin", roomId, order });
 }
 
+export function orderSpaces(changes: { id: string; order: string }[]) {
+  batch(() => changes.forEach(({ id, order }) => setState("rooms", id, "spaceOrder", order)));
+  return Promise.all(changes.map(({ id, order }) => call("setSpaceOrder", id, order)));
+}
+
 let mentionsFrom: string | undefined;
 
 export function loadMentions(more = false) {

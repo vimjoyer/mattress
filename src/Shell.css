@@ -52,6 +52,9 @@
   background: none;
   color: var(--text-soft);
   cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .rail-item.home {
@@ -225,6 +228,16 @@
 .room-item.dragging {
   background: var(--surface-raised);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+.rail-item.dragging {
+  scale: 1.08;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+.rail-item.dragging::before,
+.rail.sorting .rail-tooltip {
+  display: none;
 }
 
 .room-section.dragging {
