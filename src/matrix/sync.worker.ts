@@ -373,6 +373,38 @@ function updateMembers(roomId: string, events: RawEvent[]) {
   touch("members", roomId);
 }
 
+function fillMembers(roomId: string, events: RawEvent[]) {
+  const known = members.get(roomId);
+  const latest = new Map<string, RawEvent>();
+  for (const event of events) {
+    if (event.type !== "m.room.member" || !event.state_key || known?.has(event.state_key)) continue;
+    const seen = latest.get(event.state_key);
+    if (!seen || (event.origin_server_ts ?? 0) > (seen.origin_server_ts ?? 0)) latest.set(event.state_key, event);
+  }
+  updateMembers(roomId, [...latest.values()]);
+}
+
+const senderLookups = new Set<string>();
+
+async function loadSenders(roomId: string, events: { sender: string }[]) {
+  const known = members.get(roomId);
+  const missing = [...new Set(events.map((event) => event.sender))].filter(
+    (userId) => !known?.has(userId) && !senderLookups.has(`${roomId} ${userId}`),
+  );
+  for (const userId of missing) senderLookups.add(`${roomId} ${userId}`);
+  for (let index = 0; index < missing.length; index += 8) {
+    const found = await Promise.all(
+      missing.slice(index, index + 8).map((userId) =>
+        api<Profile>(`/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.member/${encode(userId)}`).then(
+          (profile) => memberEvent(userId, profile),
+          () => undefined,
+        ),
+      ),
+    );
+    updateMembers(roomId, found.filter((event) => event !== undefined));
+  }
+}
+
 function later(roomId: string, next: Receipt, current: Receipt | undefined) {
   if (!current) return true;
   const [from, to] = [position(roomId, current.eventId), position(roomId, next.eventId)];
@@ -790,6 +822,7 @@ function handleSync(response: SyncResponse, seen: Set<string>) {
   for (const decide of decided) decide();
   applyTyping(response.extensions?.typing?.rooms ?? {});
   if (changed.length || removed.length) publish(changed.map((id) => buildRoom(id, roomStates.get(id)!)), removed);
+  if (openRoom && response.rooms?.[openRoom]) void loadSenders(openRoom, timelines.get(openRoom)?.events ?? []);
 }
 
 function pruneUnseen(seen: Set<string>) {
@@ -920,7 +953,8 @@ async function messages(roomId: string, from: string | undefined, dir: "b" | "f"
   const response = await api<{ chunk: RawEvent[]; state?: RawEvent[]; end?: string }>(
     `/_matrix/client/v3/rooms/${encode(roomId)}/messages?${query}`,
   );
-  updateMembers(roomId, [...(response.state ?? []), ...response.chunk]);
+  fillMembers(roomId, [...(response.state ?? []), ...response.chunk]);
+  void loadSenders(roomId, response.chunk);
   return { ...response, chunk: await decrypted(roomId, response.chunk) };
 }
 
@@ -971,7 +1005,8 @@ async function loadContext(roomId: string, eventId: string): Promise<HistoryOp> 
     end?: string;
   }>(`/_matrix/client/v3/rooms/${encode(roomId)}/context/${encode(eventId)}?${query}`);
   const raw = [...(response.events_before ?? []).reverse(), response.event, ...(response.events_after ?? [])];
-  updateMembers(roomId, [...(response.state ?? []), ...raw]);
+  fillMembers(roomId, [...(response.state ?? []), ...raw]);
+  void loadSenders(roomId, raw);
   const events = await decrypted(roomId, raw);
   return {
     mode: "reset",
@@ -1032,7 +1067,8 @@ async function loadThread(roomId: string, rootId: string) {
     chunk.push(...response.chunk);
     from = response.next_batch === from ? undefined : response.next_batch;
   } while (from);
-  updateMembers(roomId, chunk);
+  fillMembers(roomId, chunk);
+  void loadSenders(roomId, chunk);
   const events = await decrypted(roomId, chunk);
   post({ type: "thread", roomId, rootId, events: events.map(normalize).reverse() });
 }
@@ -1505,19 +1541,14 @@ async function search(generation: number, term: string, roomId?: string, from?: 
     next: events.next_batch,
     items: results.map(({ result }) => ({ roomId: result.room_id, event: normalize(result) })),
   });
-  const missing = new Set(
-    results
-      .filter(({ result }) => !members.get(result.room_id)?.has(result.sender))
-      .map(({ result }) => `${result.room_id} ${result.sender}`),
-  );
+  const roomIds = new Set(results.map(({ result }) => result.room_id));
   await Promise.all(
-    [...missing].map(async (key) => {
-      const [roomId, userId] = key.split(" ") as [string, string];
-      const profile = await api<Profile>(
-        `/_matrix/client/v3/rooms/${encode(roomId)}/state/m.room.member/${encode(userId)}`,
-      ).catch(() => undefined);
-      if (profile) updateMembers(roomId, [memberEvent(userId, profile)]);
-    }),
+    [...roomIds].map((roomId) =>
+      loadSenders(
+        roomId,
+        results.filter(({ result }) => result.room_id === roomId).map(({ result }) => result),
+      ),
+    ),
   );
 }
 
