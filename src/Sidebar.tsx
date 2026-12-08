@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, LoaderCircle, Palette, Phone, Pin, PinOff, Plus, Search, Settings, UserPlus, Volume2, WifiOff } from "lucide-solid";
+import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, ListPlus, LoaderCircle, Palette, Phone, Pin, PinOff, Plus, Search, Settings, UserPlus, Volume2, WifiOff } from "lucide-solid";
+import { openAddRooms } from "./AddRooms";
 import { Avatar } from "./Avatar";
 import { CallBar, CallPeople, startCall } from "./Call";
 import { roomLink } from "./complete";
@@ -16,6 +17,7 @@ import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { NotificationBanner } from "./NotificationBanner";
 import { PaneHandle, sidebarPane } from "./panes";
 import { openInvite, openStartChat } from "./People";
+import { canSendState } from "./Profile";
 import { StatusPanel } from "./Presence";
 import { compactRoomList, confirmLeave, developerMode, dmSort, openOnPress, roomAvatars, unreadStyle } from "./settings";
 import { openRoomSettings, openSettings } from "./SettingsHost";
@@ -168,6 +170,8 @@ function RoomItem(props: { room: Room }) {
 
 type SectionId = "invites" | "pinned" | "dms" | "rooms";
 
+type SectionAction = { label: string; run: (anchor: HTMLElement) => void };
+
 const collapsedKey = "mattress.collapsed";
 const orderKey = "mattress.sections";
 const defaultOrder: SectionId[] = ["invites", "pinned", "dms", "rooms"];
@@ -220,7 +224,7 @@ function Section(props: {
   rooms: Room[];
   movable?: boolean;
   onSort?: (from: number, to: number) => void;
-  action?: { label: string; run: () => void };
+  action?: SectionAction;
 }) {
   const isCollapsed = () => collapsed().includes(props.id);
   const unread = () => props.rooms.reduce((total, room) => total + room.unread, 0);
@@ -250,7 +254,7 @@ function Section(props: {
               class="section-action"
               aria-label={action().label}
               title={action().label}
-              onClick={() => action().run()}
+              onClick={(event) => action().run(event.currentTarget)}
             >
               <Plus size={16} />
             </button>
@@ -381,10 +385,24 @@ export function Sidebar() {
     }),
     rooms: createMemo(() => unpinned().filter((room) => !room.dm)),
   };
-  const sectionActions: Partial<Record<SectionId, { label: string; run: () => void }>> = {
-    dms: { label: "Start a chat", run: openStartChat },
-    rooms: { label: "Create a room", run: () => openCreateRoom({ space: false, parent: spaceId() }) },
+  const createRoom = () => openCreateRoom({ space: false, parent: spaceId() });
+  const addRooms = (anchor: HTMLElement) => {
+    const rect = anchor.getBoundingClientRect();
+    openMenu({
+      x: rect.left,
+      y: rect.bottom + 4,
+      items: [
+        { label: "New room", icon: Plus, action: createRoom },
+        { label: "Add existing rooms", icon: ListPlus, action: () => openAddRooms(space()!.id) },
+      ],
+    });
   };
+  const sectionActions = (): Partial<Record<SectionId, SectionAction>> => ({
+    dms: { label: "Start a chat", run: openStartChat },
+    rooms: canSendState(space(), session()?.userId ?? "", "m.space.child")
+      ? { label: "Add rooms", run: addRooms }
+      : { label: "Create a room", run: createRoom },
+  });
   const visibleSections = createMemo(() =>
     sectionOrder().filter(
       (id) => sectionRooms[id]().length || id === "rooms" || (id === "dms" && !spaceId()),
@@ -465,7 +483,7 @@ export function Sidebar() {
               rooms={sectionRooms[id]()}
               movable
               onSort={id === "pinned" ? (from, to) => movePin(pinned(), from, to) : undefined}
-              action={sectionActions[id]}
+              action={sectionActions()[id]}
             />
           )}
         </For>
