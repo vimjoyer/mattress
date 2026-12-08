@@ -206,6 +206,10 @@ export function Login() {
     onCleanup(() => backdrop?.dispose());
   });
 
+  const restored = (event: PageTransitionEvent) => event.persisted && setBusy();
+  addEventListener("pageshow", restored);
+  onCleanup(() => removeEventListener("pageshow", restored));
+
   const identity = () => parseIdentity(identityInput());
   const resuming = () => {
     const previous = expired();
@@ -227,7 +231,10 @@ export function Login() {
   );
   const flows = () => (registration.state === "ready" ? usableFlows(registration()?.flows ?? []) : []);
   const viaOAuth = (info = ready()) =>
-    !!info?.oauth && (signingUp() ? creates(info) && !(registration.state === "ready" && flows().length) : !info.password);
+    !!info?.oauth &&
+    (signingUp()
+      ? creates(info) && !(registration.state === "ready" && flows().length)
+      : !info.password || info.oauthPreferred);
   const alsoOAuth = () => {
     const info = ready();
     return !!info?.oauth && !viaOAuth() && (!signingUp() || creates(info));
@@ -350,7 +357,7 @@ export function Login() {
       setChosenServer(returned.pending.server);
       setSigningUp(returned.pending.create);
     }
-    void attempt("oauth", async () => saveSession(await finishOAuth(returned)));
+    void attempt("oauth", () => finishOAuth(returned));
   });
 
   const stageAuth = async (base: string, stage: string, session: string) => {

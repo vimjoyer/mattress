@@ -89,6 +89,7 @@ const empty = (): State => ({
 
 const [state, setState] = createStore<State>(empty());
 let worker: Worker | undefined;
+let running: Session | undefined;
 const readUpTo = new Map<string, string>();
 const accountDataWaiters = new Map<string, ((data: AccountData) => void)[]>();
 const fetched = new Set<string>();
@@ -258,6 +259,7 @@ function handle(event: WorkerEvent) {
       break;
     }
     case "session":
+      running = event.session;
       saveSession(event.session);
       break;
     case "signedOut":
@@ -273,6 +275,7 @@ export const onRtc = (listener: typeof rtcListener) => (rtcListener = listener);
 export const watchCall = (roomId: string | undefined) => command({ type: "rtc", roomId });
 
 export function startClient(session: Session) {
+  running = session;
   worker = new Worker(new URL("./sync.worker.ts", import.meta.url), { type: "module" });
   worker.onmessage = (event: MessageEvent<WorkerEvent>) => batch(() => handle(event.data));
   command({ type: "start", session });
@@ -508,6 +511,7 @@ async function signedOut(soft: boolean) {
   const current = session();
   stopClient();
   if (!current) return;
+  if (current.accessToken !== running?.accessToken) return startClient(current);
   const { homeserver, userId, deviceId } = current;
   if (soft) saveExpired({ homeserver, userId, deviceId });
   saveSession(undefined);

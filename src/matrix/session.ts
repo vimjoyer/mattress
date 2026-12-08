@@ -27,3 +27,8 @@ export function saveExpired(next: Expired | undefined) {
   store(expiredKey, next);
   setExpired(next);
 }
+
+addEventListener("storage", (event: StorageEvent) => {
+  if (event.key === storageKey) setSession(load<Session>(storageKey));
+  if (event.key === expiredKey) setExpired(load<Expired>(expiredKey));
+});

@@ -17,6 +17,7 @@ export type AuthMetadata = {
   registration_endpoint?: string;
   revocation_endpoint?: string;
   prompt_values_supported?: string[];
+  scopes_supported?: string[];
 };
 
 export type Expired = Pick<Session, "homeserver" | "userId" | "deviceId">;
@@ -25,6 +26,7 @@ export type Server = {
   homeserver: string;
   password: boolean;
   oauth?: AuthMetadata;
+  oauthPreferred: boolean;
   slidingSync: boolean;
 };
 
@@ -51,7 +53,7 @@ export type Registration = {
   error?: string;
 };
 
-type Tokens = {
+export type Tokens = {
   access_token: string;
   refresh_token?: string;
   expires_in_ms?: number;
@@ -103,10 +105,20 @@ const authMetadata = (homeserver: string) =>
       () => undefined,
     );
 
+type LoginFlow = {
+  type: string;
+  oauth_aware_preferred?: boolean;
+  "org.matrix.msc3824.delegated_oidc_compatibility"?: boolean;
+};
+
+const preferred = (flow: LoginFlow) =>
+  flow.type === "m.login.sso" &&
+  !!(flow.oauth_aware_preferred ?? flow["org.matrix.msc3824.delegated_oidc_compatibility"]);
+
 export async function resolveServer(server: string): Promise<Server> {
   const homeserver = await discoverHomeserver(server);
   const [login, versions, oauth] = await Promise.all([
-    request<{ flows: { type: string }[] }>(`${homeserver}/_matrix/client/v3/login`).catch((failure: unknown) => ({
+    request<{ flows: LoginFlow[] }>(`${homeserver}/_matrix/client/v3/login`).catch((failure: unknown) => ({
       failure,
     })),
     request<{ unstable_features?: Record<string, boolean> }>(`${homeserver}/_matrix/client/versions`).catch(() => undefined),
@@ -117,6 +129,7 @@ export async function resolveServer(server: string): Promise<Server> {
     homeserver,
     password: "flows" in login && login.flows.some((flow) => flow.type === "m.login.password"),
     oauth,
+    oauthPreferred: "flows" in login && login.flows.some(preferred),
     slidingSync: !versions || versions.unstable_features?.["org.matrix.simplified_msc3575"] === true,
   };
 }
@@ -194,13 +207,15 @@ const grant = (url: string, params: Record<string, string>) =>
     ({ expires_in, ...tokens }): Tokens => ({ ...tokens, expires_in_ms: expires_in && expires_in * 1000 }),
   );
 
+export const oauthTokens = (oauth: OAuth, params: Record<string, string>) =>
+  grant(oauth.tokenEndpoint, { ...params, client_id: oauth.clientId });
+
 export async function oauthSession(
   homeserver: string,
   oauth: OAuth,
-  params: Record<string, string>,
+  tokens: Tokens,
   deviceId: string,
 ): Promise<Session> {
-  const tokens = await grant(oauth.tokenEndpoint, { ...params, client_id: oauth.clientId });
   const whoami = await request<{ user_id: string; device_id?: string }>(
     `${homeserver}/_matrix/client/v3/account/whoami`,
     { headers: { Authorization: `Bearer ${tokens.access_token}` } },

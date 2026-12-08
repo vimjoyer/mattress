@@ -1,4 +1,6 @@
+import { createEffect, createRoot } from "solid-js";
 import { decryptAttachment, type EncryptedFile } from "./attachments";
+import type { Session } from "./api";
 import { session } from "./session";
 
 export type MediaSource = string | EncryptedFile;
@@ -48,6 +50,27 @@ export const thumbnailSourceOf = (info: Record<string, any> = {}): MediaSource |
       ? info.thumbnail_url
       : undefined;
 
+const renewed = (stale: string) =>
+  new Promise<Session | undefined>((resolve) =>
+    createRoot((dispose) =>
+      createEffect(() => {
+        const current = session();
+        if (current?.accessToken === stale) return;
+        dispose();
+        resolve(current);
+      }),
+    ),
+  );
+
+const bearer = (current: Session) => ({ headers: { Authorization: `Bearer ${current.accessToken}` } });
+
+async function authedFetch(url: string, current: Session) {
+  const response = await fetch(url, bearer(current));
+  if (response.status !== 401) return response;
+  const next = await renewed(current.accessToken);
+  return next ? fetch(url, bearer(next)) : response;
+}
+
 function cached(key: string, load: () => Promise<Blob | undefined>) {
   const known = cache.get(key);
   if (known) {
@@ -82,7 +105,7 @@ export function mediaUrl(
       size && !encrypted
         ? `${base}/thumbnail/${server}/${id}?width=${size}&height=${size}&method=${method}${flag}`
         : `${base}/download/${server}/${id}`;
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${current.accessToken}` } });
+    const response = await authedFetch(url, current);
     const blob = response.ok ? await response.blob() : undefined;
     return blob && encrypted
       ? new Blob([await decryptAttachment(await blob.arrayBuffer(), source)], { type: source.mimetype ?? "" })

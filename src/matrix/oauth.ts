@@ -1,4 +1,5 @@
-import { type AuthMetadata, type OAuth, oauthSession, request, type Session } from "./api";
+import { type AuthMetadata, type OAuth, oauthSession, oauthTokens, request, type Tokens } from "./api";
+import { saveSession } from "./session";
 
 const clientsKey = "mattress.oauthClients";
 const pendingKey = "mattress.oauth";
@@ -12,6 +13,7 @@ type Pending = {
   redirectUri: string;
   create: boolean;
   oauth: OAuth;
+  tokens?: Tokens;
 };
 
 type Callback = { params: URLSearchParams; pending?: Pending };
@@ -25,6 +27,13 @@ const base64url = (bytes: Uint8Array) =>
 const randomBytes = (size: number) => crypto.getRandomValues(new Uint8Array(size));
 
 const newDeviceId = () => Array.from(randomBytes(10), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
+
+const scopes = (metadata: AuthMetadata, deviceId: string) => {
+  const prefix = metadata.scopes_supported?.includes("urn:matrix:client:api:*")
+    ? "urn:matrix:client"
+    : "urn:matrix:org.matrix.msc2967.client";
+  return `${prefix}:api:* ${prefix}:device:${deviceId}`;
+};
 
 const challenge = async (verifier: string) =>
   base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
@@ -79,7 +88,7 @@ export async function startOAuth(options: {
     response_mode: "query",
     client_id: pending.oauth.clientId,
     redirect_uri: redirectUri,
-    scope: `urn:matrix:org.matrix.msc2967.client:api:* urn:matrix:org.matrix.msc2967.client:device:${deviceId}`,
+    scope: scopes(metadata, deviceId),
     state: pending.state,
     code_challenge: await challenge(pending.verifier),
     code_challenge_method: "S256",
@@ -93,27 +102,33 @@ function captureCallback(): Callback | undefined {
   const params = new URLSearchParams(location.search);
   if (!params.has("state") || !(params.has("code") || params.has("error"))) return undefined;
   const stored = sessionStorage.getItem(pendingKey);
-  sessionStorage.removeItem(pendingKey);
-  history.replaceState(history.state, "", location.pathname + location.hash);
   return { params, pending: stored ? (JSON.parse(stored) as Pending) : undefined };
 }
 
-export async function finishOAuth({ params, pending }: Callback): Promise<Session> {
+async function exchange({ params, pending }: Callback) {
   if (!pending || params.get("state") !== pending.state) throw new Error("This sign-in expired. Try again");
   const error = params.get("error");
   if (error === "access_denied") throw new Error(pending.create ? "Sign-up was cancelled" : "Sign-in was cancelled");
   if (error) throw new Error(params.get("error_description") ?? error);
-  return oauthSession(
-    pending.homeserver,
-    pending.oauth,
-    {
+  const tokens =
+    pending.tokens ??
+    (await oauthTokens(pending.oauth, {
       grant_type: "authorization_code",
       code: params.get("code") ?? "",
       redirect_uri: pending.redirectUri,
       code_verifier: pending.verifier,
-    },
-    pending.deviceId,
-  );
+    }));
+  sessionStorage.setItem(pendingKey, JSON.stringify({ ...pending, tokens }));
+  return oauthSession(pending.homeserver, pending.oauth, tokens, pending.deviceId);
+}
+
+export async function finishOAuth(callback: Callback) {
+  try {
+    saveSession(await exchange(callback));
+  } finally {
+    sessionStorage.removeItem(pendingKey);
+    history.replaceState(history.state, "", location.pathname + location.hash);
+  }
 }
 
 let callback = captureCallback();
