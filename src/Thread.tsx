@@ -18,7 +18,7 @@ import { fetchEvent, loadThread, markUnread, sendMessage, state } from "./matrix
 import { relations, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import { eventPreview, isMessage, nameOf, Rows, threadOf, ViewContext, type View } from "./Message";
-import { jumpToEvent } from "./Timeline";
+import { jumpToEvent, showMessage } from "./Timeline";
 import { closeOnBack } from "./nav";
 import "./Thread.css";
 
@@ -171,11 +171,9 @@ export function ThreadPanel(props: { roomId: string; rootId: string }) {
     hovered: createSelector(hoveredId),
     markUnread: () => markUnread(props.roomId),
     jumpTo: (id) => {
-      const element = scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      const element = scroller.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
       if (!element) return jumpToEvent(props.roomId, id);
-      element.scrollIntoView({ block: "center", behavior: "smooth" });
-      element.classList.remove("flash");
-      requestAnimationFrame(() => element.classList.add("flash"));
+      showMessage(element, "smooth");
     },
     thread: props.rootId,
   };

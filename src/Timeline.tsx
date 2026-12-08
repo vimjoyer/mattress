@@ -99,10 +99,23 @@ function shake(element: Element | null | undefined) {
   element.addEventListener("animationend", () => element.classList.remove("shake"), { once: true });
 }
 
-function flash(element: Element) {
-  element.classList.remove("flash");
-  requestAnimationFrame(() => element.classList.add("flash"));
-  element.addEventListener("animationend", () => element.classList.remove("flash"), { once: true });
+let unflash = () => {};
+
+export function showMessage(element: HTMLElement, behavior: ScrollBehavior = "instant") {
+  const frame = element.closest(".timeline")!.getBoundingClientRect();
+  const rect = element.getBoundingClientRect();
+  if (rect.top < frame.top || rect.bottom > frame.bottom) {
+    element.scrollIntoView({ block: "center", behavior });
+    if (behavior === "instant") requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
+  }
+  unflash();
+  void element.offsetWidth;
+  element.classList.add("flash");
+  const timer = setTimeout(() => element.classList.remove("flash"), 2000);
+  unflash = () => {
+    clearTimeout(timer);
+    element.classList.remove("flash");
+  };
 }
 
 const windowSize = 40;
@@ -344,13 +357,12 @@ export function Timeline(props: { roomId: string; name: string }) {
   const seek = () => {
     const id = seeking();
     if (!id) return;
-    const element = scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    const element = scroller.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
     const index = events().findIndex((event) => event.id === id);
     if (element) {
       setSeeking(undefined);
-      element.scrollIntoView({ block: "center" });
-      requestAnimationFrame(() => element.scrollIntoView({ block: "center" }));
-      flash(element);
+      showFrom(first());
+      showMessage(element);
     } else if (index >= 0 && index < first()) {
       showFrom(index - 20);
       requestAnimationFrame(seek);

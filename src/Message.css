@@ -74,17 +74,6 @@
   translate: 0 1px;
 }
 
-.message.flash {
-  animation: flash 1.6s var(--ease);
-}
-
-@keyframes flash {
-  0%,
-  30% {
-    background: color-mix(in srgb, var(--yellow) 14%, transparent);
-  }
-}
-
 .reply {
   position: relative;
   display: flex;
@@ -537,6 +526,25 @@
 .message.mentioned:hover,
 .message.mentioned.hovered {
   background: color-mix(in srgb, var(--yellow) 14%, transparent);
+}
+
+.message.previewed {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.message.flash {
+  animation: message-flash 2s ease-in;
+}
+
+.reduce-motion .message.flash {
+  animation: none;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+@keyframes message-flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
 }
 
 .username {

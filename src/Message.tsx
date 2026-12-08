@@ -429,8 +429,23 @@ export function ReplyPreview(props: { roomId: string; eventId: string; onClick: 
       view?.related ??
         relations([target()!, ...unwrap(state.timelines[props.roomId]?.events ?? [])], session()?.userId ?? ""),
     );
+  let original: Element | null | undefined;
+  const unmark = () => original?.classList.remove("previewed");
+  onCleanup(unmark);
   return (
-    <button class="reply" type="button" onClick={props.onClick}>
+    <button
+      class="reply"
+      type="button"
+      onClick={props.onClick}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "touch") return;
+        original = event.currentTarget
+          .closest(".timeline")
+          ?.querySelector(`.message[data-id="${CSS.escape(props.eventId)}"]`);
+        original?.classList.add("previewed");
+      }}
+      onPointerLeave={unmark}
+    >
       <Show
         when={target()}
         fallback={
