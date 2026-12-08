@@ -93,6 +93,24 @@
   color: var(--yellow);
 }
 
+.profile-trust {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  color: var(--text-faint);
+  font-size: 0.85rem;
+}
+
+.profile-trust > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-trust .button {
+  padding: 0.35rem 0.75rem;
+}
+
 .profile-shared {
   display: grid;
   gap: 0.1rem;

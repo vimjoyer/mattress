@@ -1,19 +1,20 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { AtSign, Check, Copy, EyeOff, LoaderCircle, MessageCircle, Shield, ShieldCheck } from "lucide-solid";
+import { AtSign, Check, Copy, EyeOff, LoaderCircle, MessageCircle, Shield, ShieldCheck, UserCheck } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { BottomSheet } from "./BottomSheet";
 import { openImage } from "./Lightbox";
 import { colorFor } from "./colors";
 import { insertMention } from "./Composer";
 import { setIgnored } from "./commands";
-import { memberOf, openDirect, roomReady, sortedRooms, state } from "./matrix/client";
+import { knownMember, memberOf, openDirect, roomReady, sortedRooms, state, verifyUser, watchTrust } from "./matrix/client";
 import { session } from "./matrix/session";
 import type { Room } from "./matrix/types";
 import { openMenu, type MenuItem } from "./menu";
 import { goToRoom, roomId as currentRoom } from "./nav";
 import { phone } from "./panes";
 import { dismiss, place, type Side } from "./popover";
+import { TrustShield, trustLabels } from "./Presence";
 import { showUsernames } from "./settings";
 import "./Profile.css";
 
@@ -58,7 +59,7 @@ function ProfileCard() {
     const inRoom = current.roomId ? state.members[current.roomId]?.[current.userId] : undefined;
     if (inRoom?.name || inRoom?.avatar) return inRoom;
     if (current.userId === session()?.userId) return state.profile;
-    return Object.values(state.members).find((members) => members[current.userId]?.name)?.[current.userId] ?? {};
+    return knownMember(current.userId);
   });
 
   const name = () => member().name || localpart(request()?.userId ?? "");
@@ -98,9 +99,19 @@ function ProfileCard() {
     goToRoom(roomId);
   };
 
+  const trust = () => (!me() && state.crypto.identity ? state.trust[request()?.userId ?? ""] : undefined);
+
+  const startVerification = () => {
+    const userId = request()!.userId;
+    restoreFocus = undefined;
+    setRequest(undefined);
+    verifyUser(userId);
+  };
+
   createEffect(
     on(request, (next) => {
       setCopied(false);
+      if (next && next.userId !== session()?.userId) watchTrust([next.userId]);
       if (!next) {
         restoreFocus?.focus();
         restoreFocus = undefined;
@@ -185,6 +196,20 @@ function ProfileCard() {
                   </span>
                 )}
               </Show>
+              <Show when={trust()}>
+                {(level) => (
+                  <div class="profile-trust">
+                    <TrustShield userId={current.userId} size={16} />
+                    <span>{trustLabels[level()]}</span>
+                    <Show when={level() !== "verified" && level() !== "warning"}>
+                      <button type="button" class="button" onClick={startVerification}>
+                        <UserCheck size={16} />
+                        Verify
+                      </button>
+                    </Show>
+                  </div>
+                )}
+              </Show>
               <Show when={shared().length}>
                 <section class="profile-shared">
                   <h4>Shared rooms</h4>
@@ -267,6 +292,9 @@ export function openUserMenu(event: MouseEvent, userId: string, roomId?: string)
       ? [{ label: "Mention", icon: AtSign, action: () => insertMention(userId, name) }]
       : []),
     ...(userId !== me ? [{ label: "Message", icon: MessageCircle, action: () => void messageUser(userId) }] : []),
+    ...(userId !== me && state.crypto.identity && state.trust[userId] !== "verified"
+      ? [{ label: "Verify", icon: UserCheck, action: () => verifyUser(userId) }]
+      : []),
     { label: "Copy user ID", icon: Copy, action: () => void navigator.clipboard.writeText(userId).catch(() => {}) },
     ...(userId !== me
       ? [{ label: ignored ? "Unignore" : "Ignore", icon: EyeOff, danger: !ignored, action: () => void setIgnored(userId, !ignored) }]

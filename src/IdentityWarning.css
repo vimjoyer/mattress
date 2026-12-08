@@ -1,0 +1,13 @@
+.identity-warning {
+  flex-wrap: wrap;
+  margin: 0 1rem 0.5rem;
+}
+
+.identity-warning .key-banner-text {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.identity-warning .button {
+  flex: none;
+}

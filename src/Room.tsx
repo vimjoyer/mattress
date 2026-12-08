@@ -7,6 +7,7 @@ import { CallButton, callChat, CallView, JoinBar, setCallChat } from "./Call";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
 import { failed } from "./controls";
+import { IdentityWarning } from "./IdentityWarning";
 import { touch } from "./Editor";
 import { joinedMembers, joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
 import { closeOnBack, closeOnNavigate, goBack } from "./nav";
@@ -264,6 +265,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
             <div class="room-main">
               <JoinBar roomId={props.roomId} />
               <Timeline roomId={props.roomId} name={room().name} />
+              <IdentityWarning roomId={props.roomId} />
               <Composer roomId={props.roomId} name={room().name} />
             </div>
             <Show
