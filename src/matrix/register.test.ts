@@ -1,12 +1,40 @@
-import { nextStage, pickFlow, termsPolicies } from "./register.ts";
+import { fitsAny, nextStage, pickFlow, termsPolicies } from "./register.ts";
 
 const flow = (...stages: string[]) => ({ stages });
 
 const cases: { name: string; result: unknown; expected: unknown }[] = [
   {
     name: "prefers a flow without window stages",
-    result: pickFlow([flow("m.login.recaptcha", "m.login.terms"), flow("m.login.registration_token", "m.login.terms")]),
+    result: pickFlow([flow("m.login.recaptcha", "m.login.terms"), flow("m.login.registration_token", "m.login.terms")], {
+      token: true,
+      email: false,
+    }),
     expected: flow("m.login.registration_token", "m.login.terms"),
+  },
+  {
+    name: "an email without a token picks the email flow",
+    result: pickFlow(
+      [flow("m.login.registration_token", "m.login.terms"), flow("m.login.email.identity", "m.login.terms")],
+      { token: false, email: true },
+    ),
+    expected: flow("m.login.email.identity", "m.login.terms"),
+  },
+  {
+    name: "a filled token picks the token flow",
+    result: pickFlow([flow("m.login.email.identity"), flow("m.login.registration_token")], { token: true, email: false }),
+    expected: flow("m.login.registration_token"),
+  },
+  {
+    name: "a filled optional email picks the email flow",
+    result: pickFlow([flow("m.login.dummy"), flow("m.login.email.identity")], { token: false, email: true }),
+    expected: flow("m.login.email.identity"),
+  },
+  {
+    name: "either a token or an email fits",
+    result: [false, true].map((token) =>
+      fitsAny([flow("m.login.registration_token"), flow("m.login.email.identity")], { token, email: false }),
+    ),
+    expected: [false, true],
   },
   {
     name: "prefers the shorter flow among equals",

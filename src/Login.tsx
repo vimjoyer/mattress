@@ -4,6 +4,7 @@ import {
   createSignal,
   For,
   Match,
+  on,
   onCleanup,
   onMount,
   Show,
@@ -11,6 +12,7 @@ import {
 } from "solid-js";
 import {
   ArrowBigUp,
+  ArrowLeft,
   AtSign,
   Check,
   CircleAlert,
@@ -21,7 +23,10 @@ import {
   KeyRound,
   LoaderCircle,
   LogIn,
+  Mail,
+  MailCheck,
   Pencil,
+  RotateCw,
   Ticket,
   UserPlus,
 } from "lucide-solid";
@@ -32,12 +37,25 @@ import {
   MatrixError,
   register,
   registrationTokenValid,
+  requestEmailToken,
   resolveServer,
   usernameAvailable,
+  type Registration,
   type Session,
 } from "./matrix/api";
 import { clearCryptoStore } from "./matrix/cache";
-import { dummyStage, nextStage, pickFlow, termsPolicies, termsStage, tokenStage, windowStages } from "./matrix/register";
+import {
+  dummyStage,
+  emailStage,
+  fitsAny,
+  nextStage,
+  pickFlow,
+  termsPolicies,
+  termsStage,
+  tokenStage,
+  usableFlows,
+  windowStages,
+} from "./matrix/register";
 import { expired, saveExpired, saveSession } from "./matrix/session";
 import "./Login.css";
 
@@ -82,6 +100,8 @@ const describeSignupFailure = (failure: unknown) => {
     if (failure.errcode === "M_EXCLUSIVE") return "This username is reserved";
     if (failure.errcode === "M_INVALID_USERNAME") return "Usernames can only use a-z, 0-9 and . _ = - / +";
     if (failure.errcode === "M_WEAK_PASSWORD") return failure.message || "Choose a stronger password";
+    if (failure.errcode === "M_THREEPID_IN_USE") return "This email is already in use";
+    if (failure.errcode === "M_THREEPID_DENIED") return "This server doesn't accept this email";
   }
   return describeFailure(failure);
 };
@@ -133,6 +153,28 @@ const completeInWindow = (url: string) =>
     addEventListener("focus", done);
   });
 
+const nextPoll = (signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const listening = new AbortController();
+    const settle = (done: () => void) => {
+      clearTimeout(timer);
+      listening.abort();
+      done();
+    };
+    const timer = setTimeout(() => settle(resolve), 3000);
+    addEventListener("focus", () => settle(resolve), { signal: listening.signal });
+    signal.addEventListener("abort", () => settle(() => reject(signal.reason)), { signal: listening.signal });
+  });
+
+const offline = (failure: unknown) => {
+  if (failure instanceof TypeError) return undefined;
+  throw failure;
+};
+
+type Inbox = { address: string; resend: () => Promise<void>; back: () => void };
+
+const Optional = () => <span class="optional-hint">Optional</span>;
+
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function Login() {
@@ -148,6 +190,9 @@ export function Login() {
   const [usernameInput, setUsernameInput] = createSignal("");
   const [confirm, setConfirm] = createSignal("");
   const [token, setToken] = createSignal("");
+  const [email, setEmail] = createSignal("");
+  const [inbox, setInbox] = createSignal<Inbox>();
+  const [resent, setResent] = createSignal<"idle" | "sending" | "sent">("idle");
   let card!: HTMLFormElement;
   let canvas!: HTMLCanvasElement;
   let backdrop: ReturnType<typeof createFoam> | undefined;
@@ -175,8 +220,17 @@ export function Login() {
     () => signingUp() && homeserver(),
     (base) => register(base, {}).then((step) => ("flows" in step ? step : undefined)),
   );
-  const flow = () => (registration.state === "ready" ? pickFlow(registration()?.flows ?? []) : undefined);
+  const flows = () => (registration.state === "ready" ? usableFlows(registration()?.flows ?? []) : []);
+  const filled = () => ({ token: !!token().trim(), email: !!email().trim() });
+  const flow = () => pickFlow(flows(), filled());
   const needs = (stage: string) => !!flow()?.stages.includes(stage);
+  const offers = (stage: string) => flows().some((option) => option.stages.includes(stage));
+  const eitherOr = () =>
+    offers(tokenStage) &&
+    offers(emailStage) &&
+    !flows().some((option) => option.stages.includes(tokenStage) && option.stages.includes(emailStage));
+  const tokenRequired = () => !fitsAny(flows(), { token: false, email: true });
+  const emailRequired = () => !fitsAny(flows(), { ...filled(), email: false });
   const extraStages = () => {
     const chosen = flow();
     return chosen ? windowStages(chosen) : [];
@@ -206,12 +260,13 @@ export function Login() {
   const usernameCheck = () =>
     settledUsername() === username() && availability.state === "ready" ? availability() : undefined;
 
+  createEffect(on(chosenServer, () => setToken(""), { defer: true }));
   const settledToken = debounced(() => token().trim(), 400);
-  const [tokenValidity] = createResource(withServer(settledToken), ([base, value]) =>
+  const typedToken = () => (settledToken() === token().trim() ? settledToken() : "");
+  const [tokenValidity] = createResource(withServer(typedToken), ([base, value]) =>
     registrationTokenValid(base, value).catch(() => undefined),
   );
-  const tokenCheck = () =>
-    settledToken() === token().trim() && tokenValidity.state === "ready" ? tokenValidity() : undefined;
+  const tokenCheck = () => (typedToken() && tokenValidity.state === "ready" ? tokenValidity() : undefined);
 
   const mismatch = () =>
     confirm().length > 0 && confirm().length >= password().length && confirm() !== password();
@@ -250,6 +305,7 @@ export function Login() {
           : await login(info.homeserver, identity().user, password(), resuming()?.deviceId),
       );
     } catch (failure) {
+      if (failure instanceof DOMException && failure.name === "AbortError") return;
       fail(signingUp() ? describeSignupFailure(failure) : describeFailure(failure));
     } finally {
       setBusy(false);
@@ -261,6 +317,37 @@ export function Login() {
     if (stage === termsStage || stage === dummyStage) return { type: stage, session };
     await completeInWindow(authFallback(base, stage, session));
     return { session };
+  };
+
+  const waitingForEmail = (step: Session | Registration) =>
+    !("accessToken" in step) &&
+    !step.completed.includes(emailStage) &&
+    (!step.errcode || step.errcode === "M_UNAUTHORIZED");
+
+  const confirmEmail = async (base: string, body: Record<string, unknown>, session: string) => {
+    const address = email().trim();
+    const clientSecret = crypto.randomUUID();
+    let attempt = 1;
+    let sid = await requestEmailToken(base, address, clientSecret, attempt);
+    const leaving = new AbortController();
+    setInbox({
+      address,
+      resend: async () => {
+        sid = await requestEmailToken(base, address, clientSecret, ++attempt);
+      },
+      back: () => leaving.abort(),
+    });
+    try {
+      for (;;) {
+        await nextPoll(leaving.signal);
+        const auth = { type: emailStage, threepid_creds: { sid, client_secret: clientSecret }, session };
+        const step = await register(base, { ...body, auth }).catch(offline);
+        leaving.signal.throwIfAborted();
+        if (step && !waitingForEmail(step)) return step;
+      }
+    } finally {
+      setInbox();
+    }
   };
 
   const createAccount = async (base: string): Promise<Session> => {
@@ -277,7 +364,7 @@ export function Login() {
     const tried = new Set<string>();
     let step = await register(base, body);
     while (!("accessToken" in step)) {
-      const chosen = pickFlow(step.flows);
+      const chosen = pickFlow(step.flows, filled());
       const stage = chosen && nextStage(chosen, step.completed);
       if (!stage) throw new Error(closedText);
       if (step.errcode) {
@@ -285,9 +372,26 @@ export function Login() {
       }
       if (tried.has(stage)) throw new Error(`Finish the ${stageName(stage).toLowerCase()} to continue`);
       tried.add(stage);
-      step = await register(base, { ...body, auth: await stageAuth(base, stage, step.session ?? "") });
+      const session = step.session ?? "";
+      step =
+        stage === emailStage
+          ? await confirmEmail(base, body, session)
+          : await register(base, { ...body, auth: await stageAuth(base, stage, session) });
     }
     return step;
+  };
+
+  const resend = async () => {
+    setResent("sending");
+    setError();
+    try {
+      await inbox()?.resend();
+      setResent("sent");
+      setTimeout(() => setResent((state) => (state === "sent" ? "idle" : state)), 4000);
+    } catch (failure) {
+      setResent("idle");
+      fail(describeSignupFailure(failure));
+    }
   };
 
   const showSignUp = () => {
@@ -322,185 +426,166 @@ export function Login() {
       <canvas class="login-backdrop" ref={canvas} aria-hidden="true" />
       <form class="login-card" ref={card} onSubmit={submit}>
         <header class="login-header">
-          <img class="login-mark" src="/logo.svg" alt="" />
-          <h1>{signingUp() ? "Create an account" : resuming() ? "Session expired" : "Sign in to Mattress"}</h1>
+          <Show when={inbox()} fallback={<img class="login-mark" src="/logo.svg" alt="" />}>
+            <span class="login-mark inbox-mark">
+              <MailCheck size={28} />
+            </span>
+          </Show>
+          <h1>
+            {inbox()
+              ? "Check your inbox"
+              : signingUp()
+                ? "Create an account"
+                : resuming()
+                  ? "Session expired"
+                  : "Sign in to Mattress"}
+          </h1>
         </header>
 
-        <Show when={resuming()}>
-          <p class="login-resume">
-            Sign in again to keep this session and its encrypted messages.
-            <button type="button" onClick={forgetExpired}>
-              Use another account
-            </button>
-          </p>
+        <Show when={inbox()}>
+          {(waiting) => (
+            <p class="inbox-note">
+              Open the link we sent to <strong>{waiting().address}</strong> to finish creating your account.
+            </p>
+          )}
         </Show>
 
-        <div class="server" data-status={status()}>
-          <span class="server-status" title={status()}>
-            <Switch fallback={<Globe size={16} />}>
-              <Match when={status() === "checking"}>
-                <LoaderCircle size={16} class="spin" />
-              </Match>
-              <Match when={status() === "ready"}>
-                <Check size={16} />
-              </Match>
-              <Match when={status() !== "ready"}>
-                <CircleAlert size={16} />
-              </Match>
-            </Switch>
-          </span>
-          <Show
-            when={editingServer()}
-            fallback={<span class="server-name">{server()}</span>}
-          >
-            <input
-              class="server-input"
-              value={chosenServer()}
-              aria-label="Server"
-              spellcheck={false}
-              autocapitalize="off"
-              ref={(input) => queueMicrotask(() => input.select())}
-              onBlur={(event) => commitServer(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  commitServer(event.currentTarget.value);
-                }
-                if (event.key === "Escape") setEditingServer(false);
-              }}
-            />
+        <Show when={!inbox()}>
+          <Show when={resuming()}>
+            <p class="login-resume">
+              Sign in again to keep this session and its encrypted messages.
+              <button type="button" onClick={forgetExpired}>
+                Use another account
+              </button>
+            </p>
           </Show>
-          <Show when={(signingUp() || !identity().server) && !editingServer()}>
-            <button
-              class="server-change"
-              type="button"
-              aria-label="Change server"
-              onClick={() => setEditingServer(true)}
+
+          <div class="server" data-status={status()}>
+            <span class="server-status" title={status()}>
+              <Switch fallback={<Globe size={16} />}>
+                <Match when={status() === "checking"}>
+                  <LoaderCircle size={16} class="spin" />
+                </Match>
+                <Match when={status() === "ready"}>
+                  <Check size={16} />
+                </Match>
+                <Match when={status() !== "ready"}>
+                  <CircleAlert size={16} />
+                </Match>
+              </Switch>
+            </span>
+            <Show
+              when={editingServer()}
+              fallback={<span class="server-name">{server()}</span>}
             >
-              <Pencil size={14} />
-            </button>
-          </Show>
-        </div>
+              <input
+                class="server-input"
+                value={chosenServer()}
+                aria-label="Server"
+                spellcheck={false}
+                autocapitalize="off"
+                ref={(input) => queueMicrotask(() => input.select())}
+                onBlur={(event) => commitServer(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitServer(event.currentTarget.value);
+                  }
+                  if (event.key === "Escape") setEditingServer(false);
+                }}
+              />
+            </Show>
+            <Show when={(signingUp() || !identity().server) && !editingServer()}>
+              <button
+                class="server-change"
+                type="button"
+                aria-label="Change server"
+                onClick={() => setEditingServer(true)}
+              >
+                <Pencil size={14} />
+              </button>
+            </Show>
+          </div>
 
-        <Switch>
-          <Match when={status() === "unreachable"}>
-            <p class="server-note">Can't reach {server()}</p>
-          </Match>
-          <Match when={status() === "unsupported"}>
-            <p class="server-note">{server()} needs browser sign-in</p>
-          </Match>
-          <Match when={status() === "outdated"}>
-            <p class="server-note">{server()} doesn't support Sliding Sync</p>
-          </Match>
-          <Match when={status() === "closed"}>
-            <p class="server-note">{closedText}</p>
-          </Match>
-        </Switch>
+          <Switch>
+            <Match when={status() === "unreachable"}>
+              <p class="server-note">Can't reach {server()}</p>
+            </Match>
+            <Match when={status() === "unsupported"}>
+              <p class="server-note">{server()} needs browser sign-in</p>
+            </Match>
+            <Match when={status() === "outdated"}>
+              <p class="server-note">{server()} doesn't support Sliding Sync</p>
+            </Match>
+            <Match when={status() === "closed"}>
+              <p class="server-note">{closedText}</p>
+            </Match>
+          </Switch>
 
-        <Show
-          when={signingUp()}
-          fallback={
+          <Show
+            when={signingUp()}
+            fallback={
+              <label class="field">
+                <span class="login-label">Username</span>
+                <div class="login-input">
+                  <AtSign size={18} class="input-icon" />
+                  <input
+                    value={identityInput()}
+                    onInput={(event) => {
+                      setIdentityInput(event.currentTarget.value);
+                      backdrop?.ping();
+                    }}
+                    placeholder="alice or @alice:example.org"
+                    autocomplete="username"
+                    autocapitalize="off"
+                    spellcheck={false}
+                    autofocus
+                    required
+                  />
+                </div>
+              </label>
+            }
+          >
             <label class="field">
-              <span class="login-label">Username</span>
+              <span class="login-label">
+                Username
+                <Show when={usernameCheck()}>
+                  {(check) => (
+                    <span class="check-hint" classList={{ good: check() === "available" }}>
+                      <Show when={check() === "available"} fallback={<CircleAlert size={14} />}>
+                        <Check size={14} />
+                      </Show>
+                      {usernameHints[check()]}
+                    </span>
+                  )}
+                </Show>
+              </span>
               <div class="login-input">
                 <AtSign size={18} class="input-icon" />
                 <input
-                  value={identityInput()}
+                  value={usernameInput()}
                   onInput={(event) => {
-                    setIdentityInput(event.currentTarget.value);
+                    setUsernameInput(event.currentTarget.value);
                     backdrop?.ping();
                   }}
-                  placeholder="alice or @alice:example.org"
+                  placeholder="alice"
                   autocomplete="username"
                   autocapitalize="off"
                   spellcheck={false}
-                  autofocus
+                  ref={(input) => queueMicrotask(() => input.focus())}
                   required
                 />
               </div>
             </label>
-          }
-        >
+          </Show>
+
           <label class="field">
             <span class="login-label">
-              Username
-              <Show when={usernameCheck()}>
-                {(check) => (
-                  <span class="check-hint" classList={{ good: check() === "available" }}>
-                    <Show when={check() === "available"} fallback={<CircleAlert size={14} />}>
-                      <Check size={14} />
-                    </Show>
-                    {usernameHints[check()]}
-                  </span>
-                )}
-              </Show>
-            </span>
-            <div class="login-input">
-              <AtSign size={18} class="input-icon" />
-              <input
-                value={usernameInput()}
-                onInput={(event) => {
-                  setUsernameInput(event.currentTarget.value);
-                  backdrop?.ping();
-                }}
-                placeholder="alice"
-                autocomplete="username"
-                autocapitalize="off"
-                spellcheck={false}
-                ref={(input) => queueMicrotask(() => input.focus())}
-                required
-              />
-            </div>
-          </label>
-        </Show>
-
-        <label class="field">
-          <span class="login-label">
-            Password
-            <Show when={capsLock()}>
-              <span class="caps-hint">
-                <ArrowBigUp size={14} />
-                Caps Lock is on
-              </span>
-            </Show>
-          </span>
-          <div class="login-input">
-            <KeyRound size={18} class="input-icon" />
-            <input
-              type={passwordVisible() ? "text" : "password"}
-              value={password()}
-              onInput={(event) => {
-                setPassword(event.currentTarget.value);
-                backdrop?.ping();
-              }}
-              onKeyDown={(event) => setCapsLock(event.getModifierState("CapsLock"))}
-              onKeyUp={(event) => setCapsLock(event.getModifierState("CapsLock"))}
-              onBlur={() => setCapsLock(false)}
-              autocomplete={signingUp() ? "new-password" : "current-password"}
-              required
-            />
-            <button
-              class="input-action"
-              type="button"
-              aria-label={passwordVisible() ? "Hide password" : "Show password"}
-              aria-pressed={passwordVisible()}
-              onClick={() => setPasswordVisible((visible) => !visible)}
-            >
-              <Show when={passwordVisible()} fallback={<Eye size={18} />}>
-                <EyeOff size={18} />
-              </Show>
-            </button>
-          </div>
-        </label>
-
-        <Show when={signingUp()}>
-          <label class="field">
-            <span class="login-label">
-              Confirm password
-              <Show when={mismatch()}>
-                <span class="check-hint">
-                  <CircleAlert size={14} />
-                  Doesn't match
+              Password
+              <Show when={capsLock()}>
+                <span class="caps-hint">
+                  <ArrowBigUp size={14} />
+                  Caps Lock is on
                 </span>
               </Show>
             </span>
@@ -508,74 +593,153 @@ export function Login() {
               <KeyRound size={18} class="input-icon" />
               <input
                 type={passwordVisible() ? "text" : "password"}
-                value={confirm()}
+                value={password()}
                 onInput={(event) => {
-                  setConfirm(event.currentTarget.value);
+                  setPassword(event.currentTarget.value);
                   backdrop?.ping();
                 }}
-                autocomplete="new-password"
+                onKeyDown={(event) => setCapsLock(event.getModifierState("CapsLock"))}
+                onKeyUp={(event) => setCapsLock(event.getModifierState("CapsLock"))}
+                onBlur={() => setCapsLock(false)}
+                autocomplete={signingUp() ? "new-password" : "current-password"}
                 required
               />
+              <button
+                class="input-action"
+                type="button"
+                aria-label={passwordVisible() ? "Hide password" : "Show password"}
+                aria-pressed={passwordVisible()}
+                onClick={() => setPasswordVisible((visible) => !visible)}
+              >
+                <Show when={passwordVisible()} fallback={<Eye size={18} />}>
+                  <EyeOff size={18} />
+                </Show>
+              </button>
             </div>
           </label>
 
-          <Show when={needs(tokenStage)}>
+          <Show when={signingUp()}>
             <label class="field">
               <span class="login-label">
-                Registration token
-                <Show when={tokenCheck() !== undefined}>
-                  <span class="check-hint" classList={{ good: tokenCheck() }}>
-                    <Show when={tokenCheck()} fallback={<CircleAlert size={14} />}>
-                      <Check size={14} />
-                    </Show>
-                    {tokenCheck() ? "Valid" : "Invalid"}
+                Confirm password
+                <Show when={mismatch()}>
+                  <span class="check-hint">
+                    <CircleAlert size={14} />
+                    Doesn't match
                   </span>
                 </Show>
               </span>
               <div class="login-input">
-                <Ticket size={18} class="input-icon" />
+                <KeyRound size={18} class="input-icon" />
                 <input
-                  value={token()}
+                  type={passwordVisible() ? "text" : "password"}
+                  value={confirm()}
                   onInput={(event) => {
-                    setToken(event.currentTarget.value);
+                    setConfirm(event.currentTarget.value);
                     backdrop?.ping();
                   }}
-                  autocomplete="off"
-                  autocapitalize="off"
-                  spellcheck={false}
+                  autocomplete="new-password"
                   required
                 />
               </div>
             </label>
-          </Show>
 
-          <Show when={needs(termsStage)}>
-            <label class="signup-terms">
-              <input type="checkbox" required />
-              <span>
-                I accept the{" "}
-                <For each={policies()} fallback="server's terms">
-                  {(policy, index) => (
-                    <>
-                      {index() === 0 ? "" : index() === policies().length - 1 ? " and " : ", "}
-                      <a href={policy.url} target="_blank" rel="noreferrer">
-                        {policy.name}
-                      </a>
-                    </>
-                  )}
-                </For>
-              </span>
-            </label>
-          </Show>
+            <Show when={offers(tokenStage)}>
+              <label class="field">
+                <span class="login-label">
+                  Registration token
+                  <Show
+                    when={tokenCheck() !== undefined}
+                    fallback={
+                      <Show when={!eitherOr() && !tokenRequired()}>
+                        <Optional />
+                      </Show>
+                    }
+                  >
+                    <span class="check-hint" classList={{ good: tokenCheck() }}>
+                      <Show when={tokenCheck()} fallback={<CircleAlert size={14} />}>
+                        <Check size={14} />
+                      </Show>
+                      {tokenCheck() ? "Valid" : "Invalid"}
+                    </span>
+                  </Show>
+                </span>
+                <div class="login-input">
+                  <Ticket size={18} class="input-icon" />
+                  <input
+                    value={token()}
+                    onInput={(event) => {
+                      setToken(event.currentTarget.value);
+                      backdrop?.ping();
+                    }}
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck={false}
+                    required={tokenRequired()}
+                  />
+                </div>
+              </label>
+            </Show>
 
-          <For each={extraStages()}>
-            {(stage) => (
-              <p class="signup-step">
-                <ExternalLink size={16} />
-                {stageName(stage)} opens in a new window
-              </p>
-            )}
-          </For>
+            <Show when={eitherOr()}>
+              <p class="signup-or">or</p>
+            </Show>
+
+            <Show when={offers(emailStage)}>
+              <label class="field">
+                <span class="login-label">
+                  Email
+                  <Show when={!eitherOr() && !emailRequired()}>
+                    <Optional />
+                  </Show>
+                </span>
+                <div class="login-input">
+                  <Mail size={18} class="input-icon" />
+                  <input
+                    type="email"
+                    value={email()}
+                    onInput={(event) => {
+                      setEmail(event.currentTarget.value);
+                      backdrop?.ping();
+                    }}
+                    placeholder="alice@example.org"
+                    autocomplete="email"
+                    autocapitalize="off"
+                    spellcheck={false}
+                    required={emailRequired()}
+                  />
+                </div>
+              </label>
+            </Show>
+
+            <Show when={needs(termsStage)}>
+              <label class="signup-terms">
+                <input type="checkbox" required />
+                <span>
+                  I accept the{" "}
+                  <For each={policies()} fallback="server's terms">
+                    {(policy, index) => (
+                      <>
+                        {index() === 0 ? "" : index() === policies().length - 1 ? " and " : ", "}
+                        <a href={policy.url} target="_blank" rel="noreferrer">
+                          {policy.name}
+                        </a>
+                      </>
+                    )}
+                  </For>
+                </span>
+              </label>
+            </Show>
+
+            <For each={extraStages()}>
+              {(stage) => (
+                <p class="signup-step">
+                  <ExternalLink size={16} />
+                  {stageName(stage)} opens in a new window
+                </p>
+              )}
+            </For>
+          </Show>
         </Show>
 
         <Show when={error()}>
@@ -585,35 +749,61 @@ export function Login() {
           </p>
         </Show>
 
-        <button
-          class="button primary login-submit"
-          type="submit"
-          disabled={busy() || ["unreachable", "unsupported", "outdated", "closed"].includes(status())}
-        >
-          <Show when={busy()} fallback={signingUp() ? <UserPlus size={18} /> : <LogIn size={18} />}>
-            <LoaderCircle size={18} class="spin" />
-          </Show>
-          {signingUp() ? (busy() ? "Creating account" : "Create account") : busy() ? "Signing in" : "Sign in"}
-        </button>
-
-        <p class="login-switch">
-          <Show
-            when={signingUp()}
-            fallback={
-              <>
-                No account yet?{" "}
-                <button type="button" onClick={showSignUp}>
-                  Create account
+        <Show when={inbox()}>
+          {(waiting) => (
+            <>
+              <button class="button inbox-resend" type="button" disabled={resent() !== "idle"} onClick={resend}>
+                <Switch fallback={<RotateCw size={18} />}>
+                  <Match when={resent() === "sending"}>
+                    <LoaderCircle size={18} class="spin" />
+                  </Match>
+                  <Match when={resent() === "sent"}>
+                    <Check size={18} />
+                  </Match>
+                </Switch>
+                {resent() === "sent" ? "Email sent" : "Resend email"}
+              </button>
+              <p class="login-switch">
+                <button class="inbox-back" type="button" onClick={() => waiting().back()}>
+                  <ArrowLeft size={16} />
+                  Back
                 </button>
-              </>
-            }
+              </p>
+            </>
+          )}
+        </Show>
+
+        <Show when={!inbox()}>
+          <button
+            class="button primary login-submit"
+            type="submit"
+            disabled={busy() || ["unreachable", "unsupported", "outdated", "closed"].includes(status())}
           >
-            Have an account?{" "}
-            <button type="button" onClick={showSignIn}>
-              Sign in
-            </button>
-          </Show>
-        </p>
+            <Show when={busy()} fallback={signingUp() ? <UserPlus size={18} /> : <LogIn size={18} />}>
+              <LoaderCircle size={18} class="spin" />
+            </Show>
+            {signingUp() ? (busy() ? "Creating account" : "Create account") : busy() ? "Signing in" : "Sign in"}
+          </button>
+
+          <p class="login-switch">
+            <Show
+              when={signingUp()}
+              fallback={
+                <>
+                  No account yet?{" "}
+                  <button type="button" onClick={showSignUp}>
+                    Create account
+                  </button>
+                </>
+              }
+            >
+              Have an account?{" "}
+              <button type="button" onClick={showSignIn}>
+                Sign in
+              </button>
+            </Show>
+          </p>
+        </Show>
       </form>
     </main>
   );

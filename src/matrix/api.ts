@@ -140,6 +140,12 @@ export const registrationTokenValid = (homeserver: string, token: string) =>
     `${homeserver}/_matrix/client/v1/register/m.login.registration_token/validity?token=${encodeURIComponent(token)}`,
   ).then((result) => result.valid);
 
+export const requestEmailToken = (homeserver: string, email: string, clientSecret: string, sendAttempt: number) =>
+  request<{ sid: string }>(`${homeserver}/_matrix/client/v3/register/email/requestToken`, {
+    method: "POST",
+    body: JSON.stringify({ email, client_secret: clientSecret, send_attempt: sendAttempt }),
+  }).then((result) => result.sid);
+
 export const authFallback = (homeserver: string, stage: string, session: string) =>
   `${homeserver}/_matrix/client/v3/auth/${encodeURIComponent(stage)}/fallback/web?session=${encodeURIComponent(session)}`;
 
