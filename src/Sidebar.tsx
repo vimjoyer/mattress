@@ -11,10 +11,10 @@ import { openCreateRoom } from "./CreateRoom";
 import { EncryptionBanner } from "./EncryptionBanner";
 import { openExplore } from "./Explore";
 import { spaceHierarchy } from "./matrix/actions";
-import { joinAddress, leaveRoom, markRead, markUnread, pinRoom, sortedRooms, state } from "./matrix/client";
+import { joinAddress, leaveRoom, markRead, markUnread, orderSpaces, pinRoom, sortedRooms, state } from "./matrix/client";
 import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
-import { bySpaceOrder } from "./matrix/spaces";
+import { byOrder, bySpaceOrder, reorder } from "./matrix/spaces";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { NotificationBanner } from "./NotificationBanner";
@@ -28,8 +28,11 @@ import { sortable } from "./sortable";
 import { ThemePicker } from "./ThemePicker";
 import { EmojiText } from "./Twemoji";
 
+const pressed = (event: PointerEvent) =>
+  openOnPress() && event.pointerType !== "touch" && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+
 const pressOpen = (id: string) => (event: PointerEvent) => {
-  if (!openOnPress() || event.pointerType === "touch" || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!pressed(event)) return;
   event.preventDefault();
   goToRoom(id);
 };
@@ -132,11 +135,20 @@ const isSpace = (id: string) => state.rooms[id]?.space ?? known[id]?.space ?? fa
 export function topSpaces() {
   const all = sortedRooms().filter((room) => room.space && !room.invite);
   const contents = new Map(all.map((space) => [space.id, spaceContents(space.id)]));
-  return all.filter(
-    (space) =>
-      !all.some((parent) => contents.get(parent.id)!.has(space.id) && !contents.get(space.id)!.has(parent.id)),
-  );
+  return all
+    .filter(
+      (space) =>
+        !all.some((parent) => contents.get(parent.id)!.has(space.id) && !contents.get(space.id)!.has(parent.id)),
+    )
+    .toSorted((a, b) => byOrder(a.spaceOrder, b.spaceOrder) || byOrder(a.id, b.id));
 }
+
+const moveSpace = (spaces: Room[], from: number, to: number) => {
+  const changes = reorder(spaces.map((space) => space.spaceOrder), from, to);
+  orderSpaces(changes.map(({ index, order }) => ({ id: spaces[index]!.id, order }))).catch(
+    failed("Couldn't save the space order"),
+  );
+};
 
 export function spaceContents(id: string, found = new Set<string>()) {
   for (const child of childIds(id)) {
@@ -352,6 +364,7 @@ function Section(props: {
           onCleanup(
             sortable(element, {
               item: ".room-item",
+              hold: true,
               onDrop: (from, to) => {
                 props.onSort!(from, to);
               },
@@ -386,12 +399,38 @@ export function SpaceRail() {
     if (id && !state.rooms[id]) setSpaceId(undefined);
   });
 
+  const onSpaceKey = (space: Room) => (event: KeyboardEvent & { currentTarget: HTMLButtonElement }) => {
+    const direction = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (!direction || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!event.currentTarget.matches(":focus-visible")) return;
+    event.preventDefault();
+    const from = spaces().indexOf(space);
+    const to = from + direction;
+    if (to < 0 || to >= spaces().length) return;
+    const button = event.currentTarget;
+    moveSpace(spaces(), from, to);
+    button.focus();
+  };
+
   return (
-    <nav class="rail" aria-label="Spaces">
+    <nav
+      class="rail"
+      aria-label="Spaces"
+      ref={(element) =>
+        onCleanup(
+          sortable(element, {
+            item: ".rail-item.space",
+            hold: true,
+            onDrop: (from, to) => moveSpace(spaces(), from, to),
+          }),
+        )
+      }
+    >
       <button
         class="rail-item home"
         classList={{ active: !spaceId() }}
-        onPointerDown={() => setSpaceId(undefined)}
+        onPointerDown={(event) => pressed(event) && setSpaceId(undefined)}
+        onClick={() => setSpaceId(undefined)}
         aria-label="Home"
         onPointerEnter={showTip("Home")}
         onPointerLeave={hideTip}
@@ -404,9 +443,11 @@ export function SpaceRail() {
       <For each={spaces()}>
         {(space) => (
           <button
-            class="rail-item"
+            class="rail-item space"
             classList={{ active: spaceId() === space.id, unread: hasUnread(space) }}
-            onPointerDown={() => setSpaceId(space.id)}
+            onPointerDown={(event) => pressed(event) && setSpaceId(space.id)}
+            onClick={() => setSpaceId(space.id)}
+            onKeyDown={onSpaceKey(space)}
             aria-label={space.name}
             onPointerEnter={showTip(space.name)}
             onPointerLeave={hideTip}
@@ -579,6 +620,7 @@ export function Sidebar() {
             sortable(element, {
               item: ".room-section.movable",
               handle: ".section-toggle",
+              hold: true,
               onDrop: (from, to) => moveSection(visibleSections(), from, to),
             }),
           )

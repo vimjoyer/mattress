@@ -1,10 +1,17 @@
 type Options = {
   item: string;
   handle?: string;
+  hold?: boolean;
   onDrop: (from: number, to: number) => void;
 };
 
 const threshold = 5;
+const slop = 10;
+const holdDelay = 400;
+const edge = 48;
+
+const scrollParent = (element: HTMLElement | null): HTMLElement | undefined =>
+  !element || /auto|scroll/.test(getComputedStyle(element).overflowY) ? (element ?? undefined) : scrollParent(element.parentElement);
 
 export function sortable(container: HTMLElement, options: Options) {
   const onPointerDown = (start: PointerEvent) => {
@@ -24,17 +31,20 @@ export function sortable(container: HTMLElement, options: Options) {
     const middle = (index: number) => rects[index]!.top + rects[index]!.height / 2;
     const minimum = rects[0]!.top - rects[from]!.top;
     const maximum = rects.at(-1)!.bottom - rects[from]!.bottom;
+    const held = options.hold && start.pointerType === "touch";
+    const scroller = scrollParent(container);
+    const scrolled = scroller?.scrollTop ?? 0;
     let to = from;
+    let pointer = start.clientY;
     let dragging = false;
+    let moved = false;
+    let frame = 0;
 
-    const onMove = (event: PointerEvent) => {
-      const offset = Math.min(maximum, Math.max(minimum, event.clientY - start.clientY));
-      if (!dragging) {
-        if (Math.abs(event.clientY - start.clientY) < threshold) return;
-        dragging = true;
-        container.classList.add("sorting");
-        item.classList.add("dragging");
-      }
+    const shifted = () =>
+      Math.min(maximum, Math.max(minimum, pointer - start.clientY + (scroller?.scrollTop ?? 0) - scrolled));
+
+    const place = () => {
+      const offset = shifted();
       const top = rects[from]!.top + offset;
       const bottom = rects[from]!.bottom + offset;
       to = items.filter((_, index) => index !== from && middle(index) < (index > from ? bottom : top)).length;
@@ -46,10 +56,56 @@ export function sortable(container: HTMLElement, options: Options) {
       });
     };
 
-    const onUp = () => {
+    const scroll = () => {
+      frame = requestAnimationFrame(scroll);
+      if (!scroller || !moved) return;
+      const bounds = scroller.getBoundingClientRect();
+      const speed = Math.max(0, edge - (bounds.bottom - pointer)) - Math.max(0, edge - (pointer - bounds.top));
+      if (!speed || (speed > 0 ? shifted() >= maximum : shifted() <= minimum)) return;
+      scroller.scrollTop += Math.round(speed / 4);
+      place();
+    };
+
+    const begin = () => {
+      dragging = true;
+      container.classList.add("sorting");
+      item.classList.add("dragging");
+      if (held) navigator.vibrate?.(10);
+      frame = requestAnimationFrame(scroll);
+    };
+
+    const timer = held ? setTimeout(begin, holdDelay) : undefined;
+
+    const onMove = (event: PointerEvent) => {
+      pointer = event.clientY;
+      if (!dragging) {
+        if (held && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > slop) return onUp();
+        if (held || Math.abs(event.clientY - start.clientY) < threshold) return;
+        begin();
+      }
+      moved ||= Math.abs(pointer - start.clientY) >= threshold;
+      place();
+    };
+
+    const onTouch = (event: Event) => {
+      if (!dragging) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    const onMenu = (event: Event) => {
+      if (!dragging) return onUp();
+      onTouch(event);
+    };
+
+    const onUp = (event?: Event) => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
       removeEventListener("pointercancel", onUp);
+      container.removeEventListener("touchmove", onTouch);
+      container.removeEventListener("contextmenu", onMenu);
       if (!dragging) return;
       const swallow = (event: MouseEvent) => event.preventDefault();
       addEventListener("click", swallow, { capture: true, once: true });
@@ -58,11 +114,17 @@ export function sortable(container: HTMLElement, options: Options) {
       item.classList.remove("dragging");
       container.classList.remove("sorting");
       if (to !== from) options.onDrop(from, to);
+      else if (!moved && event?.type === "pointerup") {
+        item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: start.clientX, clientY: start.clientY }));
+      }
     };
 
     addEventListener("pointermove", onMove);
     addEventListener("pointerup", onUp);
     addEventListener("pointercancel", onUp);
+    if (!held) return;
+    container.addEventListener("touchmove", onTouch, { passive: false });
+    container.addEventListener("contextmenu", onMenu);
   };
 
   container.addEventListener("pointerdown", onPointerDown);

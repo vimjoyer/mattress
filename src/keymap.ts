@@ -64,6 +64,7 @@ export const keyActions: KeyAction[] = [
 ];
 
 export const fixedKeys = (): FixedKey[] => [
+  { label: "Move the focused space", group: "Navigation", keys: ["Alt+ArrowUp", "Alt+ArrowDown"] },
   { label: "Send", group: "Composer", keys: [sendKey() === "ctrlEnter" ? "Mod+Enter" : "Enter"] },
   { label: "New line", group: "Composer", keys: ["Shift+Enter"] },
   { label: "Edit your last message", group: "Composer", keys: ["ArrowUp"] },

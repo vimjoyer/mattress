@@ -7,7 +7,7 @@ import type { E2ee, ToDevice } from "./crypto";
 import { highlights, pushActions } from "./mentions";
 import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
 import { replyId } from "./relations";
-import { bySpaceOrder } from "./spaces";
+import { bySpaceOrder, spaceOrderType, validOrder } from "./spaces";
 import { callMembers, callMemberType, callRoomType } from "./rtc";
 import { applyTimeline } from "./timeline";
 import type {
@@ -510,6 +510,7 @@ function buildRoom(id: string, room: RoomState): Room {
     dm: room.dm || directRooms.has(id),
     dmUser: (room.dm || directRooms.has(id)) && others.length === 1 ? others[0]!.user_id : undefined,
     pinned: pins.get(id),
+    spaceOrder: validOrder(accountData.get(id)?.get(spaceOrderType)?.order),
     space: content("m.room.create")?.type === "m.space",
     voice: content("m.room.create")?.type === callRoomType,
     call: call.users.length ? call.users : undefined,
@@ -703,7 +704,8 @@ function applyRoomAccountData(accountData: Record<string, RawEvent[]>) {
   for (const [id, events] of Object.entries(accountData)) {
     const tags = events.findLast((event) => event.type === "m.tag")?.content?.tags;
     const marked = events.findLast((event) => markedUnreadTypes.has(event.type))?.content;
-    if (!tags && !marked) continue;
+    const ordered = events.some((event) => event.type === spaceOrderType);
+    if (!tags && !marked && !ordered) continue;
     if (tags) {
       const favourite = tags["m.favourite"];
       if (favourite) pins.set(id, typeof favourite.order === "number" ? favourite.order : 0.5);
@@ -1649,6 +1651,22 @@ async function pin(roomId: string, order: number | undefined) {
   );
 }
 
+async function setSpaceOrder(roomId: string, order: string) {
+  const data = accountData.get(roomId) ?? new Map<string, Record<string, any>>();
+  const previous = data.get(spaceOrderType);
+  accountData.set(roomId, data.set(spaceOrderType, { order }));
+  refresh(roomId);
+  await api(`/_matrix/client/v3/user/${encode(session.userId)}/rooms/${encode(roomId)}/account_data/${spaceOrderType}`, {
+    method: "PUT",
+    body: JSON.stringify({ order }),
+  }).catch((error) => {
+    if (previous) data.set(spaceOrderType, previous);
+    else data.delete(spaceOrderType);
+    refresh(roomId);
+    throw error;
+  });
+}
+
 function successor(roomId: string, seen = new Set<string>()): string | undefined {
   const room = rooms.get(roomId);
   if (seen.has(roomId)) return undefined;
@@ -1847,6 +1865,7 @@ function watchPresence(userIds: string[]) {
 
 const calls: Calls = {
   membership,
+  setSpaceOrder,
   createRoom,
   join,
   context: loadContext,

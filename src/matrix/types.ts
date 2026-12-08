@@ -21,6 +21,7 @@ export type Room = {
   dm: boolean;
   dmUser?: string;
   pinned?: number;
+  spaceOrder?: string;
   space: boolean;
   voice?: boolean;
   call?: string[];
@@ -192,6 +193,7 @@ export type Calls = {
   recover: (secret: string) => Promise<void>;
   setPresence: (presence: Presence["presence"], status?: string) => Promise<void>;
   membership: (roomId: string, action: "join" | "leave") => Promise<void>;
+  setSpaceOrder: (roomId: string, order: string) => Promise<void>;
   createRoom: (room: NewRoom) => Promise<string>;
   join: (target: string, via: string[]) => Promise<string>;
   context: (roomId: string, eventId: string) => Promise<HistoryOp>;
