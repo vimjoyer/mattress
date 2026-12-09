@@ -614,7 +614,7 @@ export async function trust(userIds: string[]) {
 
 export async function verifiedDevices() {
   const devices = await machine.getUserDevices(me());
-  return new Set(devices.devices().filter((device) => device.isVerified()).map((device) => device.deviceId.toString()));
+  return new Set(devices.devices().filter((device) => device.isCrossSigningTrusted()).map((device) => device.deviceId.toString()));
 }
 
 async function readAccountData(type: string) {
