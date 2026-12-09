@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   CircleCheck,
   CircleX,
+  KeyRound,
   LoaderCircle,
   MonitorSmartphone,
   ScanQrCode,
@@ -15,10 +16,12 @@ import {
 } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { BottomSheet } from "./BottomSheet";
-import { knownMember, scanQr, state, verify } from "./matrix/client";
+import { failed } from "./controls";
+import { call, knownMember, scanQr, state, verify } from "./matrix/client";
 import type { Verification as Flow } from "./matrix/types";
 import { closeOnBack } from "./nav";
 import { phone } from "./panes";
+import { askRecoveryKey } from "./sections/Encryption";
 import { Emoji } from "./Twemoji";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
@@ -140,6 +143,12 @@ export function Verification() {
   const label = () => (current().self ? "Verify session" : `Verify ${name()}`);
   const compared = () => (current().decimals ? "numbers" : "emoji");
 
+  const useRecoveryKey = async () => {
+    await verify("close");
+    const secret = await askRecoveryKey();
+    if (secret) await call("recover", secret).catch(failed("Couldn't restore your keys"));
+  };
+
   onMount(() => {
     if (phone()) return;
     const onKey = (event: KeyboardEvent) => {
@@ -235,7 +244,15 @@ export function Verification() {
           </Show>
           {waiting("Waiting for your other session")}
         </Show>
-        <div class="ask-actions">{cancel()}</div>
+        <div class="ask-actions">
+          <Show when={current().self && state.crypto.recovery}>
+            <button class="button" onClick={useRecoveryKey}>
+              <KeyRound size={16} />
+              Use recovery key
+            </button>
+          </Show>
+          {cancel()}
+        </div>
       </Match>
       <Match when={current().phase === "ready" && scanning()}>
         <h2>Scan their code</h2>

@@ -97,6 +97,7 @@ export function Sessions() {
       (done) => done && void refetch(),
     ),
   );
+  createEffect(on(() => state.crypto.verified, () => void refetch(), { defer: true }));
 
   const signOut = async (ids: string[]) => {
     const title = ids.length === 1 ? "Sign out this session" : `Sign out ${ids.length} sessions`;

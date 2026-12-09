@@ -654,6 +654,7 @@ export async function recover(input: string) {
   const [master, selfSigning, userSigning, backup] = await Promise.all(
     Object.values(secretNames).map((name) => readSecret(id, key, name)),
   );
+  if (!master && !backup) throw new Error("This recovery key holds no keys");
   if (master) {
     await machine.importCrossSigningKeys(master, selfSigning, userSigning);
     const device = await machine.getDevice(me(), new DeviceId(session.deviceId));
