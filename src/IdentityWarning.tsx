@@ -1,6 +1,6 @@
 import { createEffect, createMemo, on, Show } from "solid-js";
 import { Check, ShieldAlert, ShieldOff, UserCheck } from "lucide-solid";
-import { joinedMembers, settleIdentity, state, verifyUser, watchTrust } from "./matrix/client";
+import { joinedMembers, loadMembers, settleIdentity, state, verifyUser, watchTrust } from "./matrix/client";
 import { session } from "./matrix/session";
 import "./EncryptionBanner.css";
 import "./IdentityWarning.css";
@@ -17,6 +17,7 @@ export function IdentityWarning(props: { roomId: string }) {
           .join("\n")
       : "",
   );
+  createEffect(() => state.rooms[props.roomId]?.encrypted && loadMembers(props.roomId));
   createEffect(on(members, (users) => users && watchTrust(users.split("\n"))));
 
   const flagged = () =>

@@ -763,6 +763,7 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   if (!decrypted.length) return;
   applyOp(roomId, { mode: "append", events: decrypted.map(normalize) });
   refresh(roomId);
+  void olm.receiveRoomEvents(roomId, decrypted.filter((event) => event.type !== "m.room.encrypted"));
   const waiting = lateKeys.get(roomId);
   const late = decrypted.filter(
     (event) => event.type !== "m.room.encrypted" && Date.now() - (waiting?.get(event.event_id!) ?? 0) < lateness,
@@ -976,7 +977,9 @@ async function messages(roomId: string, from: string | undefined, dir: "b" | "f"
   );
   fillMembers(roomId, [...(response.state ?? []), ...response.chunk]);
   void loadSenders(roomId, response.chunk);
-  return { ...response, chunk: await decrypted(roomId, response.chunk) };
+  const chunk = await decrypted(roomId, response.chunk);
+  void olm?.receiveRoomEvents(roomId, chunk, true);
+  return { ...response, chunk };
 }
 
 async function pageThrough(roomId: string, from: string | undefined, dir: "b" | "f") {
@@ -2113,6 +2116,9 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "verification") void olm?.verification(command.action).catch((error) => console.error(error));
   if (command.type === "verifyUser") {
     void olm?.verifyUser(command.userId, (content) => requestVerification(command.userId, content));
+  }
+  if (command.type === "answerVerification") {
+    void olm?.answer(command.userId, command.flowId, command.accept).catch((error) => console.error(error));
   }
   if (command.type === "verifyDevice") void olm?.verifyDevice(command.deviceId).catch((error) => console.error(error));
   if (command.type === "scanQr") void olm?.scanQr(command.data).catch((error) => console.error(error));

@@ -167,6 +167,8 @@ export type Verification = {
     | "done"
     | "cancelled";
   emoji: { symbol: string; description: string }[];
+  decimals?: number[];
+  trust?: "verified" | "pending" | "unverifiedHere" | "unverifiedThere";
   qr?: number[];
   scan?: boolean;
   scanError?: boolean;
@@ -313,6 +315,7 @@ export type WorkerCommand =
   | { type: "accountData"; roomId?: string }
   | { type: "verification"; action: VerificationAction }
   | { type: "verifyUser"; userId: string }
+  | { type: "answerVerification"; userId: string; flowId: string; accept: boolean }
   | { type: "verifyDevice"; deviceId: string }
   | { type: "scanQr"; data: Uint8Array }
   | { type: "identity"; userId: string; withdraw: boolean }

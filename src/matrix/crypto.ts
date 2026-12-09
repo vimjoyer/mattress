@@ -98,6 +98,7 @@ const methods = [
 const keysTimeout = 10000;
 const sessionsTimeout = 5000;
 const refreshCooldown = 60000;
+const requestLifetime = 600000;
 const visibilities: Record<string, HistoryVisibility> = {
   invited: HistoryVisibility.Invited,
   joined: HistoryVisibility.Joined,
@@ -172,6 +173,7 @@ export async function start(next: Session, nextApi: Api, nextHooks: Hooks) {
       void refreshStatus();
       void pushTrust([...watched]);
     } else if (watched.has(id)) void pushTrust([id]);
+    if (id === request?.otherUserId.toString()) void update();
   });
   machine.registerDevicesUpdatedCallback(async (userIds) => {
     if (userIds.includes(session.userId)) {
@@ -254,7 +256,7 @@ export async function receiveSync(e2ee: E2ee = {}, toDevice: ToDevice = {}) {
       event: JSON.parse(rawEvent) as RawEvent,
       encrypted: type === ProcessedToDeviceEventType.Decrypted,
     }));
-  for (const { event } of events) noticeRequest(event);
+  for (const { event } of events) void noticeRequest(event).catch(() => {});
   if (request && events.some(({ event }) => event.type.startsWith("m.key.verification."))) void update();
   if (toDevice.next_batch && toDevice.next_batch !== since) {
     since = toDevice.next_batch;
@@ -750,35 +752,77 @@ export async function setupRecovery(password: string, reset = false) {
 
 const busy = () => request && (accepted || request.weStarted()) && !request.isCancelled() && !request.isDone();
 
-function noticeRequest(event: RawEvent) {
+const fresh = (timestamp?: number) => Date.now() - (timestamp ?? 0) < requestLifetime;
+
+async function noticeRequest(event: RawEvent, retry = true) {
   if (event.type !== "m.key.verification.request" || event.sender !== session.userId) return;
   if (event.content.from_device === session.deviceId) return;
   if (busy()) return;
   const incoming = machine.getVerificationRequest(me(), event.content.transaction_id);
-  if (incoming) track(incoming);
+  if (incoming) return track(incoming);
+  if (!retry || !fresh(event.content.timestamp)) return;
+  await refresh([session.userId]).catch(() => {});
+  await machine.receiveSyncChangesMsc4186(JSON.stringify([event]), new DeviceLists(), new Map(), undefined, decryption());
+  await noticeRequest(event, false);
 }
 
-const verificationEvent = (event: RawEvent) =>
-  event.type.startsWith("m.key.verification.") || event.content?.msgtype === "m.key.verification.request";
+const requestEvent = (event: RawEvent) => event.content?.msgtype === "m.key.verification.request";
+
+const verificationEvent = (event: RawEvent) => event.type.startsWith("m.key.verification.") || requestEvent(event);
+
+const receiveVerificationEvent = (roomId: string, event: RawEvent) =>
+  machine.receiveVerificationEvent(JSON.stringify({ ...event, room_id: roomId }), new RoomId(roomId)).catch(() => {});
+
+const answeredElsewhere = (event: RawEvent, flowId: string) =>
+  event.sender === session.userId &&
+  event.content["m.relates_to"]?.event_id === flowId &&
+  (event.type === "m.key.verification.cancel" ||
+    (event.type === "m.key.verification.ready" && event.content.from_device !== session.deviceId));
 
 export async function receiveRoomEvents(roomId: string, events: RawEvent[], initial = false) {
+  if (initial && busy()) return;
   const flows = events.filter(verificationEvent);
   const answered = new Set(flows.map((event) => event.content["m.relates_to"]?.event_id));
-  const relevant = initial
-    ? flows.filter((event) => event.content.msgtype === "m.key.verification.request" && !answered.has(event.event_id))
-    : flows;
+  const relevant = initial ? flows.filter((event) => requestEvent(event) && !answered.has(event.event_id)) : flows;
   if (!relevant.length) return;
+  for (const event of relevant) await receiveVerificationEvent(roomId, event);
   for (const event of relevant) {
-    await machine.receiveVerificationEvent(JSON.stringify({ ...event, room_id: roomId }), new RoomId(roomId)).catch(() => {});
-  }
-  for (const event of relevant) {
-    if (event.content.msgtype !== "m.key.verification.request" || event.content.to !== session.userId || busy()) continue;
+    if (!requestEvent(event) || event.content.to !== session.userId) continue;
+    if (!machine.getVerificationRequest(new UserId(event.sender), event.event_id!) && fresh(event.origin_server_ts)) {
+      await machine.updateTrackedUsers([new UserId(event.sender)]);
+      await refresh([event.sender]).catch(() => {});
+      await receiveVerificationEvent(roomId, event);
+    }
     const incoming = machine.getVerificationRequest(new UserId(event.sender), event.event_id!);
-    if (incoming && !incoming.timedOut() && !incoming.isPassive() && !incoming.isCancelled() && !incoming.isDone())
-      track(incoming);
+    if (busy() || !incoming || incoming.timedOut() || incoming.isPassive() || incoming.isCancelled() || incoming.isDone())
+      continue;
+    track(incoming);
+  }
+  const current = request;
+  if (
+    current &&
+    !accepted &&
+    !current.weStarted() &&
+    !current.isCancelled() &&
+    relevant.some((event) => answeredElsewhere(event, current.flowId))
+  ) {
+    reset();
+    current.cancel();
+    hooks.verification({ ...summary(current), phase: "cancelled", cancel: { code: "m.accepted", byUs: false, reason: "" } });
   }
   if (request) void update();
   void flush();
+}
+
+export async function answer(userId: string, flowId: string, accept: boolean) {
+  const incoming = machine.getVerificationRequest(new UserId(userId), flowId);
+  if (!incoming || incoming.isCancelled() || incoming.isDone()) return;
+  if (!accept) return send(incoming.cancel());
+  if (request?.flowId !== flowId) {
+    if (busy()) await send(request!.cancel()).catch(() => {});
+    track(incoming);
+  }
+  await verification("accept");
 }
 
 function follow<T extends Sas | Qr>(flow: T) {
@@ -811,9 +855,10 @@ async function update() {
   const current = request;
   if (!current) return hooks.verification(undefined);
   const flow = current.getVerification();
-  if (!sas && flow instanceof Sas) {
-    sas = follow(flow);
-    if (!sas.hasBeenAccepted()) await send(sas.accept());
+  if (flow instanceof Sas) {
+    const acceptance = flow.accept();
+    if (!sas || acceptance) sas = follow(flow);
+    await send(acceptance);
   }
   if (!qr && flow instanceof Qr) qr = follow(flow);
   if (!qrTried && !sas && current.isReady()) {
@@ -833,22 +878,31 @@ async function update() {
     request = undefined;
     return hooks.verification(undefined);
   }
-  if (verification.phase === "done") {
-    await machine.requestMissingSecretsIfNeeded();
-    void flush();
-  }
-  hooks.verification(verification);
+  if (verification.phase !== "done") return hooks.verification(verification);
+  await machine.requestMissingSecretsIfNeeded();
+  void flush();
+  const trust = verification.self ? undefined : await vouched(verification.user, verification.device);
+  if (request === current) hooks.verification({ ...verification, trust });
 }
 
+async function vouched(userId: string, deviceId?: string) {
+  if ((await machine.getIdentity(new UserId(userId)))?.isVerified()) return "verified";
+  if (!(await machine.crossSigningStatus()).hasUserSigning) return "unverifiedHere";
+  const device = deviceId && (await machine.getDevice(new UserId(userId), new DeviceId(deviceId)));
+  return device && device.isCrossSignedByOwner() ? "pending" : "unverifiedThere";
+}
+
+const summary = (current: VerificationRequest) => ({
+  flowId: current.flowId,
+  incoming: !current.weStarted(),
+  user: current.otherUserId.toString(),
+  self: current.isSelfVerification(),
+  device: current.otherDeviceId?.toString(),
+  emoji: [],
+});
+
 function describe(current: VerificationRequest): Verification {
-  const base = {
-    flowId: current.flowId,
-    incoming: !current.weStarted(),
-    user: current.otherUserId.toString(),
-    self: current.isSelfVerification(),
-    device: current.otherDeviceId?.toString(),
-    emoji: [],
-  };
+  const base = summary(current);
   const cancel = sas?.cancelInfo() ?? qr?.cancelInfo() ?? current.cancelInfo;
   if (cancel || current.isCancelled()) {
     return {
@@ -859,11 +913,13 @@ function describe(current: VerificationRequest): Verification {
   }
   if (current.isPassive()) return { ...base, phase: "cancelled", cancel: { code: "m.accepted", byUs: false, reason: "" } };
   if (sas?.isDone() || qr?.isDone() || current.isDone()) return { ...base, phase: "done" };
+  if (sas?.haveWeConfirmed()) return { ...base, phase: "confirmed" };
   if (sas?.canBePresented()) {
     return {
       ...base,
-      phase: sas.haveWeConfirmed() ? "confirmed" : "emoji",
+      phase: "emoji",
       emoji: (sas.emoji() ?? []).map((emoji) => ({ symbol: emoji.symbol, description: emoji.description })),
+      decimals: sas.supportsEmoji() ? undefined : [...(sas.decimals() ?? [])],
     };
   }
   if (sas) return { ...base, phase: "starting" };

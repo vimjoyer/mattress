@@ -8,6 +8,7 @@ import {
   LoaderCircle,
   MonitorSmartphone,
   ScanQrCode,
+  ShieldAlert,
   ShieldCheck,
   Smile,
   X,
@@ -137,6 +138,7 @@ export function Verification() {
   const name = () => member().name || localpart(current().user);
   const them = () => (current().self ? "your other session" : name());
   const label = () => (current().self ? "Verify session" : `Verify ${name()}`);
+  const compared = () => (current().decimals ? "numbers" : "emoji");
 
   onMount(() => {
     if (phone()) return;
@@ -279,37 +281,52 @@ export function Verification() {
         {waiting("Exchanging keys")}
         <div class="ask-actions">{cancel()}</div>
       </Match>
-      <Match when={current().phase === "emoji" || current().phase === "confirmed"}>
-        <h2>Compare emoji</h2>
+      <Match when={current().phase === "emoji"}>
+        <h2>{current().decimals ? "Compare numbers" : "Compare emoji"}</h2>
         <p>
           {current().self
-            ? "Check that your other session shows the same emoji in the same order."
-            : `Check that ${name()} sees the same emoji in the same order.`}
+            ? `Check that your other session shows the same ${compared()} in the same order.`
+            : `Check that ${name()} sees the same ${compared()} in the same order.`}
         </p>
-        <div class="sas-grid" classList={{ dim: current().phase === "confirmed" }}>
-          <For each={current().emoji}>
-            {(emoji) => (
-              <div class="sas-cell">
-                <span class="sas-symbol">
-                  <Emoji emoji={emoji.symbol} />
-                </span>
-                <span class="sas-name">{emoji.description}</span>
-              </div>
-            )}
-          </For>
-        </div>
-        <Show when={current().phase === "emoji"} fallback={waiting(`Waiting for ${them()} to confirm`)}>
-          <div class="ask-actions">
-            <button class="button danger" onClick={() => verify("mismatch")}>
-              <X size={16} />
-              They don't match
-            </button>
-            <button class="button primary" onClick={() => verify("confirm")}>
-              <Check size={16} />
-              They match
-            </button>
-          </div>
+        <Show
+          when={current().decimals}
+          fallback={
+            <div class="sas-grid">
+              <For each={current().emoji}>
+                {(emoji) => (
+                  <div class="sas-cell">
+                    <span class="sas-symbol">
+                      <Emoji emoji={emoji.symbol} />
+                    </span>
+                    <span class="sas-name">{emoji.description}</span>
+                  </div>
+                )}
+              </For>
+            </div>
+          }
+        >
+          {(decimals) => (
+            <div class="sas-grid">
+              <For each={decimals()}>{(number) => <span class="sas-cell sas-number">{number}</span>}</For>
+            </div>
+          )}
         </Show>
+        <div class="ask-actions">
+          <button class="button danger" onClick={() => verify("mismatch")}>
+            <X size={16} />
+            They don't match
+          </button>
+          <button class="button primary" onClick={() => verify("confirm")}>
+            <Check size={16} />
+            They match
+          </button>
+        </div>
+      </Match>
+      <Match when={current().phase === "confirmed"}>
+        {header()}
+        <h2>{label()}</h2>
+        {waiting(`Waiting for ${them()} to confirm`)}
+        <div class="ask-actions">{cancel()}</div>
       </Match>
       <Match when={current().phase === "scanned"}>
         {shield()}
@@ -331,6 +348,34 @@ export function Verification() {
         <h2>Code scanned</h2>
         {waiting(`Waiting for ${them()} to confirm`)}
         <div class="ask-actions">{cancel()}</div>
+      </Match>
+      <Match when={current().phase === "done" && current().trust === "pending"}>
+        {header()}
+        <h2>{label()}</h2>
+        {waiting("Saving the verification")}
+      </Match>
+      <Match when={current().phase === "done" && current().trust?.startsWith("unverified")}>
+        <span class="verify-icon">
+          <ShieldAlert size={34} />
+        </span>
+        <Show
+          when={current().trust === "unverifiedHere"}
+          fallback={
+            <>
+              <h2>{name()} needs to verify their session</h2>
+              <p>That session isn't verified yet. Verify {name()} again once it is.</p>
+            </>
+          }
+        >
+          <h2>Verify this session first</h2>
+          <p>This session can't vouch for {name()} yet. Verify it, then verify {name()} again.</p>
+        </Show>
+        <div class="ask-actions">
+          <button class="button" onClick={() => verify("close")}>
+            <X size={16} />
+            Close
+          </button>
+        </div>
       </Match>
       <Match when={current().phase === "done"}>
         <span class="verify-icon good">

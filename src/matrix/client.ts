@@ -478,6 +478,9 @@ export const verify = (action: VerificationAction) => command({ type: "verificat
 
 export const verifyUser = (userId: string) => command({ type: "verifyUser", userId });
 
+export const answerVerification = (userId: string, flowId: string, accept: boolean) =>
+  command({ type: "answerVerification", userId, flowId, accept });
+
 export const verifyDevice = (deviceId: string) => command({ type: "verifyDevice", deviceId });
 
 export const scanQr = (data: Uint8Array) => command({ type: "scanQr", data });

@@ -1034,11 +1034,6 @@
   justify-content: center;
   gap: 0.5rem;
   margin: 0.4rem 0;
-  transition: opacity var(--quick) var(--ease);
-}
-
-.sas-grid.dim {
-  opacity: 0.5;
 }
 
 .sas-cell {
@@ -1060,6 +1055,14 @@
   color: var(--text-faint);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+.sas-number {
+  width: 5rem;
+  color: var(--text);
+  font-size: 1.6rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {

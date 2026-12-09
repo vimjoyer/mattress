@@ -6,7 +6,7 @@ export type Edit = { id: string; ts: number; content: Record<string, any> };
 
 export type Poll = { votes: Record<string, string[]>; ended?: number };
 
-export type VerificationProgress = { ready?: boolean; done?: boolean; cancel?: { sender: string; code?: string } };
+export type VerificationProgress = { ready?: boolean; done?: string[]; cancel?: { sender: string; code?: string } };
 
 export type Relations = {
   redacted: Record<string, true>;
@@ -110,7 +110,7 @@ export function relations(events: TimelineEvent[], me: string): Relations {
     if (!event.type.startsWith("m.key.verification.") || target?.rel_type !== "m.reference") continue;
     const progress = (verifications[target.event_id] ??= {});
     if (event.type === "m.key.verification.ready") progress.ready = true;
-    if (event.type === "m.key.verification.done") progress.done = true;
+    if (event.type === "m.key.verification.done") (progress.done ??= []).push(event.sender);
     if (event.type === "m.key.verification.cancel") progress.cancel ??= { sender: event.sender, code: event.content.code };
   }
 

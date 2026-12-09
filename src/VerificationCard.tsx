@@ -1,12 +1,18 @@
 import { Show, type JSX } from "solid-js";
-import { CircleCheck, CircleX, Clock, LoaderCircle, ShieldCheck, type LucideProps } from "lucide-solid";
-import { memberOf, state } from "./matrix/client";
+import { Check, CircleCheck, CircleX, Clock, LoaderCircle, ShieldCheck, X, type LucideProps } from "lucide-solid";
+import { answerVerification, memberOf, state } from "./matrix/client";
 import type { VerificationProgress } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
 import "./VerificationCard.css";
 
-type Status = { icon: (props: LucideProps) => JSX.Element; text: string; tone?: "good" | "bad"; busy?: boolean };
+type Status = {
+  icon: (props: LucideProps) => JSX.Element;
+  text: string;
+  tone?: "good" | "bad";
+  busy?: boolean;
+  pending?: boolean;
+};
 
 const lifetime = 600_000;
 
@@ -18,6 +24,8 @@ export function VerificationCard(props: { roomId: string; event: TimelineEvent; 
   const other = () => (mine() ? String(props.event.content.to ?? "") : props.event.sender);
   const name = () => memberOf(props.roomId, other()).name || localpart(other());
   const live = () => (state.verification?.flowId === props.event.id ? state.verification : undefined);
+  const verified = () =>
+    [props.event.sender, String(props.event.content.to ?? "")].every((user) => props.progress?.done?.includes(user));
 
   const cancelled = (cancel: NonNullable<VerificationProgress["cancel"]>): Status => {
     const text =
@@ -34,13 +42,13 @@ export function VerificationCard(props: { roomId: string; event: TimelineEvent; 
   const status = (): Status => {
     const progress = props.progress;
     const flow = live();
-    if (progress?.done || flow?.phase === "done") return { icon: CircleCheck, text: "Verified", tone: "good" };
+    if (verified() || flow?.phase === "done") return { icon: CircleCheck, text: "Verified", tone: "good" };
     if (progress?.cancel) return cancelled(progress.cancel);
     if (flow?.phase === "cancelled") return { icon: CircleX, text: "Cancelled", tone: "bad" };
     if (flow && flow.phase !== "requested") return { icon: LoaderCircle, text: "In progress", busy: true };
     if (Date.now() - props.event.ts > lifetime) return { icon: Clock, text: "Expired" };
     if (progress?.ready) return { icon: LoaderCircle, text: "In progress", busy: true };
-    return { icon: Clock, text: mine() ? `Waiting for ${name()}` : "Waiting for you" };
+    return mine() ? { icon: Clock, text: `Waiting for ${name()}` } : { icon: Clock, text: "Waiting for you", pending: true };
   };
 
   return (
@@ -59,6 +67,18 @@ export function VerificationCard(props: { roomId: string; event: TimelineEvent; 
           {status().text}
         </span>
       </div>
+      <Show when={status().pending}>
+        <div class="verify-card-actions">
+          <button class="button" onClick={() => answerVerification(props.event.sender, props.event.id, false)}>
+            <X size={16} />
+            Decline
+          </button>
+          <button class="button primary" onClick={() => answerVerification(props.event.sender, props.event.id, true)}>
+            <Check size={16} />
+            Accept
+          </button>
+        </div>
+      </Show>
     </div>
   );
 }
