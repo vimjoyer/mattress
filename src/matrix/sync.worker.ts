@@ -1699,6 +1699,8 @@ async function addDirect(userId: string, roomId: string) {
   }).catch(() => {});
 }
 
+const encryptionState = { type: "m.room.encryption", state_key: "", content: { algorithm: "m.megolm.v1.aes-sha2" } };
+
 async function directRoom(userId: string) {
   const existing = (direct[userId] ?? []).map((id) => successor(id)).findLast((id) => id !== undefined);
   if (existing) {
@@ -1707,9 +1709,16 @@ async function directRoom(userId: string) {
       (await membership(existing, "join").then(() => true, () => false));
     if (joined) return existing;
   }
+  await olmReady;
+  const encrypted = await olm?.hasDevices(userId).catch(() => false);
   const { room_id } = await api<{ room_id: string }>("/_matrix/client/v3/createRoom", {
     method: "POST",
-    body: JSON.stringify({ preset: "trusted_private_chat", is_direct: true, invite: [userId] }),
+    body: JSON.stringify({
+      preset: "trusted_private_chat",
+      is_direct: true,
+      invite: [userId],
+      initial_state: encrypted ? [encryptionState] : [],
+    }),
   });
   await addDirect(userId, room_id);
   controller?.abort();
@@ -1757,9 +1766,7 @@ async function createRoom(room: NewRoom) {
       creation_content: room.space ? { type: "m.space" } : room.voice ? { type: callRoomType } : undefined,
       power_level_content_override: room.space ? { events_default: 100 } : { events: roomEventLevels },
       initial_state: [
-        ...(encrypted
-          ? [{ type: "m.room.encryption", state_key: "", content: { algorithm: "m.megolm.v1.aes-sha2" } }]
-          : []),
+        ...(encrypted ? [encryptionState] : []),
         ...(room.parent
           ? [{ type: "m.space.parent", state_key: room.parent, content: { via: [server], canonical: true } }]
           : []),

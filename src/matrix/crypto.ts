@@ -413,6 +413,11 @@ async function withDevices(users: string[]) {
   return users.filter((id) => !missing.has(id));
 }
 
+export async function hasDevices(userId: string) {
+  await machine.updateTrackedUsers([new UserId(userId)]);
+  return (await withDevices([userId])).length > 0;
+}
+
 async function ensureSessions(users: string[]) {
   await machine.updateTrackedUsers(users.map((id) => new UserId(id)));
   void flush();
