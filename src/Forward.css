@@ -1,0 +1,56 @@
+.forward-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.forward-body .switcher-search {
+  margin: 0;
+  height: 2.7rem;
+}
+
+.forward-rooms {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 38dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.forward-room {
+  height: 3.4rem;
+}
+
+.forward-room:hover {
+  background: var(--surface);
+}
+
+.forward-room .switcher-text {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.forward-room .switcher-name {
+  max-width: 100%;
+}
+
+.forward-room.active {
+  height: auto;
+  padding-block: 0.6rem;
+}
+
+.forward-room.active .switcher-text > span {
+  white-space: normal;
+}
+
+.forward-warning {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  color: var(--orange);
+}
+
+.forward-warning svg {
+  flex: none;
+}

@@ -28,6 +28,7 @@ import {
   ExternalLink,
   EyeOff,
   Flag,
+  Forward,
   History,
   ImageIcon,
   Link,
@@ -53,6 +54,8 @@ import { reportMessage } from "./matrix/actions";
 import { openSource } from "./Devtools";
 import { confirmDelete, DialogHeader, showDialog } from "./dialog";
 import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./compose";
+import { showForward } from "./Forward";
+import { forwardContent } from "./matrix/forward";
 import { findUnicode } from "./emoji";
 import { openEmojiPicker } from "./EmojiPicker";
 import { linkify, plainText, sanitize } from "./html";
@@ -338,7 +341,7 @@ function showEdits(view: View, event: TimelineEvent) {
               <section>
                 <header>
                   <strong>{version.id === event.id ? "Original" : index() === 0 ? "Latest" : "Edited"}</strong>
-                  <time>{fullTimeFormat().format(version.ts)}</time>
+                  <time title={fullTimeFormat().format(version.ts)}>{dayLabel(version.ts)} {timeFormat().format(version.ts)}</time>
                 </header>
                 <div class="body" classList={{ html: isHtml(version.content) }} onClick={revealSpoiler}>
                   <RichText content={version.content} />
@@ -795,6 +798,10 @@ function showReport(view: View, event: TimelineEvent) {
 function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] {
   const content = latestContent(event, view.related);
   const pin = pinItem(view.roomId, event.id);
+  const forward = () => showForward(
+    view.roomId, event, latestContent(event, view.related), eventPreview(event, view.related),
+    () => !!(view.byId().get(event.id)?.redacted || view.related.redacted[event.id]),
+  );
   return [
     ...(link
       ? [
@@ -810,6 +817,7 @@ function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] 
     ...(view.related.edits[event.id]
       ? [{ label: "Edit history", icon: History, action: () => showEdits(view, event) }]
       : []),
+    ...(forwardContent(event, content) ? [{ label: "Forward", icon: Forward, action: forward }] : []),
     { label: "Copy text", icon: Copy, action: () => copy(textOf(content)) },
     { label: "Copy message link", icon: Link, action: () => copy(eventLink(view.roomId, event.id)) },
     ...(pin ? [pin] : []),
