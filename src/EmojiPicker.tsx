@@ -38,7 +38,7 @@ import { GifPanel, type GifHandle } from "./Gifs";
 import { klipyKey, refreshKlipyKey, searchGifs, type Gif } from "./klipy";
 import { gifSearch } from "./settings";
 import { openSettings } from "./SettingsHost";
-import { sendEvent, sendRemoteFile } from "./matrix/client";
+import { call, sendEvent, sendRemoteFile, uploadMedia } from "./matrix/client";
 import { mediaUrl } from "./matrix/media";
 import type { Emote, Pack } from "./matrix/types";
 import { closeOnBack, closeOnNavigate } from "./nav";
@@ -207,6 +207,9 @@ function Picker() {
   let toneWrap: HTMLSpanElement | undefined;
   let toneButton: HTMLButtonElement | undefined;
   let addButton: HTMLButtonElement | undefined;
+  let stickerInput!: HTMLInputElement;
+  const [uploading, setUploading] = createSignal(false);
+  const [uploadError, setUploadError] = createSignal("");
   let gifs: GifHandle | undefined;
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
@@ -402,8 +405,32 @@ function Picker() {
   };
 
   const addEmoji = () => {
+    if (currentMode() === "stickers") {
+      setUploadError("");
+      return stickerInput.click();
+    }
     setRequest(undefined);
     openSettings("emoji");
+  };
+
+  const uploadStickers = async () => {
+    const files = Array.from(stickerInput.files ?? []);
+    stickerInput.value = "";
+    if (!files.length || uploading()) return;
+    if (files.some((file) => !file.type.startsWith("image/"))) return setUploadError("Choose image files for stickers.");
+    setUploading(true);
+    setUploadError("");
+    const target = request();
+    try {
+      const uploads = [];
+      for (const file of files) uploads.push({ name: file.name, ...(await uploadMedia(file)) });
+      await call("addStickers", uploads);
+      if (target === request() && currentMode() === "stickers") jump("stickers-user");
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "Couldn’t add stickers");
+    } finally {
+      setUploading(false);
+    }
   };
 
   const closeTones = () => {
@@ -665,14 +692,25 @@ function Picker() {
             </span>
           </Show>
           <Show when={currentMode() !== "gifs"}>
-            <button ref={addButton} type="button" class="button primary picker-add" tabIndex={-1} onClick={addEmoji}>
+            <input hidden type="file" ref={stickerInput} accept="image/*" multiple onChange={uploadStickers} />
+            <button
+              ref={addButton}
+              type="button"
+              class="button primary picker-add"
+              tabIndex={-1}
+              onClick={addEmoji}
+              disabled={currentMode() === "stickers" && uploading()}
+            >
               <Show when={currentMode() === "stickers"} fallback={<SmilePlus size={18} />}>
                 <Sticker size={18} />
               </Show>
-              <span>{currentMode() === "stickers" ? "Add Sticker" : "Add Emoji"}</span>
+              <span>{currentMode() === "stickers" ? (uploading() ? "Adding…" : "Add Sticker") : "Add Emoji"}</span>
             </button>
           </Show>
         </div>
+        <Show when={currentMode() === "stickers" && uploadError()}>
+          <span class="field-error" role="alert">{uploadError()}</span>
+        </Show>
       </header>
       <nav class="picker-rail" aria-label="Categories" ref={rail} hidden={currentMode() === "gifs" || !browse().length} onKeyDown={onRailKeyDown}>
         <For each={browse()}>

@@ -3,34 +3,19 @@ import { createStore } from "solid-js/store";
 import { GripVertical, ImagePlus, Plus, Search, Smile, Sticker, Trash2, Upload } from "lucide-solid";
 import { CustomEmoji } from "./EmojiPicker";
 import { callApi, state, uploadMedia } from "./matrix/client";
+import { orderKey, slug, type Content, type Image, type Usage } from "./matrix/packs";
 import { session } from "./matrix/session";
 import { canSendState } from "./matrix/permissions";
 import { sortable } from "./sortable";
 import "./EmojiSettings.css";
 
-type Usage = "emoticon" | "sticker";
-type Image = { url: string; body?: string; info?: Record<string, unknown>; usage?: Usage[] };
-type Content = {
-  pack?: { display_name?: string; avatar_url?: string; usage?: Usage[]; [key: string]: unknown };
-  images?: Record<string, Image>;
-  [key: string]: unknown;
-};
 type Row = { id: string; shortcode: string; image: Image; pending?: string };
 type Target = { read: () => Promise<Content>; write: (content: Content) => Promise<unknown> };
 type Removed = { row: Row; index: number; timer: ReturnType<typeof setTimeout> };
 
 const usages: Usage[] = ["emoticon", "sticker"];
-const orderKey = "mattress.order";
 const packType = "im.ponies.room_emotes";
 const enc = encodeURIComponent;
-
-const slug = (text: string) =>
-  text
-    .replace(/\.[^.]+$/, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .replace(/_+/g, "_") || "emoji";
 
 const isImage = (file: File) => file.type.startsWith("image/");
 
@@ -129,7 +114,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
         name: read.pack?.display_name ?? "",
         avatar: read.pack?.avatar_url,
         usage: read.pack?.usage?.length ? usages.filter((usage) => read.pack!.usage!.includes(usage)) : [...usages],
-        rows: Object.entries(read.images ?? {})
+        rows: Object.entries(read.images ?? read.emoticons ?? {})
           .filter(([, image]) => typeof image?.url === "string")
           .sort(([a], [b]) => rank(a) - rank(b))
           .map(([shortcode, image]) => ({ id: crypto.randomUUID(), shortcode, image })),

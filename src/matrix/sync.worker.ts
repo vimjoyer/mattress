@@ -5,6 +5,7 @@ import { encryptAttachment } from "./attachments";
 import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } from "./cache";
 import type { E2ee, ToDevice } from "./crypto";
 import { highlights, pushActions } from "./mentions";
+import { addStickers, type Content as PackContent } from "./packs";
 import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
 import { reactionForSend, replyId } from "./relations";
 import { bySpaceOrder, spaceOrderType, validOrder } from "./spaces";
@@ -1913,6 +1914,19 @@ function watchPresence(userIds: string[]) {
 }
 
 const calls: Calls = {
+  async addStickers(uploads) {
+    const type = "im.ponies.user_emotes";
+    const path = `/_matrix/client/v3/user/${encode(session.userId)}/account_data/${type}`;
+    const current = await api<PackContent>(path).catch((error) => {
+      if (error instanceof MatrixError && error.errcode === "M_NOT_FOUND") return {};
+      throw error;
+    });
+    const content = addStickers(current, uploads);
+    await api(path, { method: "PUT", body: JSON.stringify(content) });
+    const event = { type, content, sender: session.userId };
+    storeAccountData("", [event]);
+    applyUserPacks([event]);
+  },
   loadOlder,
   membership,
   setSpaceOrder,

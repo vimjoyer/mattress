@@ -1,5 +1,6 @@
 import type { Ruleset } from "./actions";
 import type { Session } from "./api";
+import type { StickerUpload } from "./packs";
 
 export type Room = {
   id: string;
@@ -199,6 +200,7 @@ export type NewRoom = {
 };
 
 export type Calls = {
+  addStickers: (uploads: StickerUpload[]) => Promise<void>;
   loadOlder: (roomId: string) => Promise<void>;
   devices: () => Promise<Device[]>;
   renameDevice: (deviceId: string, name: string) => Promise<void>;
