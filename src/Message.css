@@ -545,6 +545,11 @@
 }
 
 .message header,
+.toolbar,
+.gutter-time,
+.thread-summary,
+.new-divider,
+.day,
 .reactions,
 .edited {
   user-select: none;
