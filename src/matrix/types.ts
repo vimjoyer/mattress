@@ -38,6 +38,7 @@ export type Room = {
 export type TimelineEvent = {
   id: string;
   txnId?: string;
+  awaitingSync?: boolean;
   type: string;
   sender: string;
   ts: number;

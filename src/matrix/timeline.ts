@@ -19,15 +19,15 @@ const merge = (events: TimelineEvent[], incoming: TimelineEvent[]): TimelineEven
   }, events);
 };
 
-const unsent = (events: TimelineEvent[], incoming: TimelineEvent[]) => {
+const pending = (events: TimelineEvent[], incoming: TimelineEvent[]) => {
   const hit = matcher(incoming);
-  return events.filter((event) => event.status && !hit(event));
+  return events.filter((event) => (event.status || event.awaitingSync) && !hit(event));
 };
 
 export function applyTimeline(timeline: Timeline | undefined, op: TimelineOp): Timeline {
   const events = timeline?.events ?? [];
   if (op.mode === "reset") {
-    return { events: [...merge([], op.events), ...unsent(events, op.events)], prevBatch: op.prevBatch ?? undefined, start: op.prevBatch === null };
+    return { events: [...merge([], op.events), ...pending(events, op.events)], prevBatch: op.prevBatch ?? undefined, start: op.prevBatch === null };
   }
   if (op.mode === "remove") {
     const removed = new Set(op.events.map((event) => event.id));

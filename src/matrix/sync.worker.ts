@@ -263,7 +263,7 @@ function cachedTimeline(timeline: Timeline | undefined): Timeline | undefined {
   const events = timeline.events.filter((event) => !event.status || durable.has(event.txnId!));
   const trimmed = events.length > cachedEvents;
   return {
-    events: events.slice(-cachedEvents),
+    events: events.slice(-cachedEvents).map((event) => event.awaitingSync ? { ...event, awaitingSync: undefined } : event),
     prevBatch: trimmed ? undefined : timeline.prevBatch,
     start: !trimmed && timeline.start,
   };
@@ -1203,7 +1203,8 @@ function settle(roomId: string, txnId: string, change: Partial<TimelineEvent>) {
   const echo = events.find((event) => event.txnId === txnId && event.status);
   if (!echo) return;
   const delivered = change.id ? events.find((event) => event.id === change.id) : undefined;
-  applyOp(roomId, { mode: "append", events: [{ ...echo, ...delivered, ...change, txnId }] });
+  const awaitingSync = !!change.id && !delivered;
+  applyOp(roomId, { mode: "append", events: [{ ...echo, ...delivered, ...change, txnId, awaitingSync }] });
 }
 
 const putEvent = async (roomId: string, txnId: string, type: string, content: Record<string, unknown>) => {
