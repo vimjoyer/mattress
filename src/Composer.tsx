@@ -71,18 +71,16 @@ function mentionsFrom(content: Record<string, any>): Mention[] {
   return [...links, ...emotes].filter((mention) => String(content.body ?? "").includes(mention.text));
 }
 
-const lastOwnMessage = (roomId: string) => {
-  const me = session()?.userId;
-  return state.timelines[roomId]?.events.findLast(
-    (event) =>
-      event.sender === me &&
-      event.type === "m.room.message" &&
-      !event.redacted &&
-      !event.status &&
-      editable.has(event.content.msgtype) &&
-      !["m.replace", "m.thread"].includes(event.content["m.relates_to"]?.rel_type),
-  );
-};
+const editableInRoom = (event: TimelineEvent) =>
+  event.sender === session()?.userId &&
+  event.type === "m.room.message" &&
+  !event.redacted &&
+  !event.status &&
+  editable.has(event.content.msgtype) &&
+  !["m.replace", "m.thread"].includes(event.content["m.relates_to"]?.rel_type);
+
+const lastOwnMessage = (roomId: string) =>
+  state.timelines[roomId]?.events.findLast((event) => editableInRoom(event) && !roomRelations(roomId, event).redacted[event.id]);
 
 function snippet(roomId: string, event: TimelineEvent) {
   const related = roomRelations(roomId, event);
@@ -100,6 +98,12 @@ export const mentionField = (mentions: Mention[], extra: string[] = []) => {
     },
   };
 };
+
+function replyFields(reply: TimelineEvent | undefined, mentions: Mention[]) {
+  const relation = reply ? { "m.relates_to": { "m.in_reply_to": { event_id: reply.id } } } : {};
+  const users = reply && reply.sender !== session()?.userId ? [reply.sender] : [];
+  return { ...relation, ...mentionField(mentions, users) };
+}
 
 let previousContent: Promise<unknown> = Promise.resolve();
 
@@ -237,8 +241,13 @@ export function Composer(props: { roomId: string; name: string }) {
   const [sedError, setSedError] = createSignal<string>();
   const [dragging, setDragging] = createSignal(false);
   let nextId = 0;
+  let revision = 0;
 
-  const sedTarget = () => replyTo() ?? lastOwnMessage(props.roomId);
+  const sedTarget = () => {
+    const reply = replyTo();
+    if (!reply) return lastOwnMessage(props.roomId);
+    if (editableInRoom(reply) && !roomRelations(props.roomId, reply).redacted[reply.id]) return reply;
+  };
 
   const updateSed = (value: string) => {
     const target = isSed(value) ? sedTarget() : undefined;
@@ -253,6 +262,7 @@ export function Composer(props: { roomId: string; name: string }) {
   };
 
   const onInput = (value: string, mentions: Mention[]) => {
+    revision++;
     setText(value);
     composing(props.roomId, value.trim() !== "");
     setError(undefined);
@@ -292,9 +302,13 @@ export function Composer(props: { roomId: string; name: string }) {
     if (!command) return setError(`Unknown command /${name}. Start with // to send it as text.`);
     const reply = replyTo();
     clear();
+    const cleared = revision;
     const restore = (message: string) => {
-      handle?.set(`/${name} ${args}`, mentions);
-      setError(message);
+      if (revision === cleared && !replyTo() && !files().length) {
+        handle?.set(`/${name} ${args}`, mentions);
+        setReplyTo(reply);
+      }
+      setError(`/${name} failed. ${message}`);
     };
     try {
       const failure = await command.run({
@@ -302,8 +316,7 @@ export function Composer(props: { roomId: string; name: string }) {
         args,
         send: async (body, options) => {
           const { content, used } = await messageContent(body, mentions, options);
-          const relation = reply ? { "m.relates_to": { "m.in_reply_to": { event_id: reply.id } } } : {};
-          sendMessage(props.roomId, { ...content, ...relation, ...mentionField(used) });
+          sendMessage(props.roomId, { ...content, ...replyFields(reply, used) });
         },
       });
       if (failure) restore(failure);
@@ -318,7 +331,7 @@ export function Composer(props: { roomId: string; name: string }) {
     if (isSed(body)) {
       const target = sedTarget();
       const preview = editPreview();
-      if (!preview || !target) return;
+      if (!preview || !target || preview.eventId !== target.id) return updateSed(body);
       clear();
       setEditPreview(undefined);
       await sendEdit(props.roomId, target, preview.body, mentionsFrom(latestContent(props.roomId, target)));
@@ -330,18 +343,16 @@ export function Composer(props: { roomId: string; name: string }) {
     if (!message && !files().length) return;
     const reply = replyTo();
     const attachments = files();
-    const relation = reply ? { "m.relates_to": { "m.in_reply_to": { event_id: reply.id } } } : {};
-    const replyUser = reply && reply.sender !== session()?.userId ? [reply.sender] : [];
     setFiles([]);
     clear();
     const { content, used } = await messageContent(message, mentions);
     const caption = message && attachments.length === 1;
-    if (message && !caption) sendMessage(props.roomId, { ...content, ...relation, ...mentionField(used, replyUser) });
+    if (message && !caption) sendMessage(props.roomId, { ...content, ...replyFields(reply, used) });
     for (const [index, attachment] of attachments.entries()) {
       const { msgtype: _, ...captionContent } = content;
       uploadFile(props.roomId, attachment.file, {
         ...(caption ? captionContent : {}),
-        ...(index === 0 && (caption || !message) ? { ...relation, ...mentionField(caption ? used : [], replyUser) } : {}),
+        ...(index === 0 && (caption || !message) ? replyFields(reply, caption ? used : []) : {}),
         ...(attachment.spoiler ? { "page.codeberg.everypizza.msc4193.spoiler": true } : {}),
       });
       if (attachment.preview) URL.revokeObjectURL(attachment.preview);
@@ -423,6 +434,7 @@ export function Composer(props: { roomId: string; name: string }) {
   createEffect(on(() => props.roomId, (_, previous) => previous && composing(previous, false), { defer: true }));
 
   onCleanup(() => {
+    revision++;
     composing(props.roomId, false);
     insertTarget = undefined;
     if (pickerTarget === showPicker) pickerTarget = undefined;
