@@ -2,6 +2,15 @@ import type { TimelineEvent } from "./types";
 
 export type Reaction = { key: string; senders: string[]; mine?: string };
 
+export function reactionForSend(content: Record<string, unknown>): ["m.reaction", Record<string, unknown>] {
+  const relation = content["m.relates_to"] as Record<string, unknown> | undefined;
+  const id = relation?.event_id;
+  if (relation?.rel_type !== "m.annotation" || typeof relation.key !== "string" ||
+      typeof id !== "string" || !id.startsWith("$") || id.length < 2)
+    throw new Error("A reaction needs a delivered message");
+  return ["m.reaction", { "m.relates_to": { rel_type: "m.annotation", event_id: id, key: relation.key } }];
+}
+
 export type Edit = { id: string; ts: number; content: Record<string, any> };
 
 export type Poll = { votes: Record<string, string[]>; ended?: number };

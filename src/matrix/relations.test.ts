@@ -1,7 +1,21 @@
-import { editHistory, previewRelations, relations } from "./relations.ts";
+import { editHistory, previewRelations, reactionForSend, relations } from "./relations.ts";
 import type { TimelineEvent } from "./types";
 
 const original = { id: "$start", type: "m.room.message", sender: "@a:example.org", ts: 0, content: { body: "First" } };
+const annotation = (event_id: string) => ({ "m.relates_to": { rel_type: "m.annotation", event_id, key: "👍" } });
+const [type, content] = reactionForSend({ ...annotation(original.id), body: "private" });
+if (type !== "m.reaction" || JSON.stringify(content) !== JSON.stringify(annotation(original.id)))
+  throw new Error("Expected a direct annotation with no other content");
+for (const id of ["m123.45", "~local", ""]) {
+  let rejected = false;
+  try {
+    reactionForSend(annotation(id));
+  } catch {
+    rejected = true;
+  }
+  if (!rejected) throw new Error("Reaction targeted an undelivered message");
+}
+console.log("ok  reactions send only the annotation and require a server event ID");
 const edit = (id: string, ts: number, changes?: Partial<TimelineEvent>): TimelineEvent => ({
   ...original, id, ts,
   content: { "m.relates_to": { rel_type: "m.replace", event_id: original.id }, "m.new_content": { body: id } },

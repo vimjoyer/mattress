@@ -6,7 +6,7 @@ import { migrateCache, readCache, readCacheEntries, updateCache, writeCache } fr
 import type { E2ee, ToDevice } from "./crypto";
 import { highlights, pushActions } from "./mentions";
 import { reduce, view, type Intent, type MembershipEvent, type RoomMembership } from "./membership";
-import { replyId } from "./relations";
+import { reactionForSend, replyId } from "./relations";
 import { bySpaceOrder, spaceOrderType, validOrder } from "./spaces";
 import { callMembers, callMemberType, callRoomType } from "./rtc";
 import { applyTimeline } from "./timeline";
@@ -1168,6 +1168,7 @@ async function encryptFor(
   type: string,
   content: Record<string, unknown>,
 ): Promise<[string, Record<string, unknown>]> {
+  if (type === "m.reaction") return reactionForSend(content);
   const encryption = await encryptionOf(roomId);
   if (!encryption) return [type, content];
   await olmReady;
