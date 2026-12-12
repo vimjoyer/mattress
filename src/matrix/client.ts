@@ -1,10 +1,10 @@
 import { batch, createEffect, createMemo, createRoot } from "solid-js";
-import { createStore, produce, reconcile } from "solid-js/store";
+import { createStore, produce, reconcile, unwrap } from "solid-js/store";
 import type { Ruleset } from "./actions";
 import { MatrixError, type Session } from "./api";
 import { sendReadReceipts, sendTyping } from "../settings";
 import { clearCache, clearCryptoStore } from "./cache";
-import { replyId } from "./relations";
+import { previewRelations, replyId } from "./relations";
 import { saveExpired, saveSession, session } from "./session";
 import { applyHistory, applyTimeline } from "./timeline";
 import type {
@@ -350,6 +350,12 @@ export function loadPreview(url: string) {
   if (previewRequests.has(url)) return;
   previewRequests.add(url);
   command({ type: "preview", url });
+}
+
+export function roomRelations(roomId: string, event: TimelineEvent) {
+  const events = unwrap(state.timelines[roomId]?.events ?? []);
+  const history = unwrap(state.history[roomId]?.events);
+  return previewRelations(event, history ? [...history, ...events] : events);
 }
 
 export function fetchEvent(roomId: string, eventId: string) {

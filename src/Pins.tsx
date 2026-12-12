@@ -3,7 +3,7 @@ import { Portal } from "solid-js/web";
 import { MessageSquareOff, Pin, PinOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
-import { fetchEvent, memberOf, setPinned, state } from "./matrix/client";
+import { fetchEvent, memberOf, roomRelations, setPinned, state } from "./matrix/client";
 import { canSendState } from "./matrix/permissions";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
@@ -66,7 +66,7 @@ function PinnedItem(props: { roomId: string; eventId: string; onJump: () => void
                   </strong>
                   <time>{dateFormat.format(current().ts)}</time>
                 </span>
-                <span class="pinned-preview">{eventPreview(current()) || "Message"}</span>
+                <span class="pinned-preview">{eventPreview(current(), roomRelations(props.roomId, current())) || "Message"}</span>
               </span>
             </>
           )}

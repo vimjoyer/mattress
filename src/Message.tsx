@@ -18,7 +18,6 @@ import {
   type JSX,
   type Setter,
 } from "solid-js";
-import { unwrap } from "solid-js/store";
 import { Portal } from "solid-js/web";
 import {
   ChevronRight,
@@ -59,12 +58,12 @@ import { forwardContent } from "./matrix/forward";
 import { findUnicode } from "./emoji";
 import { openEmojiPicker } from "./EmojiPicker";
 import { linkify, plainText, sanitize } from "./html";
-import { call, discardSend, fetchEvent, memberOf, react, redact, retrySend, setPinned, state } from "./matrix/client";
+import { call, discardSend, fetchEvent, memberOf, react, redact, retrySend, roomRelations, setPinned, state } from "./matrix/client";
 import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
 import { emojiUrl, sourceOf } from "./matrix/media";
 import { pushActions } from "./matrix/mentions";
-import { editHistory, latestContent, relations, replyId, type Reaction, type Relations } from "./matrix/relations";
+import { editHistory, latestContent, replyId, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { keyName } from "./keymap";
@@ -483,12 +482,7 @@ export function ReplyPreview(props: { roomId: string; eventId: string; onClick: 
   createEffect(() => {
     if (!target()) fetchEvent(props.roomId, props.eventId);
   });
-  const preview = () =>
-    eventPreview(
-      target()!,
-      view?.related ??
-        relations([target()!, ...unwrap(state.timelines[props.roomId]?.events ?? [])], session()?.userId ?? ""),
-    );
+  const preview = () => eventPreview(target()!, view?.related ?? roomRelations(props.roomId, target()!));
   let original: Element | null | undefined;
   const unmark = () => original?.classList.remove("previewed");
   onCleanup(unmark);

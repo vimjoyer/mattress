@@ -1,11 +1,12 @@
-import { For, Show, type JSX } from "solid-js";
+import { createMemo, For, Show, type JSX } from "solid-js";
 import { Code, CornerDownRight, Link, Lock, Reply } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { eventLink } from "./complete";
 import { setReplyTo, setThreadRoot } from "./compose";
 import { openSource } from "./Devtools";
-import { memberOf, state } from "./matrix/client";
+import { memberOf, roomRelations, state } from "./matrix/client";
+import { latestContent } from "./matrix/relations";
 import type { TimelineEvent } from "./matrix/types";
 import { openMenu } from "./menu";
 import { ReplyPreview, threadOf } from "./Message";
@@ -13,9 +14,6 @@ import { viewSource } from "./settings";
 import { jumpToEvent } from "./Timeline";
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
-
-const stripReplyFallback = (body: string) =>
-  body.startsWith("> ") ? body.replace(/^(> .*\n)+\n?/, "") : body;
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -40,6 +38,12 @@ export function EventCard(props: {
   const room = () => state.rooms[props.roomId];
   const member = () => memberOf(props.roomId, props.event.sender);
   const name = () => member().name || localpart(props.event.sender);
+  const preview = createMemo(() => {
+    const related = roomRelations(props.roomId, props.event);
+    if (props.event.redacted || related.redacted[props.event.id]) return "Message deleted";
+    const body = String(latestContent(props.event, related).body ?? "");
+    return body.startsWith("> ") ? body.replace(/^(> .*\n)+\n?/, "") : body;
+  });
   const jump = () => jumpToEvent(props.roomId, props.event.id);
   const reply = () => {
     const root = threadOf(props.event);
@@ -118,7 +122,7 @@ export function EventCard(props: {
             }
           >
             <span class="body">
-              <Highlighted text={stripReplyFallback(String(props.event.content.body ?? ""))} terms={props.terms ?? []} />
+              <Highlighted text={preview()} terms={props.terms ?? []} />
             </span>
           </Show>
         </span>

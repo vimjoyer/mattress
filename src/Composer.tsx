@@ -9,7 +9,8 @@ import { Editor, touch, type EditorHandle } from "./Editor";
 import type { Picked } from "./emoji";
 import { openEmojiPicker, preloadEmojis, type PickerMode } from "./EmojiPicker";
 import { toHtml } from "./markdown";
-import { callApi, composing, memberOf, sendMessage, state, uploadFile } from "./matrix/client";
+import { callApi, composing, memberOf, roomRelations, sendMessage, state, uploadFile } from "./matrix/client";
+import { latestContent as editedContent } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
 import { roomId as currentRoom } from "./nav";
@@ -53,12 +54,7 @@ const fileSize = (bytes: number) =>
 const editable = new Set(["m.text", "m.emote", "m.notice"]);
 
 const latestContent = (roomId: string, event: TimelineEvent): Record<string, any> =>
-  (state.timelines[roomId]?.events ?? []).findLast(
-    (edit) =>
-      edit.sender === event.sender &&
-      edit.content["m.relates_to"]?.rel_type === "m.replace" &&
-      edit.content["m.relates_to"]?.event_id === event.id,
-  )?.content["m.new_content"] ?? event.content;
+  editedContent(event, roomRelations(roomId, event));
 
 const linkPattern = /<a href="https:\/\/matrix\.to\/#\/([^"]+)">([^<]+)<\/a>/g;
 const emotePattern = /<img data-mx-emoticon src="([^"]+)" alt=":([^":]+):"[^>]*>/g;
@@ -87,8 +83,12 @@ const lastOwnMessage = (roomId: string) => {
   );
 };
 
-const snippet = (event: TimelineEvent) =>
-  event.content.msgtype === "m.image" ? "Image" : String(event.content.body ?? "").replace(/^(> .*\n)+\n?/, "");
+function snippet(roomId: string, event: TimelineEvent) {
+  const related = roomRelations(roomId, event);
+  if (event.redacted || related.redacted[event.id]) return "Message deleted";
+  const content = editedContent(event, related);
+  return content.msgtype === "m.image" ? "Image" : String(content.body ?? "").replace(/^(> .*\n)+\n?/, "");
+}
 
 export const mentionField = (mentions: Mention[], extra: string[] = []) => {
   const userIds = [...new Set([...mentions.flatMap((mention) => (mention.userId ? [mention.userId] : [])), ...extra])];
@@ -134,7 +134,7 @@ async function sendEdit(roomId: string, event: TimelineEvent, body: string, ment
 async function deleteMessage(roomId: string, event: TimelineEvent) {
   const confirmed = await confirmDelete({
     title: "Delete message",
-    preview: snippet(event),
+    preview: snippet(roomId, event),
     confirm: "Delete",
   });
   if (!confirmed) return false;
@@ -473,7 +473,7 @@ export function Composer(props: { roomId: string; name: string }) {
                 <span>
                   Replying to <b>{senderName(event())}</b>
                 </span>
-                <span class="composer-context-snippet">{snippet(event())}</span>
+                <span class="composer-context-snippet">{snippet(props.roomId, event())}</span>
               </span>
               <Show when={!touch()}>
                 <kbd>Esc</kbd>

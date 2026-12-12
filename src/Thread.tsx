@@ -24,7 +24,7 @@ import "./Thread.css";
 
 const noRuns = () => new Map();
 
-function ThreadComposer(props: { roomId: string; rootId: string; latest: () => string }) {
+function ThreadComposer(props: { roomId: string; rootId: string; related: Relations; latest: () => string }) {
   let handle: EditorHandle | undefined;
   let box!: HTMLDivElement;
   let emojiButton!: HTMLButtonElement;
@@ -73,7 +73,7 @@ function ThreadComposer(props: { roomId: string; rootId: string; latest: () => s
                 <span>
                   Replying to <b>{nameOf(props.roomId, event().sender)}</b>
                 </span>
-                <span class="composer-context-snippet">{eventPreview(event())}</span>
+                <span class="composer-context-snippet">{eventPreview(event(), props.related)}</span>
               </span>
               <button
                 type="button"
@@ -229,7 +229,7 @@ export function ThreadPanel(props: { roomId: string; rootId: string }) {
             </Show>
           </div>
         </div>
-        <ThreadComposer roomId={props.roomId} rootId={props.rootId} latest={latest} />
+        <ThreadComposer roomId={props.roomId} rootId={props.rootId} related={related} latest={latest} />
       </aside>
     </ViewContext.Provider>
   );

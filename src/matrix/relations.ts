@@ -141,6 +141,13 @@ export function relations(events: TimelineEvent[], me: string): Relations {
   return { redacted, edits, reactions, threads, polls, verifications };
 }
 
+export function previewRelations(event: TimelineEvent, events: TimelineEvent[]) {
+  const relevant = events.filter((item) =>
+    item.id === event.id || item.type === "m.room.redaction" || relation(item)?.event_id === event.id,
+  );
+  return relations([...relevant, event], "");
+}
+
 export const latestContent = (event: TimelineEvent, related: Relations) =>
   related.edits[event.id]?.content ?? event.content;
 
