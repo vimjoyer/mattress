@@ -10,10 +10,10 @@ import {
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { MessageSquare, Reply, SendHorizontal, Smile, X } from "lucide-solid";
 import { emoteMention, type Mention } from "./complete";
-import { mentionField, messageContent } from "./Composer";
+import { loadDraft, mentionField, messageContent, saveDraft } from "./Composer";
 import { Editor, touch, type EditorHandle } from "./Editor";
 import { openEmojiPicker } from "./EmojiPicker";
-import { replyTo, setReplyTo, setThreadRoot } from "./compose";
+import { setThreadReply, setThreadRoot, threadRoot } from "./compose";
 import { fetchEvent, loadThread, markUnread, sendMessage, state } from "./matrix/client";
 import { relations, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
@@ -28,17 +28,15 @@ function ThreadComposer(props: { roomId: string; rootId: string; related: Relati
   let handle: EditorHandle | undefined;
   let box!: HTMLDivElement;
   let emojiButton!: HTMLButtonElement;
-  const [text, setText] = createSignal("");
-  const target = () => {
-    const event = replyTo();
-    return event && (event.id === props.rootId || threadOf(event) === props.rootId) ? event : undefined;
-  };
+  const initial = loadDraft(props.rootId);
+  const [text, setText] = createSignal(initial.text);
+  const target = () => threadRoot()?.reply;
   const send = async (raw: string, mentions: Mention[]) => {
     const body = raw.trim();
     if (!body) return;
     const reply = target();
     handle?.set("", []);
-    if (reply) setReplyTo(undefined);
+    if (reply) setThreadReply();
     const { content, used } = await messageContent(body, mentions);
     const replyUser = reply && reply.sender !== session()?.userId ? [reply.sender] : [];
     sendMessage(props.roomId, {
@@ -80,7 +78,7 @@ function ThreadComposer(props: { roomId: string; rootId: string; related: Relati
                 class="icon-button small"
                 aria-label="Cancel reply"
                 title="Cancel reply"
-                onClick={() => setReplyTo(undefined)}
+                onClick={() => setThreadReply()}
               >
                 <X size={16} />
               </button>
@@ -92,14 +90,18 @@ function ThreadComposer(props: { roomId: string; rootId: string; related: Relati
             roomId={props.roomId}
             label="Reply in thread"
             placeholder="Reply in thread"
+            initial={initial}
             autofocus
             ref={(value) => (handle = value)}
-            onInput={setText}
+            onInput={(text, mentions) => {
+              setText(text);
+              saveDraft(props.rootId, { text, mentions });
+            }}
             onSubmit={(text, mentions) => void send(text, mentions)}
             onKeyDown={(event) => {
               if (event.key !== "Escape" || !target()) return false;
               event.preventDefault();
-              setReplyTo(undefined);
+              setThreadReply();
               return true;
             }}
           />
@@ -148,6 +150,16 @@ export function ThreadPanel(props: { roomId: string; rootId: string }) {
   );
   const events = createMemo(() => [root() ?? [], replies()].flat());
   const byId = createMemo(() => new Map(events().map((event) => [event.id, event])));
+  createEffect(() => {
+    const id = threadRoot()?.highlight;
+    if (!id || !root() || !byId().has(id)) return;
+    const frame = requestAnimationFrame(() => {
+      const message = scroller.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+      if (message) showMessage(message);
+      setThreadRoot((root) => root && { ...root, highlight: undefined });
+    });
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
   const [related, setRelated] = createStore<Relations>({
     redacted: {},
     edits: {},

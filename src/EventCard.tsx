@@ -44,13 +44,17 @@ export function EventCard(props: {
     const body = String(latestContent(props.event, related).body ?? "");
     return body.startsWith("> ") ? body.replace(/^(> .*\n)+\n?/, "") : body;
   });
-  const jump = () => jumpToEvent(props.roomId, props.event.id);
-  const reply = () => {
+  const open = (reply?: TimelineEvent) => {
     const root = threadOf(props.event);
-    setReplyTo(props.event);
-    if (root) setThreadRoot({ roomId: props.roomId, eventId: root });
+    if (root) setThreadRoot({ roomId: props.roomId, eventId: root, reply, highlight: props.event.id });
+    else {
+      setThreadRoot(undefined);
+      if (reply) setReplyTo(reply);
+    }
     jumpToEvent(props.roomId, root ?? props.event.id);
   };
+  const jump = () => open();
+  const reply = () => open(props.event);
 
   return (
     <article

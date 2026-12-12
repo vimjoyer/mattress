@@ -52,7 +52,7 @@ import { useSaving } from "./controls";
 import { reportMessage } from "./matrix/actions";
 import { openSource } from "./Devtools";
 import { confirmDelete, DialogHeader, showDialog } from "./dialog";
-import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./compose";
+import { editing, editPreview, setEditing, setReplyTo, setThreadReply, setThreadRoot } from "./compose";
 import { showForward } from "./Forward";
 import { forwardContent } from "./matrix/forward";
 import { findUnicode } from "./emoji";
@@ -719,7 +719,8 @@ const isEditable = (event: TimelineEvent) =>
   isOwn(event) && ["m.text", "m.notice", "m.emote"].includes(event.content.msgtype);
 
 function startReply(view: View, event: TimelineEvent) {
-  setReplyTo(event);
+  if (view.thread) setThreadReply(event);
+  else setReplyTo(event);
   focusComposer(view);
 }
 

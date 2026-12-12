@@ -36,7 +36,7 @@ forgetDraftsWith("mattress.draft.!");
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
 
-const loadDraft = (roomId: string): Draft => {
+export const loadDraft = (roomId: string): Draft => {
   try {
     return { text: "", mentions: [], ...JSON.parse(localStorage.getItem(draftKey(roomId)) ?? "{}") };
   } catch {
@@ -44,7 +44,7 @@ const loadDraft = (roomId: string): Draft => {
   }
 };
 
-const saveDraft = (roomId: string, draft: Draft) =>
+export const saveDraft = (roomId: string, draft: Draft) =>
   draft.text.trim() && !isSed(draft.text)
     ? localStorage.setItem(draftKey(roomId), JSON.stringify(draft))
     : localStorage.removeItem(draftKey(roomId));

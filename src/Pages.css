@@ -130,6 +130,26 @@
   }
 }
 
+@media (hover: none) {
+  .event-card .event-card-tools {
+    display: flex;
+    top: 0;
+    right: 0.25rem;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .event-card-tools .icon-button {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .event-card-room {
+    padding-right: 2.5rem;
+  }
+}
+
 .event-card.skeleton {
   cursor: default;
 }
