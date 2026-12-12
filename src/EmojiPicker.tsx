@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { render } from "solid-js/web";
 import {
   Apple,
@@ -164,7 +165,7 @@ const sendSticker = (roomId: string, emote: Emote) =>
   sendEvent(roomId, "m.sticker", {
     body: emote.label ?? emote.shortcode,
     url: emote.url,
-    info: emote.info ?? {},
+    info: unwrap(emote.info) ?? {},
     ...replyRelation(),
   });
 
