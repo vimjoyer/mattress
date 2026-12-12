@@ -33,6 +33,7 @@ import {
 } from "@matrix-org/matrix-sdk-crypto-wasm";
 import { type authed, MatrixError, passwordAuth, type Session } from "./api";
 import { cryptoStoreName, readCache, writeCache } from "./cache";
+import { keyRecovery } from "./keyRecovery";
 import {
   decodeRecoveryKey,
   decryptSecret,
@@ -61,6 +62,7 @@ type Outgoing =
 
 type Hooks = {
   keys: (roomId: string, sessions: Set<string>) => void;
+  waitingForKey: (roomId: string, sessionId: string) => boolean;
   status: (status: CryptoStatus) => void;
   verification: (verification?: Verification) => void;
   trust: (trust: Record<string, Trust>) => void;
@@ -115,8 +117,7 @@ let queue = Promise.resolve();
 let waiting: Promise<void> | undefined;
 let backupQueue = Promise.resolve();
 let backupScheduled = false;
-let backupDownloads = Promise.resolve();
-const backupAttempts = new Set<string>();
+const recovery = keyRecovery(downloadSession, (roomId, sessionId) => hooks.waitingForKey(roomId, sessionId));
 let request: VerificationRequest | undefined;
 let sas: Sas | undefined;
 let qr: Qr | undefined;
@@ -152,6 +153,7 @@ async function keysChanged(infos: { roomId: RoomId; sessionId: string }[]) {
   const rooms = new Map<string, Set<string>>();
   for (const info of infos) {
     const roomId = info.roomId.toString();
+    recovery.cancel(roomId, info.sessionId);
     rooms.set(roomId, (rooms.get(roomId) ?? new Set()).add(info.sessionId));
   }
   for (const [roomId, sessions] of rooms) hooks.keys(roomId, sessions);
@@ -286,36 +288,21 @@ export async function decrypt(roomId: string, event: RawEvent): Promise<RawEvent
   } catch (error) {
     const reason = undecryptable(error);
     if ((reason === "missing" || reason === "partial") && typeof event.content.session_id === "string")
-      restoreFromBackup(roomId, event.content.session_id);
+      void recovery.recover(roomId, event.content.session_id);
     return { ...event, unsigned: { ...event.unsigned, undecryptable: reason } };
   }
-}
-
-function restoreFromBackup(roomId: string, sessionId: string) {
-  const key = `${roomId} ${sessionId}`;
-  if (backupAttempts.has(key)) return;
-  backupAttempts.add(key);
-  void (async () => {
-    for (const delay of [1000, 5000, 30000, 120000]) {
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      const attempt = backupDownloads.then(() => downloadSession(roomId, sessionId));
-      backupDownloads = attempt.then(() => {}, () => {});
-      const result = await attempt.catch(() => "retry" as const);
-      if (result !== "retry") return;
-    }
-  })();
 }
 
 async function downloadSession(roomId: string, sessionId: string) {
   const keys = await machine.getBackupKeys();
   const version = keys.backupVersion;
-  if (!keys.decryptionKey || !version) return "unavailable";
+  if (!keys.decryptionKey || !version) return;
   const { session_data: data } = await api<{ session_data: SessionData }>(
     `/_matrix/client/v3/room_keys/keys/${encode(roomId)}/${encode(sessionId)}?version=${encode(version)}`,
+    { signal: AbortSignal.timeout(keysTimeout) },
   );
   const session = JSON.parse(keys.decryptionKey.decryptV1(data.ephemeral, data.mac, data.ciphertext));
   await machine.importBackedUpRoomKeys(new Map([[new RoomId(roomId), new Map([[sessionId, session]])]]), () => {}, version);
-  return "restored";
 }
 
 const withheldReasons: [RegExp, Undecryptable][] = [
@@ -341,8 +328,13 @@ async function decryptBundled(roomId: string, event: RawEvent): Promise<RawEvent
   return { ...result, unsigned: { ...result.unsigned, "m.relations": { ...relations, "m.replace": replacement } } };
 }
 
-export const decryptAll = (roomId: string, events: RawEvent[]) =>
-  Promise.all(events.map((event) => decryptBundled(roomId, event)));
+export async function decryptAll(roomId: string, events: RawEvent[]) {
+  const result = await Promise.all(events.map((event) => decryptBundled(roomId, event)));
+  const missing = (event?: RawEvent) =>
+    event?.unsigned?.undecryptable === "missing" || event?.unsigned?.undecryptable === "partial";
+  if (result.some((event) => missing(event) || missing(event.unsigned?.["m.relations"]?.["m.replace"]))) void flush();
+  return result;
+}
 
 export function encrypt(roomId: string, type: string, content: Record<string, unknown>, room: RoomEncryption) {
   const next = (roomQueues.get(roomId) ?? Promise.resolve())
@@ -510,7 +502,11 @@ async function backupKeys(): Promise<void> {
 
 async function sendOutgoing() {
   const requests = (await machine.outgoingRequests()) as Outgoing[];
-  await Promise.allSettled(requests.map(send));
+  const results = await Promise.allSettled(requests.map(send));
+  if (requests.some((request, index) => request instanceof KeysClaimRequest && results[index]?.status === "fulfilled")) {
+    const pending = (await machine.outgoingRequests()) as Outgoing[];
+    await Promise.allSettled(pending.filter((request) => request instanceof ToDeviceRequest).map(send));
+  }
 }
 
 function backupLater() {

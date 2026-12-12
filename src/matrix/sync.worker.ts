@@ -759,7 +759,7 @@ async function retryDecryption(roomId: string, sessions?: Set<string>) {
   const before = new Map(pending.map((event) => [event.id, event.undecryptable]));
   const decrypted = (await olm.decryptAll(roomId, pending.map(toRaw))).filter(
     (event) =>
-      position(roomId, event.event_id) >= 0 &&
+      timelines.get(roomId)?.events.some((item) => item.id === event.event_id && item.type === "m.room.encrypted") &&
       (event.type !== "m.room.encrypted" || event.unsigned?.undecryptable !== before.get(event.event_id!)),
   );
   if (!decrypted.length) return;
@@ -794,6 +794,10 @@ async function loadOlm() {
   try {
     const module = await import("./crypto");
     await module.start(session, api, {
+      waitingForKey: (roomId, sessionId) =>
+        roomId === openRoom && !!timelines.get(roomId)?.events.some(
+          (event) => event.type === "m.room.encrypted" && event.content.session_id === sessionId,
+        ),
       keys: (roomId, sessions) => {
         void retryDecryption(roomId, sessions);
         void retryStrays(roomId, sessions);
@@ -2083,6 +2087,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   if (command.type === "start") void start(command.session);
   if (command.type === "open" && command.roomId !== openRoom) {
     openRoom = command.roomId;
+    if (openRoom) void retryDecryption(openRoom);
     controller?.abort();
   }
   if (command.type === "rtc" && command.roomId !== callRoom) {
