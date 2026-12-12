@@ -1085,6 +1085,39 @@ function Notice(props: { event: TimelineEvent; name: string }) {
   );
 }
 
+function SendError(props: { event: TimelineEvent }) {
+  const view = useView();
+  const label = () => {
+    const event = props.event;
+    if (event.type === "m.room.redaction") return "Couldn’t delete";
+    if (event.type === "m.reaction") return "Reaction not sent";
+    if (threadOf(event) && !view.thread) return "Thread reply not sent";
+    if (event.content["m.relates_to"]?.rel_type === "m.replace") return "Edit not sent";
+    return "Not sent";
+  };
+  const detail = () => {
+    const content = props.event.content;
+    if (props.event.type === "m.reaction") return content["m.relates_to"]?.key;
+    if (threadOf(props.event) && !view.thread) return content.body;
+    return content["m.new_content"]?.body;
+  };
+  return (
+    <div class="send-error" role="alert">
+      <TriangleAlert size={14} />
+      {label()}
+      <button type="button" onClick={() => retrySend(props.event.txnId!)}>
+        <RotateCw size={13} />
+        Retry
+      </button>
+      <button type="button" onClick={() => discardSend(view.roomId, props.event.txnId!)}>
+        <Trash2 size={13} />
+        Discard
+      </button>
+      <Show when={detail()}>{(text) => <span>{String(text())}</span>}</Show>
+    </div>
+  );
+}
+
 export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
   const view = useView();
   const previous = createMemo(() => props.previous);
@@ -1275,20 +1308,12 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
             <Show when={!view.thread}>
               <ThreadSummary event={props.event} />
             </Show>
-            <Show when={props.event.status === "failed"}>
-              <div class="send-error">
-                <TriangleAlert size={14} />
-                Not sent
-                <button type="button" onClick={() => retrySend(props.event.txnId!)}>
-                  <RotateCw size={13} />
-                  Retry
-                </button>
-                <button type="button" onClick={() => discardSend(view.roomId, props.event.txnId!)}>
-                  <Trash2 size={13} />
-                  Delete
-                </button>
-              </div>
+            <Show when={props.event.status === "failed" && props.event.txnId}>
+              <SendError event={props.event} />
             </Show>
+            <For each={view.related.failures[props.event.id]}>
+              {(failure) => <Show when={!view.thread || !threadOf(failure)}><SendError event={failure} /></Show>}
+            </For>
           </div>
           <Show when={showReadReceipts()}>
             <ReadBy eventId={props.event.id} />

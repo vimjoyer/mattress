@@ -1,5 +1,12 @@
 import type { History, HistoryOp, Timeline, TimelineEvent, TimelineOp } from "./types";
 
+export function loadedEvents(live: TimelineEvent[], history?: TimelineEvent[]) {
+  if (!history) return live;
+  const events = new Map(history.map((event) => [event.id, event]));
+  for (const event of live) if (!events.get(event.id)?.redacted) events.set(event.id, event);
+  return [...events.values()];
+}
+
 const matches = (existing: TimelineEvent, event: TimelineEvent) =>
   existing.id === event.id || (event.txnId !== undefined && existing.txnId === event.txnId);
 

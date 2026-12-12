@@ -18,6 +18,7 @@ export type Poll = { votes: Record<string, string[]>; ended?: number };
 export type VerificationProgress = { ready?: boolean; done?: string[]; cancel?: { sender: string; code?: string } };
 
 export type Relations = {
+  failures: Record<string, TimelineEvent[]>;
   redacted: Record<string, true>;
   edits: Record<string, Edit>;
   reactions: Record<string, Reaction[]>;
@@ -75,6 +76,18 @@ export function relations(events: TimelineEvent[], me: string): Relations {
   const kept = live.filter((event) => !redacted[event.id]);
 
   const originals = new Map(events.map((event) => [event.id, event]));
+  const failures: Record<string, TimelineEvent[]> = {};
+  for (const event of events) {
+    if (event.status !== "failed" || !event.txnId) continue;
+    const target = relation(event);
+    let id = target?.event_id;
+    if (event.type === "m.room.redaction") {
+      id = event.content.redacts;
+      const removed = originals.get(id);
+      if (removed?.type === "m.reaction") id = relation(removed)?.event_id;
+    } else if (!["m.annotation", "m.replace", "m.thread", "m.reference"].includes(target?.rel_type)) continue;
+    if (typeof id === "string" && id.startsWith("$")) (failures[id] ??= []).push(event);
+  }
   const edits: Record<string, Edit> = {};
   const ranks = new Map<string, { rank: number; id: string }>();
   const replacements = kept.flatMap((event) =>
@@ -147,7 +160,7 @@ export function relations(events: TimelineEvent[], me: string): Relations {
     if (event.type === "m.key.verification.cancel") progress.cancel ??= { sender: event.sender, code: event.content.code };
   }
 
-  return { redacted, edits, reactions, threads, polls, verifications };
+  return { failures, redacted, edits, reactions, threads, polls, verifications };
 }
 
 export function previewRelations(event: TimelineEvent, events: TimelineEvent[]) {

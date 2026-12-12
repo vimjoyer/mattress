@@ -29,6 +29,7 @@ import {
 } from "./matrix/client";
 import { relations, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
+import { loadedEvents } from "./matrix/timeline";
 import type { TimelineEvent } from "./matrix/types";
 import {
   isMessage,
@@ -169,6 +170,7 @@ export function Timeline(props: { roomId: string; name: string }) {
     setFirstId(id && rowOf(id));
   };
   const [related, setRelated] = createStore<Relations>({
+    failures: {},
     redacted: {},
     edits: {},
     reactions: {},
@@ -176,7 +178,10 @@ export function Timeline(props: { roomId: string; name: string }) {
     polls: {},
     verifications: {},
   });
-  createComputed(() => setRelated(reconcile(relations(all(), session()?.userId ?? ""))));
+  createComputed(() => {
+    const loaded = loadedEvents(unwrap(timeline()?.events ?? []), unwrap(history()?.events));
+    setRelated(reconcile(relations(loaded, session()?.userId ?? "")));
+  });
   const [readers, setReaders] = createStore<Record<string, string[]>>({});
   const rejected = new Set<string>();
   createComputed(() => {

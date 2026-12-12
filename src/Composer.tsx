@@ -9,7 +9,7 @@ import { Editor, touch, type EditorHandle } from "./Editor";
 import type { Picked } from "./emoji";
 import { openEmojiPicker, preloadEmojis, type PickerMode } from "./EmojiPicker";
 import { toHtml } from "./markdown";
-import { callApi, composing, memberOf, roomRelations, sendMessage, state, uploadFile } from "./matrix/client";
+import { composing, memberOf, redact, roomRelations, sendMessage, state, uploadFile } from "./matrix/client";
 import { latestContent as editedContent } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
@@ -140,9 +140,7 @@ async function deleteMessage(roomId: string, event: TimelineEvent) {
     confirm: "Delete",
   });
   if (!confirmed) return false;
-  const txnId = `d${Date.now()}.${Math.random().toString(36).slice(2)}`;
-  const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(event.id)}/${txnId}`;
-  void callApi("PUT", path, {});
+  redact(roomId, event.id);
   return true;
 }
 

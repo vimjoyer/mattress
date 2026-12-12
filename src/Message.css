@@ -372,11 +372,19 @@
 
 .send-error {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.3rem;
   color: var(--red);
   font-size: 0.78rem;
   font-weight: 600;
+}
+
+.send-error > span {
+  flex-basis: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-weight: 400;
 }
 
 .send-error button {

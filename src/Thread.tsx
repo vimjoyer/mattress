@@ -161,6 +161,7 @@ export function ThreadPanel(props: { roomId: string; rootId: string }) {
     onCleanup(() => cancelAnimationFrame(frame));
   });
   const [related, setRelated] = createStore<Relations>({
+    failures: {},
     redacted: {},
     edits: {},
     reactions: {},

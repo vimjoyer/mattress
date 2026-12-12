@@ -49,3 +49,19 @@ if (!previewRelations(original, [removed]).redacted[original.id]) throw new Erro
 if (!previewRelations(original, [{ ...original, redacted: true }]).redacted[original.id])
   throw new Error("Cached preview replaced a redaction");
 console.log("ok  previews follow edits and deletions in the room");
+
+const rejected = { status: "failed", txnId: "edit" } as const;
+const reaction = { ...original, id: "$reaction", type, content };
+const pending = relations([
+  original,
+  reaction,
+  edit("edit", 5, rejected),
+  { ...reaction, ...rejected, id: "react", txnId: "react" },
+  { ...removed, ...rejected, id: "undo", txnId: "undo", content: { redacts: reaction.id } },
+  { ...original, ...rejected, id: "reply", txnId: "reply", content: { "m.relates_to": { "m.in_reply_to": { event_id: original.id } } } },
+], original.sender);
+if (pending.failures[original.id]?.map((event) => event.txnId).join() !== "edit,react,undo")
+  throw new Error("Failed actions lost their retry target");
+if (pending.edits[original.id] || pending.redacted[reaction.id] || pending.reactions[original.id]?.[0]?.mine !== reaction.id)
+  throw new Error("A failed action changed the original message");
+console.log("ok  failed edits, reactions and removals stay on the original message for retry");

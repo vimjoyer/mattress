@@ -5,6 +5,7 @@ import { Avatar } from "./Avatar";
 import { EventCard, EventCardSkeleton } from "./EventCard";
 import { call, runSearch, searchMore, sortedRooms, state } from "./matrix/client";
 import { matchingMessages, matchingRooms } from "./matrix/search";
+import { loadedEvents } from "./matrix/timeline";
 import { goToRoom, openSearch, searchScope } from "./nav";
 import { phone } from "./panes";
 import { BackButton } from "./Room";
@@ -34,8 +35,7 @@ export function Search() {
       if (invite || space || (!encrypted && !state.search.failed)) return [];
       const events = unwrap(state.timelines[id]?.events ?? []);
       const history = unwrap(state.history[id]?.events);
-      const loaded = history ? [...new Map([...history, ...events].map((event) => [event.id, event])).values()] : events;
-      return matchingMessages(loaded, query(), state.ignored).map((event) => ({ roomId: id, event }));
+      return matchingMessages(loadedEvents(events, history), query(), state.ignored).map((event) => ({ roomId: id, event }));
     });
   });
   const hits = createMemo(() => {

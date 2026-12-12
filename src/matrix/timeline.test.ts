@@ -1,4 +1,4 @@
-import { applyTimeline } from "./timeline.ts";
+import { applyTimeline, loadedEvents } from "./timeline.ts";
 
 const message = { id: "$one", sender: "@a:example.org", type: "m.room.message", ts: 1, content: { body: "Hi" } };
 const sent = { ...message, id: "$two", txnId: "txn", ts: 2, awaitingSync: true };
@@ -13,3 +13,8 @@ for (const mode of ["tail", "reset", "append"] as const) {
   if (reset.events.length !== 1) throw new Error("A synced event survived a reset");
 }
 console.log("ok  history keeps acknowledged messages until sync replaces them");
+
+const loaded = loadedEvents([message, synced], [{ ...message, redacted: true }, sent]);
+if (loaded.length !== 2 || !loaded[0]?.redacted || loaded[1] !== synced)
+  throw new Error("Overlapping history lost a redaction or repeated an echo");
+console.log("ok  live updates and history share one copy of each event and keep redactions");
