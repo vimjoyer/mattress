@@ -15,6 +15,7 @@ import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
 import { roomId as currentRoom } from "./nav";
 import { applySed, isSed } from "./sed";
+import { outgoingText } from "./settings";
 import "./Composer.css";
 
 type Attachment = { id: number; file: File; preview?: string; spoiler: boolean };
@@ -102,7 +103,8 @@ export const mentionField = (mentions: Mention[], extra: string[] = []) => {
 
 let previousContent: Promise<unknown> = Promise.resolve();
 
-export function messageContent(body: string, mentions: Mention[], options: SendOptions = {}) {
+export function messageContent(text: string, mentions: Mention[], options: SendOptions = {}) {
+  const body = options.html === undefined ? outgoingText(text) : text;
   const used = mentions.filter((mention) => body.includes(mention.text));
   const html = options.html ?? (options.markdown === false ? undefined : toHtml(body, used));
   const content = Promise.all([html, previousContent]).then(([html]) => ({
@@ -120,7 +122,7 @@ export function messageContent(body: string, mentions: Mention[], options: SendO
 async function sendEdit(roomId: string, event: TimelineEvent, body: string, mentions: Mention[]) {
   const previous = latestContent(roomId, event);
   const { content, used } = await messageContent(body, mentions, { msgtype: event.content.msgtype });
-  if (body === previous.body && content.formatted_body === previous.formatted_body) return;
+  if (content.body === previous.body && content.formatted_body === previous.formatted_body) return;
   const newContent = { ...content, ...mentionField(used) };
   sendMessage(roomId, {
     ...newContent,

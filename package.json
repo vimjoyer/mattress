@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "check": "tsc --noEmit",
-    "test": "node src/matrix/membership.test.ts && node src/matrix/rtc.test.ts && node src/matrix/register.test.ts && node src/matrix/permalink.test.ts && node src/matrix/spaces.test.ts && node src/matrix/permissions.test.ts && node src/matrix/relations.test.ts && node src/matrix/forward.test.ts && node src/matrix/timeline.test.ts && node src/matrix/keyRecovery.test.ts && node src/matrix/search.test.ts"
+    "test": "node src/matrix/membership.test.ts && node src/matrix/rtc.test.ts && node src/matrix/register.test.ts && node src/matrix/permalink.test.ts && node src/matrix/spaces.test.ts && node src/matrix/permissions.test.ts && node src/matrix/relations.test.ts && node src/matrix/forward.test.ts && node src/matrix/timeline.test.ts && node src/matrix/keyRecovery.test.ts && node src/matrix/search.test.ts && node src/mirrors.test.ts"
   },
   "dependencies": {
     "@element-hq/element-call-embedded": "^0.29.0",

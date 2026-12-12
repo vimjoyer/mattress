@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createRoot } from "solid-js";
 import { createStore } from "solid-js/store";
+import { rewriteLinks, type Mirror } from "./mirrors";
 import "./appearance.css";
 
 export type Density = "cozy" | "compact" | "irc";
@@ -11,6 +12,8 @@ export type Settings = {
   spellcheck: boolean;
   markdown: boolean;
   replaceEmoticons: boolean;
+  linkMirrors: boolean;
+  mirrorRules: Mirror[];
   bigEmoji: boolean;
   emojiStyle: "twemoji" | "system";
   quickReactions: string[];
@@ -69,6 +72,8 @@ export const defaults = (): Settings => ({
   spellcheck: true,
   markdown: true,
   replaceEmoticons: false,
+  linkMirrors: false,
+  mirrorRules: [],
   bigEmoji: true,
   emojiStyle: "twemoji",
   quickReactions: ["👍", "❤️", "😂"],
@@ -142,6 +147,7 @@ addEventListener("storage", (event: StorageEvent) => {
 });
 
 export const sendKey = () => settings.sendKey;
+export const outgoingText = (text: string) => settings.linkMirrors ? rewriteLinks(text, settings.mirrorRules) : text;
 export const spellcheck = () => settings.spellcheck;
 export const markdown = () => settings.markdown;
 export const replaceEmoticons = () => settings.replaceEmoticons;

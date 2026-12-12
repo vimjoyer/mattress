@@ -5,6 +5,7 @@ import { MatrixError } from "./matrix/api";
 import { callApi, joinAddress, leaveRoom, openDirect, sendMessage, state } from "./matrix/client";
 import { session } from "./matrix/session";
 import { goToRoom } from "./nav";
+import { outgoingText } from "./settings";
 
 export type ArgKind = "user" | "room" | "text" | "level";
 
@@ -130,9 +131,10 @@ export const commands: Command[] = [
     name: "spoiler",
     args: [text("message")],
     description: "Send a message hidden behind a spoiler",
-    run: required("a message", (context) =>
-      context.send(context.args, { html: `<span data-mx-spoiler>${escapeHtml(context.args)}</span>` }),
-    ),
+    run: required("a message", (context) => {
+      const body = outgoingText(context.args);
+      return context.send(body, { html: `<span data-mx-spoiler>${escapeHtml(body)}</span>` });
+    }),
   },
   {
     name: "plain",
@@ -153,7 +155,10 @@ export const commands: Command[] = [
     name: "rainbow",
     args: [text("message")],
     description: "Send a message in rainbow colors",
-    run: required("a message", (context) => context.send(context.args, { html: rainbow(context.args) })),
+    run: required("a message", (context) => {
+      const body = outgoingText(context.args);
+      return context.send(body, { html: rainbow(body) });
+    }),
   },
   {
     name: "nick",
@@ -221,7 +226,7 @@ export const commands: Command[] = [
     run: withUser(async (_, userId, rest) => {
       const roomId = await openDirect(userId);
       if (!roomId) throw new Error("Could not open a chat");
-      if (rest) sendMessage(roomId, { msgtype: "m.text", body: rest });
+      if (rest) sendMessage(roomId, { msgtype: "m.text", body: outgoingText(rest) });
       goToRoom(roomId);
     }),
   },

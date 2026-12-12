@@ -1,8 +1,9 @@
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
-import { Plus, X } from "lucide-solid";
+import { ArrowRight, Plus, X } from "lucide-solid";
 import { Field, Group, Row, Segmented, Toggle } from "../controls";
 import { openEmojiPicker } from "../EmojiPicker";
 import { ReactionKey } from "../Message";
+import { domain } from "../mirrors";
 import { playSound } from "../notify";
 import { gifSearch, setSetting, settings, type Settings } from "../settings";
 
@@ -36,6 +37,7 @@ export const entries: Entry[] = [
   { key: "spellcheck", section: "behavior", group: "Composer", label: "Spellcheck", control: toggle },
   { key: "markdown", section: "behavior", group: "Composer", label: "Markdown", hint: "Format **bold**, _italic_ and `code` by default.", control: toggle },
   { key: "replaceEmoticons", section: "behavior", group: "Composer", label: "Replace emoticons", hint: "Turn :) into 🙂 as you type.", control: toggle },
+  { key: "linkMirrors", section: "behavior", group: "Composer", label: "Link mirrors", hint: "Replace matching domains in links before sending. The path and query stay the same.", control: toggle, after: () => <Mirrors /> },
   { key: "quickReactions", section: "behavior", group: "Composer", label: "Quick reactions", hint: "Shown when you hover a message", control: { kind: "reactions" } },
   { key: "learnReactions", section: "behavior", group: "Composer", label: "Learn quick reactions", hint: "Use the reactions you pick most.", control: toggle },
   { key: "showTypingIndicators", section: "behavior", group: "Timeline", label: "Typing indicators", control: toggle },
@@ -88,6 +90,53 @@ export const entries: Entry[] = [
 ];
 
 const klipyStorage = "mattress.klipyKey";
+
+function Mirrors() {
+  let source!: HTMLInputElement;
+  let target!: HTMLInputElement;
+  const [error, setError] = createSignal("");
+  const add = () => {
+    const site = domain(source.value);
+    const mirror = domain(target.value);
+    if (!site || !mirror) return setError("Enter two domain names without paths or ports.");
+    if (site === mirror) return setError("Choose a different mirror domain.");
+    if (settings.mirrorRules.some((rule) => rule.site === site)) return setError("Remove the existing rule for this site first.");
+    setSetting("mirrorRules", [...settings.mirrorRules, { site, mirror }]);
+    setError("");
+    source.value = "";
+    target.value = "";
+    source.focus();
+  };
+  return (
+    <Show when={settings.linkMirrors}>
+      <For each={settings.mirrorRules}>
+        {(rule) => (
+          <div class="mirror-rule">
+            <span>{rule.site}</span><ArrowRight size={16} /><span>{rule.mirror}</span>
+            <button
+              type="button"
+              class="icon-button"
+              aria-label={`Remove mirror for ${rule.site}`}
+              onClick={() => {
+                setSetting("mirrorRules", settings.mirrorRules.filter((item) => item.site !== rule.site));
+                setError("");
+              }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+      </For>
+      <form class="mirror-rule" onSubmit={(event) => { event.preventDefault(); add(); }}>
+        <input class="input" ref={source} aria-label="Site domain" placeholder="Site domain" inputmode="url" spellcheck={false} required />
+        <ArrowRight size={16} />
+        <input class="input" ref={target} aria-label="Mirror domain" placeholder="Mirror domain" inputmode="url" spellcheck={false} required />
+        <button type="submit" class="icon-button" aria-label="Add mirror" title="Add mirror"><Plus size={18} /></button>
+      </form>
+      <Show when={error()}><span class="field-error" role="alert">{error()}</span></Show>
+    </Show>
+  );
+}
 
 function KlipyKey() {
   const [key, setKey] = createSignal(localStorage.getItem(klipyStorage) ?? "");
