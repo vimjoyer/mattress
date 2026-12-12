@@ -118,7 +118,41 @@
   color: var(--text-body);
 }
 
+.edit-history {
+  max-height: 65dvh;
+  overflow-y: auto;
+}
+
+.edit-history section {
+  padding-block: 0.8rem;
+}
+
+.edit-history section + section {
+  border-top: 1px solid var(--line);
+}
+
+.edit-history header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.82rem;
+}
+
+.edit-history time {
+  color: var(--text-faint);
+}
+
+.edited:hover {
+  text-decoration: underline;
+}
+
 .edited {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
   margin-left: 0.3rem;
   color: var(--gray);
   font-size: 0.7rem;

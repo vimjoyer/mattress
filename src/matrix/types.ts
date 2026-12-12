@@ -214,6 +214,7 @@ export type Calls = {
   setSpaceOrder: (roomId: string, order: string) => Promise<void>;
   createRoom: (room: NewRoom) => Promise<string>;
   join: (target: string, via: string[]) => Promise<string>;
+  edits: (roomId: string, eventId: string) => Promise<TimelineEvent[]>;
   context: (roomId: string, eventId: string) => Promise<HistoryOp>;
   widgetSend: (
     roomId: string,

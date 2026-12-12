@@ -43,6 +43,17 @@ export function showDialog(content: (close: () => void) => JSX.Element, label: s
   return close;
 }
 
+export function DialogHeader(props: { title: string; close: () => void }) {
+  return (
+    <header class="dialog-header">
+      <h2>{props.title}</h2>
+      <button type="button" class="icon-button" aria-label="Close" onClick={props.close}>
+        <X size={18} />
+      </button>
+    </header>
+  );
+}
+
 export const confirmDelete = (options: { title: string; preview: string; confirm: string }) =>
   new Promise<boolean>((resolve) => {
     showDialog(
@@ -53,12 +64,7 @@ export const confirmDelete = (options: { title: string; preview: string; confirm
         };
         return (
           <>
-            <header class="dialog-header">
-              <h2>{options.title}</h2>
-              <button type="button" class="icon-button" aria-label="Close" onClick={() => finish(false)}>
-                <X size={18} />
-              </button>
-            </header>
+            <DialogHeader title={options.title} close={() => finish(false)} />
             <div class="dialog-body">
               <p class="dialog-preview">{options.preview}</p>
             </div>

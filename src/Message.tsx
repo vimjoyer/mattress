@@ -27,6 +27,7 @@ import {
   Ellipsis,
   ExternalLink,
   EyeOff,
+  History,
   ImageIcon,
   Link,
   Link2,
@@ -47,17 +48,17 @@ import { colorFor } from "./colors";
 import { eventLink } from "./complete";
 import { InlineEditor, insertMention } from "./Composer";
 import { openSource } from "./Devtools";
-import { confirmDelete } from "./dialog";
+import { confirmDelete, DialogHeader, showDialog } from "./dialog";
 import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./compose";
 import { findUnicode } from "./emoji";
 import { openEmojiPicker } from "./EmojiPicker";
 import { linkify, plainText, sanitize } from "./html";
-import { discardSend, fetchEvent, memberOf, react, redact, retrySend, setPinned, state } from "./matrix/client";
+import { call, discardSend, fetchEvent, memberOf, react, redact, retrySend, setPinned, state } from "./matrix/client";
 import { openLightbox } from "./Lightbox";
 import { LocationCard, locationOf } from "./Location";
 import { emojiUrl, sourceOf } from "./matrix/media";
 import { pushActions } from "./matrix/mentions";
-import { latestContent, relations, replyId, type Reaction, type Relations } from "./matrix/relations";
+import { editHistory, latestContent, relations, replyId, type Reaction, type Relations } from "./matrix/relations";
 import { session } from "./matrix/session";
 import type { TimelineEvent, Undecryptable } from "./matrix/types";
 import { keyName } from "./keymap";
@@ -311,6 +312,47 @@ function onBodyClick(event: MouseEvent, roomId: string) {
   if (mention && target?.startsWith("@")) openProfile(target, mention, roomId);
 }
 
+function showEdits(view: View, event: TimelineEvent) {
+  const title = "Edit history";
+  showDialog((close) => {
+    const [error, setError] = createSignal(false);
+    const [remote, { refetch }] = createResource(async () => {
+      setError(false);
+      return call("edits", view.roomId, event.id).catch(() => {
+        setError(true);
+        return [];
+      });
+    });
+    const versions = createMemo(() => editHistory(
+      event, [...view.byId().values(), ...(remote() ?? [])], view.related,
+    ));
+    return (
+      <>
+        <DialogHeader title={title} close={close} />
+        <div class="dialog-body edit-history">
+          <For each={versions()} fallback={<span>Message deleted</span>}>
+            {(version, index) => (
+              <section>
+                <header>
+                  <strong>{version.id === event.id ? "Original" : index() === 0 ? "Latest" : "Edited"}</strong>
+                  <time>{fullTimeFormat().format(version.ts)}</time>
+                </header>
+                <div class="body" classList={{ html: isHtml(version.content) }} onClick={revealSpoiler}>
+                  <RichText content={version.content} />
+                </div>
+              </section>
+            )}
+          </For>
+          <Show when={remote.loading}>Loading edits…</Show>
+          <Show when={error() || remote()?.some((item) => item.type === "m.room.encrypted")}>
+            <div>Some edits are unavailable. <button class="button" onClick={() => refetch()}>Retry</button></div>
+          </Show>
+        </div>
+      </>
+    );
+  }, title);
+}
+
 function Body(props: { event: TimelineEvent; name: string }) {
   const view = useView();
   const edit = () => view.related.edits[props.event.id];
@@ -344,9 +386,15 @@ function Body(props: { event: TimelineEvent; name: string }) {
             <RichText content={content()} />
             <Show when={edit()}>
               {(edit) => (
-                <span class="edited" title={`Edited ${fullTimeFormat().format(edit().ts)}`}>
+                <button
+                  class="edited"
+                  type="button"
+                  aria-label="View edit history"
+                  title={`Edited ${fullTimeFormat().format(edit().ts)}`}
+                  onClick={() => showEdits(view, props.event)}
+                >
                   (edited)
-                </span>
+                </button>
               )}
             </Show>
           </div>
@@ -715,6 +763,9 @@ function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] 
       ? []
       : [{ label: "Reply in thread", icon: MessageSquare, action: () => startThread(view.roomId, event) }]),
     ...(isEditable(event) ? [{ label: "Edit", icon: Pencil, action: () => setEditing(event) }] : []),
+    ...(view.related.edits[event.id]
+      ? [{ label: "Edit history", icon: History, action: () => showEdits(view, event) }]
+      : []),
     { label: "Copy text", icon: Copy, action: () => copy(textOf(content)) },
     { label: "Copy message link", icon: Link, action: () => copy(eventLink(view.roomId, event.id)) },
     ...(pin ? [pin] : []),

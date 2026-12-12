@@ -246,7 +246,7 @@ const normalize = (event: RawEvent): TimelineEvent => ({
 
 const bundledReplacement = (event: RawEvent) => {
   const replacement = event.unsigned?.["m.relations"]?.["m.replace"];
-  return replacement?.event_id && replacement.content && replacement.type !== "m.room.encrypted"
+  return replacement?.event_id && replacement.content && !replacement.unsigned?.redacted_because && replacement.type !== "m.room.encrypted"
     ? normalize({ ...replacement, unsigned: undefined })
     : undefined;
 };
@@ -1081,18 +1081,27 @@ async function pinEvents(roomId: string, pinned: string[]) {
   }).catch(() => show(previous));
 }
 
-async function loadThread(roomId: string, rootId: string) {
+async function loadRelations(roomId: string, rootId: string, relation: "m.thread" | "m.replace") {
+  const seen = new Set<string>();
   const chunk: RawEvent[] = [];
   let from: string | undefined;
   do {
     const query = new URLSearchParams({ limit: "100", dir: "b" });
-    if (from) query.set("from", from);
+    if (from) {
+      seen.add(from);
+      query.set("from", from);
+    }
     const response = await api<{ chunk: RawEvent[]; next_batch?: string }>(
-      `/_matrix/client/v1/rooms/${encode(roomId)}/relations/${encode(rootId)}/m.thread?${query}`,
+      `/_matrix/client/v1/rooms/${encode(roomId)}/relations/${encode(rootId)}/${relation}?${query}`,
     );
     chunk.push(...response.chunk);
-    from = response.next_batch === from ? undefined : response.next_batch;
-  } while (from);
+    from = response.next_batch;
+  } while (from && !seen.has(from));
+  return chunk;
+}
+
+async function loadThread(roomId: string, rootId: string) {
+  const chunk = await loadRelations(roomId, rootId, "m.thread");
   fillMembers(roomId, chunk);
   void loadSenders(roomId, chunk);
   const events = await decrypted(roomId, chunk);
@@ -1902,6 +1911,10 @@ const calls: Calls = {
   createRoom,
   join,
   context: loadContext,
+  async edits(roomId, eventId) {
+    const chunk = await loadRelations(roomId, eventId, "m.replace");
+    return (await decrypted(roomId, chunk)).map(normalize);
+  },
   async devices() {
     const [{ devices }, verified] = await Promise.all([
       api<{ devices: { device_id: string; display_name?: string; last_seen_ts?: number; last_seen_ip?: string }[] }>(

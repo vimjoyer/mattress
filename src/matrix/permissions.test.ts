@@ -1,14 +1,16 @@
 import { canDelete, canSend, canSendState } from "./permissions.ts";
 import type { Room } from "./types";
 
-const room = {
+const room: Room = {
+  id: "!r:example.org", name: "Room", invite: false, dm: false, space: false, encrypted: false,
+  children: [], unread: 0, highlights: 0, bump: 0, joined: 3,
   power: {
     users: { mod: 50, owner: Infinity },
     usersDefault: 0,
     eventsDefault: 10,
     events: { "m.room.pinned_events": 60, "m.room.redaction": 0 },
   },
-} as Room;
+};
 
 const cases: [string, boolean][] = [
   ["members can remove their own messages", canDelete(room, "member", "member")],

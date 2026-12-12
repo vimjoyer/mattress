@@ -28,6 +28,32 @@ const pollAnswers = (event: TimelineEvent): unknown =>
 
 const relation = (event: TimelineEvent) => event.content["m.relates_to"] as Record<string, any> | undefined;
 
+function validEdit(event: TimelineEvent, original?: TimelineEvent) {
+  const content = event.content["m.new_content"];
+  return (
+    !event.redacted && event.status !== "failed" && event.stateKey === undefined &&
+    content && typeof content === "object" && !Array.isArray(content) &&
+    (!original || (original.sender === event.sender && original.type === event.type &&
+      original.stateKey === undefined && relation(original)?.rel_type !== "m.replace"))
+  );
+}
+
+export function editHistory(original: TimelineEvent, events: TimelineEvent[], related: Relations): Edit[] {
+  if (original.redacted || related.redacted[original.id]) return [];
+  const versions = new Map<string, Edit>();
+  const latest = related.edits[original.id];
+  if (latest) versions.set(latest.id, latest);
+  for (const event of events) {
+    const target = relation(event);
+    if (target?.rel_type !== "m.replace" || target.event_id !== original.id || !validEdit(event, original)) continue;
+    versions.set(event.id, { id: event.id, ts: event.ts, content: event.content["m.new_content"] });
+  }
+  for (const event of events) if (event.redacted) versions.delete(event.id);
+  const edits = [...versions.values()].filter((edit) => !related.redacted[edit.id]);
+  edits.sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
+  return [...edits, original];
+}
+
 export function relations(events: TimelineEvent[], me: string): Relations {
   const senders = new Map(events.map((event) => [event.id, event.sender]));
   const live = events.filter((event) => event.status !== "failed");
@@ -48,9 +74,7 @@ export function relations(events: TimelineEvent[], me: string): Relations {
   for (const event of replacements) {
     const target = relation(event);
     const content = event.content["m.new_content"];
-    if (target?.rel_type !== "m.replace" || !content) continue;
-    const original = originals.get(target.event_id);
-    if (original && (original.sender !== event.sender || original.type !== event.type)) continue;
+    if (target?.rel_type !== "m.replace" || !validEdit(event, originals.get(target.event_id))) continue;
     const rank = event.status ? Infinity : event.ts;
     const current = ranks.get(target.event_id);
     if (current && (current.rank > rank || (current.rank === rank && current.id >= event.id))) continue;
