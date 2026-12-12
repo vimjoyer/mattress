@@ -118,6 +118,27 @@
   color: var(--text-body);
 }
 
+.report-body {
+  display: grid;
+  gap: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.report-body textarea {
+  width: 100%;
+  padding: 0.6rem 0.8rem;
+  border: 0;
+  border-radius: var(--corner);
+  resize: vertical;
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 400;
+}
+
+.report-body [role="alert"] {
+  color: var(--red);
+}
+
 .edit-history {
   max-height: 65dvh;
   overflow-y: auto;

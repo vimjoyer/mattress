@@ -160,6 +160,9 @@ export async function setRoomLevel(roomId: string, level: RoomLevel) {
 
 const roomPath = (roomId: string) => `/rooms/${encode(roomId)}`;
 
+export const reportMessage = (roomId: string, eventId: string, reason: string) =>
+  v3(`${roomPath(roomId)}/report/${encode(eventId)}`, "POST", { reason });
+
 export const roomStateEvents = (roomId: string) => v3<RawEvent[]>(`${roomPath(roomId)}/state`);
 
 export const setRoomState = (roomId: string, type: string, content: Record<string, unknown>, stateKey = "") =>

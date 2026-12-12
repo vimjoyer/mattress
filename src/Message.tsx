@@ -27,6 +27,7 @@ import {
   Ellipsis,
   ExternalLink,
   EyeOff,
+  Flag,
   History,
   ImageIcon,
   Link,
@@ -47,6 +48,8 @@ import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { eventLink } from "./complete";
 import { InlineEditor, insertMention } from "./Composer";
+import { useSaving } from "./controls";
+import { reportMessage } from "./matrix/actions";
 import { openSource } from "./Devtools";
 import { confirmDelete, DialogHeader, showDialog } from "./dialog";
 import { editing, editPreview, setEditing, setReplyTo, setThreadRoot } from "./compose";
@@ -748,6 +751,47 @@ function pinItem(roomId: string, eventId: string): MenuItem | undefined {
     : { label: "Pin message", icon: Pin, action: () => setPinned(roomId, [...pinned, eventId]) };
 }
 
+function showReport(view: View, event: TimelineEvent) {
+  const title = "Report message";
+  const eventId = view.related.edits[event.id]?.id ?? event.id;
+  const preview = eventPreview(event, view.related);
+  showDialog((close) => {
+    const [reason, setReason] = createSignal("");
+    const [sent, setSent] = createSignal(false);
+    const saving = useSaving();
+    const busy = () => saving.status() === "saving";
+    return (
+      <form onSubmit={async (submit) => {
+        submit.preventDefault();
+        if (busy() || !reason().trim() || sent()) return;
+        setSent(await saving.run(() => reportMessage(view.roomId, eventId, reason().trim())));
+      }}>
+        <DialogHeader title={sent() ? "Report sent" : title} close={close} />
+        <Show when={!sent()} fallback={
+          <footer class="dialog-actions"><button type="button" class="button" onClick={close}>Done</button></footer>
+        }>
+          <div class="dialog-body report-body">
+            <p class="dialog-preview">{preview}</p>
+            <label class="field">
+              Reason
+              <textarea data-autofocus rows={3} required disabled={busy()} onInput={(input) => setReason(input.currentTarget.value)} />
+            </label>
+            <span>Your homeserver receives the event ID and your reason.</span>
+            <Show when={saving.error()}>{(error) => <span role="alert">{error()}</span>}</Show>
+          </div>
+          <footer class="dialog-actions">
+            <button type="button" class="button" onClick={close}>Cancel</button>
+            <button type="submit" class="button primary" disabled={busy() || !reason().trim()}>
+              <Flag size={16} />
+              {busy() ? "Sending…" : "Send report"}
+            </button>
+          </footer>
+        </Show>
+      </form>
+    );
+  }, title);
+}
+
 function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] {
   const content = latestContent(event, view.related);
   const pin = pinItem(view.roomId, event.id);
@@ -771,6 +815,7 @@ function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] 
     ...(pin ? [pin] : []),
     { label: "Mark unread", icon: EyeOff, action: () => view.markUnread(event.id) },
     ...(viewSource() ? [{ label: "View source", icon: Code, action: () => openSource(view.roomId, event.id) }] : []),
+    ...(!isOwn(event) ? [{ label: "Report message", icon: Flag, action: () => showReport(view, event) }] : []),
     ...(deletable(view, event)
       ? [{ label: "Delete", icon: Trash2, danger: true, action: () => deleteSelected(view, event, true) }]
       : []),
