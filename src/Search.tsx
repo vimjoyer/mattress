@@ -1,12 +1,14 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
-import { Lock, Search as SearchIcon, X } from "lucide-solid";
+import { ArrowRightLeft, Lock, Search as SearchIcon, X } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { EventCard, EventCardSkeleton } from "./EventCard";
 import { call, runSearch, searchMore, sortedRooms, state } from "./matrix/client";
 import { matchingMessages, matchingRooms } from "./matrix/search";
 import { goToRoom, openSearch, searchScope } from "./nav";
+import { phone } from "./panes";
 import { BackButton } from "./Room";
+import { openSwitcher } from "./Shortcuts";
 import "./Pages.css";
 
 export { openSearch };
@@ -41,7 +43,10 @@ export function Search() {
     return [...new Map(items.map((item) => [item.event.id, item])).values()].sort((a, b) => b.event.ts - a.event.ts);
   });
   const count = () => hits().length + Math.max(0, state.search.count - state.search.items.length);
-  const canLoad = () => scope()?.encrypted && !state.timelines[scope()!.id]?.start;
+  const canLoad = () => {
+    const room = scope();
+    return room && (room.encrypted || state.search.failed) && !state.timelines[room.id]?.start;
+  };
   const search = (delay: number) => {
     clearTimeout(timer);
     generation++;
@@ -126,6 +131,11 @@ export function Search() {
         </div>
         <Show when={query() && !state.search.loading}>
           <span class="page-count">{count()} {count() === 1 ? "message" : "messages"}</span>
+        </Show>
+        <Show when={phone()}>
+          <button class="icon-button" type="button" aria-label="Quick switcher" title="Quick switcher" onClick={openSwitcher}>
+            <ArrowRightLeft size={19} />
+          </button>
         </Show>
       </header>
       <div
