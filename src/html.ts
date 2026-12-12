@@ -186,9 +186,19 @@ export function sanitize(html: string, me: string): DocumentFragment {
   return fragment;
 }
 
+export function messageText(root: DocumentFragment | HTMLElement) {
+  root.querySelectorAll("mx-reply, button, svg, script, style, template").forEach((node) => node.remove());
+  root.querySelectorAll("img").forEach((image) => image.replaceWith(image.alt));
+  root.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+  root.querySelectorAll("li").forEach((item) => item.prepend("- "));
+  root.querySelectorAll("td + td, th + th").forEach((cell) => cell.before("\t"));
+  root.querySelectorAll("p, div, li, h1, h2, h3, h4, h5, h6, pre, blockquote, tr, ul, ol, table").forEach((block) => {
+    if (block.previousSibling && !block.previousSibling.textContent?.endsWith("\n")) block.before("\n");
+    if (block.nextSibling && !block.textContent?.endsWith("\n")) block.after("\n");
+  });
+  return root.textContent ?? "";
+}
+
 export function plainText(html: string) {
-  const spaced = html.replace(/<\/?(p|div|li|h\d|pre|blockquote|tr|br)\b[^>]*>/gi, (tag) => ` ${tag}`);
-  const parsed = new DOMParser().parseFromString(spaced, "text/html");
-  parsed.querySelectorAll("mx-reply").forEach((node) => node.remove());
-  return parsed.body.textContent ?? "";
+  return messageText(new DOMParser().parseFromString(html, "text/html").body);
 }

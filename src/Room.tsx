@@ -7,6 +7,7 @@ import { CallButton, callChat, CallView, JoinBar, setCallChat } from "./Call";
 import { Composer } from "./Composer";
 import { threadRoot } from "./compose";
 import { failed } from "./controls";
+import { copyMessages } from "./copyMessages";
 import { IdentityWarning } from "./IdentityWarning";
 import { touch } from "./Editor";
 import { joinedMembers, joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
@@ -260,6 +261,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           <div
             ref={measure}
             class="room-body"
+            onCopy={copyMessages}
             classList={{ "collapsing-members": membersPane.collapsing(), "overlay-members": overlay() }}
           >
             <div class="room-main">

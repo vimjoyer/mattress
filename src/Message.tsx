@@ -1171,6 +1171,7 @@ export function Row(props: { event: TimelineEvent; previous?: TimelineEvent }) {
           class="message"
           tabIndex={-1}
           data-id={props.event.id}
+          data-sender={name()}
           classList={{
             head: head(),
             mentioned: mentioned(),
