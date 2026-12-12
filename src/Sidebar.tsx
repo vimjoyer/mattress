@@ -20,7 +20,7 @@ import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { NotificationBanner } from "./NotificationBanner";
 import { PaneHandle, sidebarPane } from "./panes";
 import { openInvite, openStartChat } from "./People";
-import { canSendState } from "./Profile";
+import { canSendState } from "./matrix/permissions";
 import { StatusPanel } from "./Presence";
 import { compactRoomList, confirmLeave, developerMode, dmSort, openOnPress, roomAvatars, unreadStyle } from "./settings";
 import { openRoomSettings, openSettings } from "./SettingsHost";

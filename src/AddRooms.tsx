@@ -8,7 +8,7 @@ import { fuzzy } from "./fuzzy";
 import { setRoomState } from "./matrix/actions";
 import { sortedRooms, state } from "./matrix/client";
 import { session } from "./matrix/session";
-import { canSendState } from "./Profile";
+import { canSendState } from "./matrix/permissions";
 import { spaceContents } from "./Sidebar";
 import { EmojiText } from "./Twemoji";
 import "./Rooms.css";

@@ -466,6 +466,8 @@ function powerOf(room: RoomState) {
     users: { ...(levels?.users ?? (create ? { [create.sender]: 100 } : {})), ...Object.fromEntries(creators) },
     usersDefault: levels?.users_default ?? 0,
     events: levels?.events ?? {},
+    eventsDefault: levels?.events_default ?? 0,
+    redact: levels?.redact ?? 50,
     stateDefault: levels?.state_default ?? (levels ? 50 : 0),
     notifications: levels?.notifications,
   };

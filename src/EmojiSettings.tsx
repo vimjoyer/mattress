@@ -4,7 +4,7 @@ import { GripVertical, ImagePlus, Plus, Search, Smile, Sticker, Trash2, Upload }
 import { CustomEmoji } from "./EmojiPicker";
 import { callApi, state, uploadMedia } from "./matrix/client";
 import { session } from "./matrix/session";
-import { canSendState } from "./Profile";
+import { canSendState } from "./matrix/permissions";
 import { sortable } from "./sortable";
 import "./EmojiSettings.css";
 

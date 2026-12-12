@@ -4,6 +4,8 @@ import { MessageSquareOff, Pin, PinOff } from "lucide-solid";
 import { Avatar } from "./Avatar";
 import { colorFor } from "./colors";
 import { fetchEvent, memberOf, setPinned, state } from "./matrix/client";
+import { canSendState } from "./matrix/permissions";
+import { session } from "./matrix/session";
 import type { TimelineEvent } from "./matrix/types";
 import { eventPreview, nameOf } from "./Message";
 import { dismiss, place } from "./popover";
@@ -70,9 +72,11 @@ function PinnedItem(props: { roomId: string; eventId: string; onJump: () => void
           )}
         </Show>
       </button>
-      <button class="icon-button pinned-unpin" type="button" aria-label="Unpin" title="Unpin" onClick={unpin}>
-        <PinOff size={16} />
-      </button>
+      <Show when={canSendState(state.rooms[props.roomId], session()?.userId ?? "", "m.room.pinned_events")}>
+        <button class="icon-button pinned-unpin" type="button" aria-label="Unpin" title="Unpin" onClick={unpin}>
+          <PinOff size={16} />
+        </button>
+      </Show>
     </div>
   );
 }

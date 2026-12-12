@@ -6,7 +6,7 @@ import { loadMembers, memberOf, state } from "./matrix/client";
 import { callMemberType } from "./matrix/rtc";
 import { session } from "./matrix/session";
 import { goToRoom } from "./nav";
-import { canSendState } from "./Profile";
+import { canSendState } from "./matrix/permissions";
 import { EmojiText } from "./Twemoji";
 import "./Call.css";
 

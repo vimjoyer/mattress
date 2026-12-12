@@ -67,7 +67,8 @@ import { closeOnBack, closeOnNavigate } from "./nav";
 import { phone } from "./panes";
 import { Poll, pollOf, pollText } from "./Poll";
 import { LinkPreviews } from "./Preview";
-import { openProfile, powerLevel, roleOf } from "./Profile";
+import { canDelete, canSendState, powerLevel } from "./matrix/permissions";
+import { openProfile, roleOf } from "./Profile";
 import { openSettings } from "./SettingsHost";
 import {
   animatedEmoji,
@@ -678,7 +679,13 @@ const startThread = (roomId: string, event: TimelineEvent) => setThreadRoot({ ro
 
 const copy = (text: string) => void navigator.clipboard.writeText(text);
 
-function pinItem(roomId: string, eventId: string): MenuItem {
+const deletable = (view: View, event: TimelineEvent) => {
+  const room = state.rooms[view.roomId];
+  return room && canDelete(room, session()?.userId ?? "", event.sender);
+};
+
+function pinItem(roomId: string, eventId: string): MenuItem | undefined {
+  if (!canSendState(state.rooms[roomId], session()?.userId ?? "", "m.room.pinned_events")) return;
   const pinned = state.rooms[roomId]?.pinnedEvents ?? [];
   return pinned.includes(eventId)
     ? {
@@ -695,6 +702,7 @@ function pinItem(roomId: string, eventId: string): MenuItem {
 
 function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] {
   const content = latestContent(event, view.related);
+  const pin = pinItem(view.roomId, event.id);
   return [
     ...(link
       ? [
@@ -709,11 +717,11 @@ function menuItems(view: View, event: TimelineEvent, link?: string): MenuItem[] 
     ...(isEditable(event) ? [{ label: "Edit", icon: Pencil, action: () => setEditing(event) }] : []),
     { label: "Copy text", icon: Copy, action: () => copy(textOf(content)) },
     { label: "Copy message link", icon: Link, action: () => copy(eventLink(view.roomId, event.id)) },
-    pinItem(view.roomId, event.id),
+    ...(pin ? [pin] : []),
     { label: "Mark unread", icon: EyeOff, action: () => view.markUnread(event.id) },
     ...(viewSource() ? [{ label: "View source", icon: Code, action: () => openSource(view.roomId, event.id) }] : []),
-    ...(isOwn(event)
-      ? [{ label: "Delete", icon: Trash2, danger: true, action: () => redact(view.roomId, event.id) }]
+    ...(deletable(view, event)
+      ? [{ label: "Delete", icon: Trash2, danger: true, action: () => deleteSelected(view, event, true) }]
       : []),
   ];
 }
@@ -729,7 +737,7 @@ function stepMessage(article: HTMLElement, view: View, step: 1 | -1) {
 async function deleteSelected(view: View, event: TimelineEvent, ask: boolean) {
   const confirmed =
     !ask || (await confirmDelete({ title: "Delete message", preview: eventPreview(event, view.related), confirm: "Delete" }));
-  if (confirmed) redact(view.roomId, event.id);
+  if (confirmed && deletable(view, event)) redact(view.roomId, event.id);
 }
 
 function messageKey(view: View, event: TimelineEvent, key: KeyboardEvent & { currentTarget: HTMLElement }, actionable: boolean) {
@@ -744,7 +752,7 @@ function messageKey(view: View, event: TimelineEvent, key: KeyboardEvent & { cur
     E: () => isEditable(event) && setEditing(event),
     R: () => startReply(view, event),
     T: () => !view.thread && !threadOf(event) && startThread(view.roomId, event),
-    P: () => pinItem(view.roomId, event.id).action(),
+    P: () => pinItem(view.roomId, event.id)?.action(),
     C: () => copy(textOf(latestContent(event, view.related))),
     Plus: () =>
       pickReaction(
@@ -753,8 +761,8 @@ function messageKey(view: View, event: TimelineEvent, key: KeyboardEvent & { cur
         view.related,
         event.id,
       ),
-    Delete: () => isOwn(event) && deleteSelected(view, event, !key.shiftKey),
-    Backspace: () => isOwn(event) && deleteSelected(view, event, !key.shiftKey),
+    Delete: () => deletable(view, event) && deleteSelected(view, event, !key.shiftKey || !isOwn(event)),
+    Backspace: () => deletable(view, event) && deleteSelected(view, event, !key.shiftKey || !isOwn(event)),
   };
   const run = moves[name ?? ""] ?? (actionable ? actions[name ?? ""] : undefined);
   if (!run) return;
@@ -821,7 +829,7 @@ function Toolbar(props: { event: TimelineEvent }) {
         </ToolButton>
       </Show>
       <Show
-        when={shiftHeld() && isOwn(props.event)}
+        when={shiftHeld() && isOwn(props.event) && deletable(view, props.event)}
         fallback={
           <ToolButton
             label="More"

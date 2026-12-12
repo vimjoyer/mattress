@@ -9,7 +9,7 @@ import { insertMention } from "./Composer";
 import { setIgnored } from "./commands";
 import { knownMember, memberOf, openDirect, roomReady, sortedRooms, state, verifyUser, watchTrust } from "./matrix/client";
 import { session } from "./matrix/session";
-import type { Room } from "./matrix/types";
+import { powerLevel } from "./matrix/permissions";
 import { openMenu, type MenuItem } from "./menu";
 import { goToRoom, roomId as currentRoom } from "./nav";
 import { phone } from "./panes";
@@ -26,9 +26,6 @@ const [request, setRequest] = createSignal<Request>();
 let host: HTMLElement | undefined;
 
 const localpart = (userId: string) => userId.replace(/^@/, "").split(":")[0] ?? userId;
-
-export const powerLevel = (room: Room | undefined, userId: string) =>
-  room?.power ? (room.power.users[userId] ?? room.power.usersDefault) : 0;
 
 export const roleOf = (level: number) => (level >= 100 ? "Admin" : level >= 50 ? "Moderator" : undefined);
 
@@ -272,9 +269,6 @@ export const usernameFor = (userId: string, name: string) => {
   const username = localpart(userId);
   return showUsernames() && name.toLowerCase() !== username.toLowerCase() ? username : undefined;
 };
-
-export const canSendState = (room: Room | undefined, userId: string, type: string) =>
-  powerLevel(room, userId) >= (room?.power?.events?.[type] ?? room?.power?.stateDefault ?? 50);
 
 export async function messageUser(userId: string) {
   const roomId = await openDirect(userId);
