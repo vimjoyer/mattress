@@ -1579,6 +1579,7 @@ async function loadMentions(from?: string) {
 }
 
 async function search(generation: number, term: string, roomId?: string, from?: string) {
+  if (roomId && rooms.get(roomId)?.encrypted !== false) throw new Error("Room requires local search");
   const response = await api<{
     search_categories: {
       room_events: {
@@ -1617,7 +1618,7 @@ async function search(generation: number, term: string, roomId?: string, from?: 
     type: "search",
     generation,
     reset: !from,
-    count: events.count ?? 0,
+    count: events.count ?? results.length,
     next: events.next_batch,
     items: results.map(({ result }) => ({ roomId: result.room_id, event: normalize(result) })),
   });
@@ -1912,6 +1913,7 @@ function watchPresence(userIds: string[]) {
 }
 
 const calls: Calls = {
+  loadOlder,
   membership,
   setSpaceOrder,
   createRoom,
@@ -2139,7 +2141,7 @@ onmessage = (event: MessageEvent<WorkerCommand>) => {
   }
   if (command.type === "search") {
     void search(command.generation, command.query, command.roomId, command.from).catch(() =>
-      post({ type: "search", generation: command.generation, reset: !command.from, count: 0, items: [] }),
+      post({ type: "search", generation: command.generation, reset: !command.from, count: 0, items: [], failed: true }),
     );
   }
   if (command.type === "verification") void olm?.verification(command.action).catch((error) => console.error(error));

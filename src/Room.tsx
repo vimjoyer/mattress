@@ -10,7 +10,7 @@ import { failed } from "./controls";
 import { IdentityWarning } from "./IdentityWarning";
 import { touch } from "./Editor";
 import { joinedMembers, joinRoom, leaveRoom, loadMembers, state, watchTrust } from "./matrix/client";
-import { closeOnBack, closeOnNavigate, goBack } from "./nav";
+import { closeOnBack, closeOnNavigate, goBack, openSearch } from "./nav";
 import { membersPane, PaneHandle, phone } from "./panes";
 import { openInvite } from "./People";
 import { PinsButton } from "./Pins";
@@ -18,7 +18,6 @@ import { TrustShield } from "./Presence";
 import { powerLevel } from "./matrix/permissions";
 import { openProfile, openUserMenu, usernameFor } from "./Profile";
 import { openRoomSettings } from "./SettingsHost";
-import { openSwitcher } from "./Shortcuts";
 import { drawerTrack, slide } from "./swipe";
 import { ThreadPanel } from "./Thread";
 import { Timeline } from "./Timeline";
@@ -209,7 +208,7 @@ export function RoomView(props: { roomId: string; membersOpen: boolean; onToggle
           </span>
         </Show>
         <div class="room-actions">
-          <button class="icon-button room-search" onClick={openSwitcher} aria-label="Search" title="Search">
+          <button class="icon-button" onClick={() => openSearch(props.roomId)} aria-label="Search this room" title="Search this room">
             <Search size={20} />
           </button>
           <Show when={!room().invite}>

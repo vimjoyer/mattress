@@ -591,10 +591,6 @@
   margin-left: -0.5rem;
 }
 
-.room-search {
-  display: none;
-}
-
 .room-title {
   display: contents;
   text-align: inherit;
@@ -695,8 +691,7 @@
     padding-bottom: 0;
   }
 
-  .room-back,
-  .room-search {
+  .room-back {
     display: grid;
   }
 

@@ -170,7 +170,10 @@ const handlers: Record<ActionId, () => void> = {
   previousSpace: () => stepSpace(-1),
   nextSpace: () => stepSpace(1),
   mentions: () => goToRoom(page() === "mentions" ? lastRoom() : "mentions"),
-  searchRoom: () => openSearch(roomId()),
+  searchRoom: () => {
+    if (page() === "search") document.querySelector<HTMLInputElement>(".search-field input")?.select();
+    else openSearch(page() ? undefined : roomId());
+  },
   searchAll: () => openSearch(),
   settings: () => (settingsTarget() ? closeSettings() : openSettings()),
   markRead: readAndJump,

@@ -224,6 +224,7 @@
 .search-field {
   display: flex;
   flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 0.5rem;
   max-width: 40rem;
@@ -251,6 +252,8 @@
 .search-scope {
   display: inline-flex;
   flex: none;
+  max-width: 45%;
+  min-width: 0;
   align-items: center;
   gap: 0.35rem;
   padding: 0.15rem 0.2rem 0.15rem 0.35rem;
@@ -263,6 +266,7 @@
 
 .search-scope button {
   display: grid;
+  flex: none;
   place-items: center;
   width: 1.2rem;
   height: 1.2rem;
@@ -277,4 +281,63 @@
 .search-scope button:hover {
   background: var(--surface-raised);
   color: var(--text);
+}
+
+.search-scope > span,
+.search-rooms small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-feed {
+  grid-template-columns: minmax(0, 52rem);
+}
+
+.search-note,
+.search-rooms > div {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.search-note {
+  color: var(--gray);
+  font-size: 0.88rem;
+}
+
+.search-rooms {
+  border-radius: var(--corner);
+  padding: 0.4rem;
+  background: var(--panel);
+}
+
+.search-rooms .room-item {
+  flex: 1;
+  min-width: 0;
+  height: 3.25rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.search-rooms .room-item:hover {
+  background: var(--hover);
+}
+
+.search-rooms small {
+  display: block;
+  color: var(--gray);
+}
+
+.search-feed > .button {
+  justify-self: center;
+}
+
+@media (max-width: 767px) {
+  .search-header .page-count {
+    display: none;
+  }
 }

@@ -199,6 +199,7 @@ export type NewRoom = {
 };
 
 export type Calls = {
+  loadOlder: (roomId: string) => Promise<void>;
   devices: () => Promise<Device[]>;
   renameDevice: (deviceId: string, name: string) => Promise<void>;
   signOutDevices: (deviceIds: string[], password: string) => Promise<void>;
@@ -258,7 +259,7 @@ export type Notice = { roomId: string; event: TimelineEvent; highlight: boolean;
 
 export type WorkerEvent =
   | { type: "mentions"; items: Mention[]; next?: string; reset: boolean }
-  | { type: "search"; generation: number; items: SearchHit[]; next?: string; count: number; reset: boolean }
+  | { type: "search"; generation: number; items: SearchHit[]; next?: string; count: number; reset: boolean; failed?: boolean }
   | ({ type: "snapshot" } & Snapshot)
   | { type: "rooms"; rooms: Room[]; removed: string[] }
   | { type: "timeline"; roomId: string; op: TimelineOp }

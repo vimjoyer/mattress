@@ -16,7 +16,7 @@ import type { Room } from "./matrix/types";
 import { session } from "./matrix/session";
 import { byOrder, bySpaceOrder, reorder } from "./matrix/spaces";
 import { dismissable, openMenu } from "./menu";
-import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
+import { goToRoom, openSearch, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { NotificationBanner } from "./NotificationBanner";
 import { collapseSidebar, PaneHandle, phone, sidebarCollapsed, sidebarPane } from "./panes";
 import { openInvite, openStartChat } from "./People";
@@ -650,7 +650,12 @@ export function Sidebar() {
           class="room-item nav-item"
           classList={{ active: roomId() === "search" }}
           href="#search"
-          onPointerDown={pressOpen("search")}
+          onPointerDown={(event) => pressed(event) && openSearch()}
+          onClick={(event) => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            openSearch();
+          }}
           draggable={false}
         >
           <span class="nav-icon">

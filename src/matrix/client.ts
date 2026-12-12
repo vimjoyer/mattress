@@ -52,7 +52,7 @@ type State = {
   status: Status;
   loaded: boolean;
   mentions: { items: Mention[]; next?: string; loaded: boolean };
-  search: { query: string; roomId?: string; items: SearchHit[]; next?: string; count: number; loading: boolean };
+  search: { query: string; roomId?: string; items: SearchHit[]; next?: string; count: number; loading: boolean; failed?: boolean };
   crypto: CryptoStatus;
   verification?: Verification;
   trust: Record<string, Trust>;
@@ -216,8 +216,9 @@ function handle(event: WorkerEvent) {
       setState("search", (search) => ({
         ...search,
         items: event.reset ? event.items : [...search.items, ...event.items],
-        next: event.next,
-        count: event.count,
+        next: event.failed ? search.next : event.next,
+        count: event.failed ? search.count : event.count,
+        failed: event.failed,
         loading: false,
       }));
       break;
@@ -461,14 +462,15 @@ let searchGeneration = 0;
 export function runSearch(query: string, roomId?: string) {
   const trimmed = query.trim();
   searchGeneration++;
-  setState("search", { query: trimmed, roomId, items: [], next: undefined, count: 0, loading: !!trimmed });
-  if (trimmed) command({ type: "search", generation: searchGeneration, query: trimmed, roomId });
+  const remote = !!trimmed && (!roomId || state.rooms[roomId]?.encrypted === false);
+  setState("search", { query: trimmed, roomId, items: [], next: undefined, count: 0, loading: remote, failed: false });
+  if (remote) command({ type: "search", generation: searchGeneration, query: trimmed, roomId });
 }
 
 export function searchMore() {
   const { query, roomId, next, loading } = state.search;
   if (!next || loading) return;
-  setState("search", "loading", true);
+  setState("search", { loading: true, failed: false });
   command({ type: "search", generation: searchGeneration, query, roomId, from: next });
 }
 
