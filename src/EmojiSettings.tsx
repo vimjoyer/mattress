@@ -1,7 +1,8 @@
 import { batch, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createStore, reconcile } from "solid-js/store";
 import { GripVertical, ImagePlus, Plus, Search, Smile, Sticker, Trash2, Upload } from "lucide-solid";
 import { CustomEmoji } from "./EmojiPicker";
+import { MatrixError } from "./matrix/api";
 import { callApi, state, uploadMedia } from "./matrix/client";
 import { orderKey, slug, type Content, type Image, type Usage } from "./matrix/packs";
 import { session } from "./matrix/session";
@@ -21,10 +22,16 @@ const isImage = (file: File) => file.type.startsWith("image/");
 
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
+const readPack = (path: string) =>
+  callApi<Content>("GET", path).catch((error): Content => {
+    if (error instanceof MatrixError && error.errcode === "M_NOT_FOUND") return {};
+    throw error;
+  });
+
 const accountData = (type: string): Target => {
   const path = () => `/_matrix/client/v3/user/${enc(session()!.userId)}/account_data/${type}`;
   return {
-    read: () => callApi<Content>("GET", path()).catch(() => ({})),
+    read: () => readPack(path()),
     write: (content) => callApi("PUT", path(), content),
   };
 };
@@ -32,7 +39,7 @@ const accountData = (type: string): Target => {
 const roomPack = (roomId: string, key: string): Target => {
   const path = `/_matrix/client/v3/rooms/${enc(roomId)}/state/${packType}/${enc(key)}`;
   return {
-    read: () => callApi<Content>("GET", path).catch(() => ({})),
+    read: () => readPack(path),
     write: (content) => callApi("PUT", path, content),
   };
 };
@@ -59,6 +66,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
   let picker!: HTMLInputElement;
   let avatarPicker!: HTMLInputElement;
   const [loaded, setLoaded] = createSignal(false);
+  const editable = () => loaded() && props.editable;
   const [error, setError] = createSignal<string>();
   const [query, setQuery] = createSignal("");
   const [hovered, setHovered] = createSignal<string>();
@@ -92,6 +100,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
   };
 
   const save = () => {
+    if (!editable()) return;
     const next = content();
     saving = saving
       .catch(() => {})
@@ -105,8 +114,10 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
       );
   };
 
-  onMount(() => {
-    void props.target.read().then((read) => {
+  const load = async () => {
+    setError(undefined);
+    try {
+      const read = await props.target.read();
       original = read;
       const order = Array.isArray(read.pack?.[orderKey]) ? (read.pack[orderKey] as string[]) : [];
       const rank = (shortcode: string) => (order.includes(shortcode) ? order.indexOf(shortcode) : order.length);
@@ -120,8 +131,11 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
           .map(([shortcode, image]) => ({ id: crypto.randomUUID(), shortcode, image })),
       });
       setLoaded(true);
-    });
-  });
+    } catch {
+      setError("Couldn’t load this pack.");
+    }
+  };
+  onMount(load);
 
   onMount(() => {
     const stop = sortable(list, {
@@ -147,7 +161,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
   };
 
   const addFiles = (files: Iterable<File>) => {
-    if (!props.editable) return;
+    if (!editable()) return;
     for (const file of [...files].filter(isImage)) {
       const id = crypto.randomUUID();
       const pending = URL.createObjectURL(file);
@@ -235,7 +249,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
       classList={{ dragging: dragging() }}
       tabIndex={-1}
       onDragOver={(event) => {
-        if (!props.editable || !hasFiles(event)) return;
+        if (!editable() || !hasFiles(event)) return;
         event.preventDefault();
         event.stopPropagation();
         setDragging(true);
@@ -244,7 +258,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
         if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false);
       }}
       onDrop={(event) => {
-        if (!props.editable || !hasFiles(event)) return;
+        if (!editable() || !hasFiles(event)) return;
         event.preventDefault();
         event.stopPropagation();
         setDragging(false);
@@ -252,7 +266,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
       }}
       onPaste={(event) => {
         const files = [...(event.clipboardData?.files ?? [])].filter(isImage);
-        if (!props.editable || !files.length) return;
+        if (!editable() || !files.length) return;
         event.preventDefault();
         addFiles(files);
       }}
@@ -262,8 +276,8 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
           type="button"
           class="pack-avatar"
           aria-label="Change pack image"
-          title={props.editable ? "Change pack image" : undefined}
-          disabled={!props.editable}
+          title={editable() ? "Change pack image" : undefined}
+          disabled={!editable()}
           onClick={() => avatarPicker.click()}
         >
           <Show when={pack.avatar ?? pack.rows.find((row) => !row.pending)?.image.url} fallback={<ImagePlus size={22} />}>
@@ -286,7 +300,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
             value={pack.name}
             placeholder={props.fallbackName}
             aria-label="Pack name"
-            readOnly={!props.editable}
+            readOnly={!editable()}
             onChange={(event) => {
               setPack("name", event.currentTarget.value.trim());
               save();
@@ -299,7 +313,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
               class="chip"
               classList={{ on: pack.usage.includes("emoticon") }}
               aria-pressed={pack.usage.includes("emoticon")}
-              disabled={!props.editable}
+              disabled={!editable()}
               onClick={() => togglePackUsage("emoticon")}
             >
               <Smile size={14} />
@@ -310,7 +324,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
               class="chip"
               classList={{ on: pack.usage.includes("sticker") }}
               aria-pressed={pack.usage.includes("sticker")}
-              disabled={!props.editable}
+              disabled={!editable()}
               onClick={() => togglePackUsage("sticker")}
             >
               <Sticker size={14} />
@@ -330,7 +344,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
             onInput={(event) => setQuery(event.currentTarget.value)}
           />
         </label>
-        <Show when={props.editable}>
+        <Show when={editable()}>
           <button type="button" class="button primary" onClick={() => picker.click()}>
             <Upload size={16} />
             Upload
@@ -369,7 +383,11 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
         )}
       </Show>
       <div class="emote-list" ref={list} classList={{ filtered: !!query().trim() }}>
-        <Show when={loaded()} fallback={<For each={[0, 1, 2, 3]}>{() => <EmoteSkeleton />}</For>}>
+        <Show when={loaded()} fallback={
+          <Show when={!error()} fallback={<button type="button" class="button" onClick={load}>Retry</button>}>
+            <For each={[0, 1, 2, 3]}>{() => <EmoteSkeleton />}</For>
+          </Show>
+        }>
           <For each={visible()}>
             {(row) => (
               <div
@@ -378,7 +396,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
                 onPointerEnter={() => setHovered(row.id)}
                 onFocusIn={() => setHovered(row.id)}
               >
-                <Show when={props.editable && !query().trim()}>
+                <Show when={editable() && !query().trim()}>
                   <span class="emote-grip" aria-hidden="true">
                     <GripVertical size={16} />
                   </span>
@@ -393,7 +411,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
                   <input
                     value={row.shortcode}
                     aria-label="Shortcode"
-                    readOnly={!props.editable}
+                    readOnly={!editable()}
                     spellcheck={false}
                     onChange={(event) => {
                       rename(row, event.currentTarget.value);
@@ -416,7 +434,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
                           aria-label={label}
                           aria-pressed={on()}
                           title={label}
-                          disabled={!props.editable || !!row.pending}
+                          disabled={!editable() || !!row.pending}
                           onClick={() => toggleUsage(row, usage)}
                         >
                           {usage === "emoticon" ? <Smile size={15} /> : <Sticker size={15} />}
@@ -425,7 +443,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
                     }}
                   </For>
                 </div>
-                <Show when={props.editable}>
+                <Show when={editable()}>
                   <button
                     type="button"
                     class="icon-button small danger"
@@ -446,7 +464,7 @@ function PackEditor(props: { target: Target; editable: boolean; fallbackName: st
                 <Search size={28} />
               </Show>
               <span>
-                {query().trim() ? "No emoji found" : props.editable ? "Drop or paste images to add emoji" : "No emoji yet"}
+                {query().trim() ? "No emoji found" : editable() ? "Drop or paste images to add emoji" : "No emoji yet"}
               </span>
             </div>
           </Show>
@@ -512,18 +530,34 @@ export function RoomEmojiSettings(props: { roomId: string }) {
   });
   const current = () => packs().find((pack) => pack.key === selected()) ?? packs()[0];
 
-  onMount(() => void emoteRooms.read().then((content) => setEnabled({ rooms: (content.rooms as never) ?? {} })));
+  const [globalReady, setGlobalReady] = createSignal(false);
+  const [globalError, setGlobalError] = createSignal("");
+  onMount(() => {
+    void emoteRooms.read().then((content) => {
+      setEnabled({ rooms: (content.rooms as never) ?? {} });
+      setGlobalReady(true);
+    }).catch(() => setGlobalError("Couldn’t load your shared packs."));
+  });
 
   const global = (key: string) => !!enabled.rooms[props.roomId]?.[key];
 
   const setGlobal = (key: string, on: boolean) => {
+    if (!globalReady()) return;
+    const previous = plain(enabled.rooms);
     const roomKeys = plain(enabled.rooms[props.roomId] ?? {});
     if (on) roomKeys[key] = {};
     else delete roomKeys[key];
-    const rooms = { ...plain(enabled.rooms), [props.roomId]: roomKeys };
+    const rooms = { ...previous, [props.roomId]: roomKeys };
     if (!Object.keys(roomKeys).length) delete rooms[props.roomId];
-    setEnabled("rooms", rooms);
-    void emoteRooms.write({ rooms });
+    setGlobalReady(false);
+    setGlobalError("");
+    setEnabled("rooms", reconcile(rooms));
+    void emoteRooms.write({ rooms })
+      .catch(() => {
+        setEnabled("rooms", reconcile(previous));
+        setGlobalError("Couldn’t save your shared packs.");
+      })
+      .finally(() => setGlobalReady(true));
   };
 
   const createPack = () => {
@@ -535,6 +569,7 @@ export function RoomEmojiSettings(props: { roomId: string }) {
 
   return (
     <div class="room-emoji">
+      <Show when={globalError()}><span class="pack-error" role="alert">{globalError()}</span></Show>
       <div class="pack-tabs" role="tablist" aria-label="Packs">
         <For each={packs()}>
           {(pack) => (
@@ -578,7 +613,7 @@ export function RoomEmojiSettings(props: { roomId: string }) {
             extra={
               <label class="pack-global">
                 <span>Use in all rooms</span>
-                <Toggle on={global(pack.key)} label="Use in all rooms" onChange={(on) => setGlobal(pack.key, on)} />
+                <Toggle on={global(pack.key)} disabled={!globalReady()} label="Use in all rooms" onChange={(on) => setGlobal(pack.key, on)} />
               </label>
             }
           />
