@@ -61,6 +61,15 @@ type Pane = ReturnType<typeof createPane>;
 
 export const sidebarPane = createPane({ key: "mattress.sidebarWidth", fallback: 264, min: 248, max: 400, share: 0.3 });
 
+const collapsedKey = "mattress.sidebarCollapsed";
+const [collapsed, setCollapsed] = createSignal(localStorage.getItem(collapsedKey) === "true");
+export const sidebarCollapsed = () => !phone() && collapsed();
+
+export function collapseSidebar(value: boolean) {
+  setCollapsed(value);
+  localStorage.setItem(collapsedKey, String(value));
+}
+
 export const membersPane = createPane({ key: "mattress.membersWidth", fallback: 240, min: 208, max: 360, share: 0.25 });
 
 const collapseDistance = 96;

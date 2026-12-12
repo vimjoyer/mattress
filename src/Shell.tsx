@@ -19,7 +19,7 @@ import { MenuHost } from "./menu";
 import { Mentions } from "./Mentions";
 import { forgetLastRoom, joinedSpace, page, roomId, setSpaceId } from "./nav";
 import { RoomView } from "./Room";
-import { membersPane, phone, sidebarPane } from "./panes";
+import { membersPane, phone, sidebarCollapsed, sidebarPane } from "./panes";
 import { Search } from "./Search";
 import { membersByDefault, setSetting } from "./settings";
 import { SettingsHost, settingsTarget } from "./SettingsHost";
@@ -86,6 +86,7 @@ export function Shell(props: { session: Session }) {
       class="shell"
       classList={{
         "has-room": !!room() || !!page(),
+        "sidebar-collapsed": sidebarCollapsed(),
         settling: sidebarPane.settling() || membersPane.settling(),
         tabbed: tabbed(),
         "tab-page": tabbed() && page() === "mentions",

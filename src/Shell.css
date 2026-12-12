@@ -12,6 +12,14 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
+.shell.sidebar-collapsed {
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+}
+
+.sidebar-collapsed .sidebar {
+  display: none;
+}
+
 .shell.settling {
   transition: grid-template-columns 0.24s var(--ease);
 }

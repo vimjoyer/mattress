@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, ListPlus, LoaderCircle, Palette, Phone, Pin, PinOff, Plus, Search, Settings, UserPlus, Volume2, WifiOff } from "lucide-solid";
+import { AtSign, CheckCheck, ChevronDown, Code, Compass, DoorOpen, EyeOff, Hash, House, Link, ListPlus, LoaderCircle, Palette, PanelLeftClose, PanelLeftOpen, Phone, Pin, PinOff, Plus, Search, Settings, UserPlus, Volume2, WifiOff } from "lucide-solid";
 import { openAddRooms } from "./AddRooms";
 import { Avatar } from "./Avatar";
 import { CallBar, CallPeople, startCall } from "./Call";
@@ -18,7 +18,7 @@ import { byOrder, bySpaceOrder, reorder } from "./matrix/spaces";
 import { dismissable, openMenu } from "./menu";
 import { goToRoom, roomHref, roomId, setSpaceId, spaceId } from "./nav";
 import { NotificationBanner } from "./NotificationBanner";
-import { PaneHandle, sidebarPane } from "./panes";
+import { collapseSidebar, PaneHandle, phone, sidebarCollapsed, sidebarPane } from "./panes";
 import { openInvite, openStartChat } from "./People";
 import { canSendState } from "./matrix/permissions";
 import { StatusPanel } from "./Presence";
@@ -402,6 +402,11 @@ function Section(props: {
 
 export function SpaceRail() {
   const spaces = createMemo(topSpaces);
+  const selectSpace = (id?: string) => {
+    setSpaceId(id);
+    if (sidebarCollapsed()) collapseSidebar(false);
+  };
+  const toggleLabel = () => sidebarCollapsed() ? "Show room list" : "Hide room list";
 
   const [tip, setTip] = createSignal<{ name: string; top: number }>();
   const showTip = (name: string) => (event: PointerEvent) => {
@@ -447,8 +452,8 @@ export function SpaceRail() {
       <button
         class="rail-item home"
         classList={{ active: !spaceId() }}
-        onPointerDown={(event) => pressed(event) && setSpaceId(undefined)}
-        onClick={() => setSpaceId(undefined)}
+        onPointerDown={(event) => pressed(event) && selectSpace()}
+        onClick={() => selectSpace()}
         aria-label="Home"
         onPointerEnter={showTip("Home")}
         onPointerLeave={hideTip}
@@ -463,8 +468,8 @@ export function SpaceRail() {
           <button
             class="rail-item space"
             classList={{ active: spaceId() === space.id, unread: hasUnread(space) }}
-            onPointerDown={(event) => pressed(event) && setSpaceId(space.id)}
-            onClick={() => setSpaceId(space.id)}
+            onPointerDown={(event) => pressed(event) && selectSpace(space.id)}
+            onClick={() => selectSpace(space.id)}
             onKeyDown={onSpaceKey(space)}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -498,6 +503,24 @@ export function SpaceRail() {
       >
         <Compass size={22} />
       </button>
+      <Show when={!phone()}>
+        <button
+          class="rail-item action"
+          aria-expanded={!sidebarCollapsed()}
+          aria-controls="room-sidebar"
+          aria-label={toggleLabel()}
+          onClick={() => {
+            hideTip();
+            collapseSidebar(!sidebarCollapsed());
+          }}
+          onPointerEnter={(event) => showTip(toggleLabel())(event)}
+          onPointerLeave={hideTip}
+        >
+          <Show when={sidebarCollapsed()} fallback={<PanelLeftClose size={22} />}>
+            <PanelLeftOpen size={22} />
+          </Show>
+        </button>
+      </Show>
       <Show when={tip()}>
         {(current) => (
           <div class="rail-tooltip" style={{ top: `${current().top}px` }} role="tooltip">
@@ -595,8 +618,8 @@ export function Sidebar() {
   );
 
   return (
-    <aside class="sidebar" classList={{ "compact-list": compactRoomList() }}>
-      <PaneHandle pane={sidebarPane} side="end" label="Resize sidebar" />
+    <aside id="room-sidebar" class="sidebar" classList={{ "compact-list": compactRoomList() }}>
+      <PaneHandle pane={sidebarPane} side="end" label="Resize sidebar" onCollapse={() => collapseSidebar(true)} />
       <header class="sidebar-header">
         <h2>{space()?.name ?? "Home"}</h2>
         <Show when={state.status !== "live"}>
